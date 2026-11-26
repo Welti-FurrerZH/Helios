@@ -73,6 +73,12 @@ def main() -> int:
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+    # Eine andere Datenbank nur mit --only: Sonst liefen alle ERP-Abfragen gegen sie und ihre Ergebnisse
+    # überschrieben die ERP-Exporte gleichen Namens (Gegenprüfung WMS, 26.11.2026).
+    if args.db != parser.get_default("db") and not args.only:
+        print("  --db ohne --only ist nicht erlaubt: Bitte den Befehl mit --only angeben.")
+        return 1
+
     files = sorted(glob.glob(os.path.join(SOURCE, "*.sql")))
     if args.only:
         files = [path for path in files if os.path.basename(path).split(".")[0] == args.only]

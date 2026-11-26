@@ -51,7 +51,8 @@ Copy-Item .env.example .env
 Für die lokale Entwicklung können die Default-Werte (`helios_dev_pwd`)
 unverändert übernommen werden. Bei Abweichungen müssen die Connection-Strings in
 [`appsettings.Development.json`](../src/Helios.Api/appsettings.Development.json)
-entsprechend angepasst werden.
+entsprechend angepasst werden. Diese Datei enthält lokale Passwörter und liegt seit dem
+26.11.2026 nicht mehr im Git-Repository (`.gitignore`); sie bleibt nur auf dem Entwicklungsrechner.
 
 ### 2.3 Infrastruktur starten
 

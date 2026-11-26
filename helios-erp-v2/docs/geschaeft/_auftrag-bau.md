@@ -271,6 +271,18 @@ Welle 8 baut die Schnittstelle zum Tablet-System im neuen Modul `Helios.Modules.
 - **Altdaten:** 422'000 Etappen und 786'000 Zuteilungen in der lokalen Datenbank; jede Abfrage ist
   begrenzt (Tag, Bereich, Etappen-Ids) und läuft über einen Index (im Bericht nennen, was fehlt).
 
+### Stand nach Welle 7 und Welle 8 (26.11.2026, abends)
+
+- Rechnung und Serienfakturierung gebaut, Nachprüfung in fünf Paketen und ein Nachzug (N1 Kern, N2 Serie/Auftrag/Artikel, N3 Dokumente) erledigt; Register A-096 bis A-108.
+- Tablet-Schnittstelle «XOR Mobile» gebaut (Modul `Tablet`, Schema `tablet`, Migration `TabletFoundation`; Auftrag: Index `ix_order_tasks_tablet_marked`, Migration `OrderTablet`). Ohne `Helios:Tablet:TenantId` bleibt sie aus; Vorgabe Probelauf.
+- Auftrag: Ändern einer Position mit Rechnung und Löschen von Position, Etappe oder Auftrag mit solchen Positionen lehnt `OrderPositionInvoiceLock` ab (Regel `order.position.invoiced`). Wer Positionen ändert oder löscht, geht über diese Prüfung.
+- Abgleich der Rechnung 5.10 b liest die Rechnungsbezüge der Ist-Zeilen über `ListDraftReportedHoursInvoiceReferences` (Auftrag) und den Port `IInvoiceFeedbackSource.ListDraftInvoiceReferencesAsync`.
+- Gesamtbuild ohne Fehler, 8'334 Tests grün; Übernahme `order-links` und `order-report-links` nach dem Nachzug erneut gelaufen.
+- Achtung Übernahme: Ein erneutes `order-positions` oder `order-task-reports` setzt freigegebene Positionen bzw. Rückmeldungen wieder auf 35; danach `order-links` und `order-report-links` erneut laufen lassen.
+- Exportskript: `--db` ohne `--only` wird abgelehnt (WMS-Exporte überschrieben sonst ERP-Exporte).
+- Offen (nicht in einem Paket): Markierung der Rechnungszeile aus den Metadaten einer Meldung (`lib/api.ts` verwirft `lineSequences`/`orderPositionIds`), Zeilensperre für das Fenster «Abschliessen, Speichern, dritte Rechnung», Band auf Seite 2, Dokumentablage, «Debitor» bei 1280 px, Bankfilter nach Währung, Feld zu C-068. Frage an den Auftraggeber: Gibt eine Storno-Gutschrift die Mietperioden frei?
+- WMS (XS:Lager) ist erhoben und geplant: `wms-gliederung.md` (§7 Bauwellen verzahnt ab W4, §8 36 Fragen) und fünf Teilentwürfe `wms-kern-`, `wms-masken-`, `wms-scanner-`, `wms-portal-`, `wms-tracking-entwurf.md`. Vor W4: V-P1 und VW-1 (Gliederung §7).
+
 ## Lager-Wellen W1 bis W4: Lager, Mietkonto, Kundenlager, Materialschein (Gesamtplan, geplant 26.11.2026)
 
 Die Wellen W1 bis W4 bauen das Modul `Helios.Modules.Warehouse` (Lager, Mietkonto, Kundenlager) und die

@@ -55,6 +55,8 @@ dist/
 
 # Secrets & lokale Konfiguration
 appsettings.Development.local.json
+# Lokale Entwicklungs-Konfiguration mit Passwoertern (bleibt nur lokal, seit 26.11.2026)
+helios-erp-v2/src/Helios.Api/appsettings.Development.json
 appsettings.Local.json
 .env
 .env.local
