@@ -15,13 +15,16 @@ Kurzfassung für den Neustart nach der Pause. Die Einzelheiten stehen im Bauauft
 - Logo und Firmenfarben sind eingebaut, das Drucklayout «Welti-Furrer (Vorgabe)» ist angelegt.
 - Git: Der ganze Ordner `XS Analyzer` liegt seit 26.11.2026 auf GitHub (vom Auftraggeber eingerichtet).
 
-## Nächster Schritt (entscheidet der Auftraggeber)
+## Nächster Schritt (entschieden 26.11.2026: Lager zuerst)
+
+Der Auftraggeber hat entschieden: Die nächste Session macht mit dem Lagermodul weiter, Welle W1.
+Das WMS folgt danach, verzahnt ab W4.
 
 1. **Lagermodul, Welle W1** (Gesamtplan `docs/geschaeft/warehouse-gesamtplan.md`): Pakete LK Lagerkern,
    MK Mietkonto-Kern, MA Mietkonto-Angebote und -Läufe, MV Mietkonto-Verbund, MU Mietkonto-Übernahme und
    Projektbuchungen, PS Materialschein-Papier. Vorbereitet: Testprojekt Warehouse mit Bezug auf die
    Übernahme; Ablauf wie bei den Wellen 5 bis 8 (bauen, je Paket nachprüfen, nachbessern, zusammenführen).
-2. **oder WMS (XS:Lager)**: Plan fertig, siehe unten. Der WMS-Kern baut auf Lager W1 bis W3 auf
+2. **danach WMS (XS:Lager)**: Plan fertig, siehe unten. Der WMS-Kern baut auf Lager W1 bis W3 auf
    (Lagerorte, Bestand, Buchungsdienst, Mietkonto), darum beginnt der WMS-Bau sinnvollerweise mit W4.
 
 ## WMS-Plan (fertig, gegengeprüft)
