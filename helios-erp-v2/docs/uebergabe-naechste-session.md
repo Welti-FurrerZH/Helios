@@ -24,6 +24,8 @@ Das WMS folgt danach, verzahnt ab W4.
    MK Mietkonto-Kern, MA Mietkonto-Angebote und -Läufe, MV Mietkonto-Verbund, MU Mietkonto-Übernahme und
    Projektbuchungen, PS Materialschein-Papier. Vorbereitet: Testprojekt Warehouse mit Bezug auf die
    Übernahme; Ablauf wie bei den Wellen 5 bis 8 (bauen, je Paket nachprüfen, nachbessern, zusammenführen).
+   Workflow-Skript: `scripts/workflows/lager-welle.js` (Argumente `wave`, `packages`, `note`; den Pfad des
+   Notizordners in `SP` auf den der neuen Session anpassen).
 2. **danach WMS (XS:Lager)**: Plan fertig, siehe unten. Der WMS-Kern baut auf Lager W1 bis W3 auf
    (Lagerorte, Bestand, Buchungsdienst, Mietkonto), darum beginnt der WMS-Bau sinnvollerweise mit W4.
 
