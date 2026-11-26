@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Helios.Modules.Warehouse.Infrastructure</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Helios.Modules.Warehouse.Application\Helios.Modules.Warehouse.Application.csproj" />
+    <ProjectReference Include="..\..\..\Helios.Shared\Helios.Shared.Infrastructure\Helios.Shared.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Helios.Modules.Warehouse.Tests" />
+  </ItemGroup>
+
+</Project>

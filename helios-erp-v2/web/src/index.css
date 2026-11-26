@@ -1,0 +1,184 @@
+@import 'tailwindcss';
+
+/*
+  Gestaltungsgrundlage von Helios ERP – die eine Stelle, an der das Aussehen eingestellt wird.
+  Beschreibung und Regeln: docs/gestaltung/gestaltungsgrundlage.md
+
+  Alle Werte sind nach ihrer Aufgabe benannt (Fläche, Linie, Schrift …), nicht nach ihrem Farbton.
+  Tailwind macht daraus Klassen wie `bg-canvas`, `bg-surface`, `border-line`, `text-ink-muted`,
+  `rounded-control`, `shadow-overlay`. Masken und Bausteine verwenden nur diese Namen – nie feste
+  Grau- oder Farbklassen (`slate-…`, `red-…`, `amber-…`). So lässt sich später die Firmenfarbe
+  (Skala `brand`) oder ein dunkles Farbschema einstellen, ohne eine Maske anzufassen.
+
+  `static`: Die Werte stehen immer als CSS-Variablen bereit, auch wenn gerade keine Klasse sie braucht.
+*/
+@theme static {
+  /* ---- Schrift: Systemschriften, nichts wird aus dem Netz geladen ---- */
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  /* ---- Marke: die einzige Akzentfarbe (Auswahl, Fokus, Hauptaktion, Menü) ----
+     Bordeauxrot nach dem Erscheinungsbild von Welti-Furrer (Vorlage: «WeltiInside», Auftraggeber
+     26.11.2026; die Werte sind von der Vorlage abgenommen und bei Bedarf durch die amtlichen
+     Farbwerte zu ersetzen): 50–100 zarte Flächen, 200–400 Linien und Schmuck, 500–700
+     Schaltflächen und Verweise (weisse Schrift erreicht darauf mindestens 4.5:1), 800–900 tiefe Töne. */
+  --color-brand-50: #fbf1f3;
+  --color-brand-100: #f6e0e5;
+  --color-brand-200: #edc2cc;
+  --color-brand-300: #df98a8;
+  --color-brand-400: #cb6680;
+  --color-brand-500: #b33c5c;
+  --color-brand-600: #942642;
+  --color-brand-700: #7b1f37;
+  --color-brand-800: #63192c;
+  --color-brand-900: #4f0d1e;
+
+  /* ---- Flächen ---- */
+  /* Hintergrund der Anwendung: sehr heller, neutraler Grund hinter den Flächen. */
+  --color-canvas: #f5f5f6;
+  /* Fläche: Masken, Leisten, Karten, Eingabefelder. */
+  --color-surface: #ffffff;
+  /* Erhöhte Fläche: was über der Anwendung schwebt (Menüs, Dialoge). */
+  --color-surface-raised: #ffffff;
+  /* Zurückgenommene Fläche: Tabellenkopf, gesperrte und nur lesbare Felder. */
+  --color-surface-muted: #f7f7f8;
+  /* Fläche unter dem Mauszeiger: Zeilen, Menüeinträge, zarte Schaltflächen. */
+  --color-surface-hover: #efeff1;
+  /* Abdunklung hinter einem Dialog. */
+  --color-scrim: rgb(24 24 27 / 0.45);
+
+  /* ---- Linien ---- */
+  /* Normale Linie: feine Trennlinie zwischen Bereichen und Zeilen. */
+  --color-line: #e5e5e8;
+  /* Kräftige Linie: Rand von Karten, Schaltflächen und gesperrten Feldern. */
+  --color-line-strong: #d0d1d6;
+  /* Rand von Eingabefeldern: mindestens 3:1 zum Grund (WCAG 1.4.11). */
+  --color-line-control: #84868e;
+
+  /* ---- Schrift ---- */
+  /* Text. */
+  --color-ink: #1f2126;
+  /* Gedämpft: Beschriftungen, Spaltenköpfe, Nebenangaben. */
+  --color-ink-muted: #4a4d55;
+  /* Schwach: Hilfetexte, Platzhalter, leere Listen (noch 4.5:1 auf allen hellen Flächen). */
+  --color-ink-subtle: #63666f;
+  /* Gesperrt: Beschriftung gesperrter Schaltflächen. */
+  --color-ink-disabled: #93959c;
+  /* Auf Farbe: Schrift auf Markenfarbe, Kopfleiste und kräftigen Zustandsfarben. */
+  --color-ink-on-color: #ffffff;
+
+  /* ---- Fokus ---- */
+  --color-focus: var(--color-brand-600);
+
+  /* ---- Kopfleiste: weiss mit dunkler Schrift, wie die Vorlage; der Akzent zeigt die Auswahl ---- */
+  --color-header: #ffffff;
+  /* Schrift und Sinnbilder in der Kopfleiste. */
+  --color-header-ink: #1f2126;
+  /* Signalfarbe des Umgebungs-Kennzeichens («ENTWICKLUNG», «TEST») mit ihrer Schrift. */
+  --color-signal: #ffcc00;
+  --color-signal-ink: #3a2c00;
+
+  /* ---- Zustände: je kräftiger Ton, zarte Fläche, Linie, Text ---- */
+  /* Fehler und heikle Aktionen. */
+  --color-danger: #c42b2b;
+  --color-danger-soft: #fdf2f2;
+  --color-danger-line: #f2c4c4;
+  --color-danger-text: #a11a1a;
+  /* Warnung, nicht gespeicherte Änderungen. */
+  --color-warning: #b87400;
+  --color-warning-soft: #fff8e8;
+  --color-warning-line: #efd28b;
+  --color-warning-text: #7a4b00;
+  /* Erfolg. */
+  --color-success: #1f7a45;
+  --color-success-soft: #eef8f2;
+  --color-success-line: #b7dfc6;
+  --color-success-text: #1a6537;
+  /* Hinweis. */
+  --color-info: #2a6fc4;
+  --color-info-soft: #eef5fd;
+  --color-info-line: #bdd6f4;
+  --color-info-text: #1a4f8f;
+
+  /* ---- Radien ---- */
+  /* Bedienelement: Schaltfläche, Eingabefeld, Menüeintrag. */
+  --radius-control: 0.5rem;
+  /* Karte: Karte, Menü, Dialog. */
+  --radius-card: 0.75rem;
+
+  /* ---- Schatten: für Überlagerungen; dazu ein feiner Schatten unter der Kopfleiste ---- */
+  --shadow-header: 0 1px 2px rgb(24 24 27 / 0.06), 0 2px 8px -2px rgb(24 24 27 / 0.08);
+  --shadow-overlay: 0 10px 28px -8px rgb(24 24 27 / 0.2), 0 2px 6px -2px rgb(24 24 27 / 0.1);
+  --shadow-dialog: 0 24px 56px -12px rgb(24 24 27 / 0.3), 0 4px 12px -4px rgb(24 24 27 / 0.12);
+
+  /* ---- Übergänge: dezent; bei «Bewegung reduzieren» abgeschaltet (siehe unten) ---- */
+  --default-transition-duration: 140ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  :root {
+    /* In dieser Fassung gibt es nur das helle Farbschema. Ein dunkles setzt später dieselben
+       Namen unter `:root[data-theme='dark']` neu. */
+    color-scheme: light;
+
+    /* Innenabstand der Tabellenzellen und Abstand der ersten und letzten Zelle zum Rand;
+       `Table dense` setzt für die Zellen kleinere Werte; der Abstand zum Rand bleibt. */
+    --table-cell-px: 0.75rem;
+    --table-cell-py: 0.375rem;
+    --table-edge-px: 1rem;
+
+    /* Pfeil der Auswahlfelder (Baustein `Select`), als eingebettetes SVG in der Farbe `ink-muted`. */
+    --ui-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a4d55' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  /* Grundgrösse 14 px (`text-sm`), Zeilenhöhe 20 px. */
+  body {
+    @apply bg-canvas font-sans text-sm text-ink antialiased;
+  }
+
+  /* Sichtbarer Fokus für alles, was mit der Tastatur erreichbar ist. Bausteine mit eigenem
+     Fokusrahmen (Eingabefelder) schalten diesen Umriss ab. */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-brand-100);
+  }
+
+  /* Schlanke, ruhige Rollbalken in den vielen Listen und Formularen. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-control) transparent;
+  }
+}
+
+@layer components {
+  /* Auswahlfeld mit eigenem Pfeil; Farben, Rand und Abstände kommen vom Baustein `Select`. */
+  .ui-select {
+    appearance: none;
+    background-image: var(--ui-select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 1rem 1rem;
+  }
+}
+
+/* Wer im Betriebssystem «Bewegung reduzieren» gewählt hat, sieht keine Übergänge und Animationen. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

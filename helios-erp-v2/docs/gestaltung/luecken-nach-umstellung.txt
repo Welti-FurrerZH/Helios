@@ -1,0 +1,46 @@
+== Gemeldete Luecken der Bausteine (web/src/components/ui), zentral nachzuziehen ==
+[Finanzen/Artikel] Checkbox: Erlaeuterungszeile (hint) und Ausrichtung oben fuer mehrzeilige Beschriftung (BanksPage "QR-Referenz").
+[Finanzen/Artikel] TextInput/Td: Eigenschaft mono fuer Kennungen (IBAN, BIC).
+[Finanzen/Artikel] Layout: Formular oben mit begrenzter Hoehe und eigenem Rollen, Liste darunter (BanksPage).
+[Finanzen/Artikel] BanksPage Namens-Schaltflaeche: CellButton ohne selected -> aria-current einheitlich entscheiden.
+[Ressourcen A] Umrandete Gruppe mit Legende: Fieldset-Variante oder Card as=fieldset (Absenz/Ausfall erfassen).
+[Ressourcen A] CardHeader: Stufe (level) statt immer h2.
+[Ressourcen A] Section: Zusatz neben Titel; Form als blosse Ueberschrift ueber die Breite eines Rasters.
+[Ressourcen A] Checkbox: Zeilenhoehe 32px im FormGrid (min-h-8 als Eigenschaft).
+[Ressourcen A] ListMessage: Einzug passend zu Table dense.
+[Ressourcen A] Anleitung: Button nur mit Sinnbild + aria-label beschreiben.
+Sichtpruefung: BanksPage PLZ/Ort; CurrencyPage gueltig von/bis; Mitarbeiter Suchzeile (knapp), Absenzen Zeitspalten w-28, Qualifikation Punkte w-14.
+[Ressourcen B] Zwischenueberschrift h3 (14px halbfett); PaneTitle ist fest h2.
+[Ressourcen B] Neutraler Hinweisstreifen ohne Zustandsfarbe (Banner tone=neutral).
+[Ressourcen B] Label: Hervorhebung (font-semibold) und sr-only-Variante.
+[Ressourcen B] Td: gedaempfte Schrift (muted).
+[Ressourcen B] TreeItem: fuehrende Angabe vor dem Text (z. B. Nummer).
+[Ressourcen B] Checkbox: Zeilenhoehe eines Rasterfelds (wie Ressourcen A).
+[Ressourcen B] Umrandeter Listenkasten innerhalb eines Formulars.
+Sichtpruefung: Agentur-Masken Filter Bereich in der Werkzeugleiste (w-56 wirkt jetzt, Leiste bricht um!); Zeitraum-Bauteile; FilterTerms Gruppenliste; Salutations Namenszelle.
+Zugaenglichkeit (bestehende Luecke): FilterTerms Begriffsliste nur mit Maus waehlbar; Currency/Vat Zeilen ebenso.
+[Dokumente/Texte] Sinnbilder fuer den Editor fehlen in ui/icons.tsx: fett, kursiv, unterstrichen, Aufzaehlung, Nummerierung, Formatierung entfernen -> danach in RichTextEditor die sechs ToolButton auf <Icon/> umstellen.
+[Dokumente/Texte] Umschalter (role=tab/aria-selected oder aria-pressed): TabButton setzt aria-current -> gemeinsamer Baustein (Sprach-Umschalter), ersetzt TextTab (Templates) und toggleClass (TextBlocks, Contracts, MailTexts).
+[Dokumente/Texte] Marke "Sprache erfasst" als Punkt (Baustein Dot/StatusDot).
+[Dokumente/Texte] FieldHint: Ton Fehler.
+[Dokumente/Texte] Td: gedaempft/klein (wie Ressourcen B).
+[Dokumente/Texte] Bar: gestapelte Form; Card: Innenabstand als Eigenschaft.
+FEHLER (bestehend): TextBlocks und MailTexts: Sprach- und Textblock-Umschalter liegen im gesperrten fieldset -> Nur-Leser koennen Sprache/Textblock nicht wechseln. Umschalter aus dem fieldset herausnehmen.
+Zugaenglichkeit (bestehend): TextBlocks/TextDocuments untere Tabelle nur mit Maus waehlbar.
+Sichtpruefung: MailTexts Sortierung w-20, Contracts Sortierung w-24 und Kopf "Textbloecke" (knapp), Editor.
+[Adresse/Kunde/Firma/Bereich] Umschalter role=tab + aria-selected (Departments Sprachwahl) -> derselbe Baustein wie Dokumente/Texte.
+[Adresse/Kunde/Firma/Bereich] CardHeader: Stufe h3 und Zaehler/Marke neben dem Titel.
+[Adresse/Kunde/Firma/Bereich] Entfernbare Marke (Chip) fuer Mehrfachauswahl (TermPicker); Trefferliste einer Suche unter einem Feld (AddressPicker).
+[Adresse/Kunde/Firma/Bereich] ListMessage in Table dense (Abstand).
+FEHLER (bestehend): Departments Sprachwahl im gesperrten fieldset (wie TextBlocks/MailTexts).
+Sichtpruefung: Departments "Nr. / Abk." jetzt in einer Zeile (Stern-Bezug!); Addresses TermPicker Breite; Listen Adresse/Kunde Versatz Suchzeile (16px) gegen Liste dense (8px); Customers Adressbloecke jetzt Section statt Kasten; AddressPicker LinkButtons in Markenfarbe.
+[Artikel/Preise/Checkliste/Kalkulation] SidePane mit Linie links (feste Spalte rechts) oder MainPane mit Trennlinie (ItemsPage).
+[Artikel/Preise/Checkliste/Kalkulation] FormGrid as=form.
+[Artikel/Preise/Checkliste/Kalkulation] Button zart in Rot (heikel) und reine Sinnbild-Schaltflaeche (Punkt entfernen ist jetzt nicht mehr rot).
+[Artikel/Preise/Checkliste/Kalkulation] Sprach-/Segmentumschalter (ItemsPage) -> derselbe Baustein wie oben.
+[Artikel/Preise/Checkliste/Kalkulation] Label, das sein Feld umschliesst; Bereichstitel h3; Card mit Innenabstand; Td muted.
+Entscheid offen: Pflichtstern am Label "Artikel" der Preisabfrage.
+Sichtpruefung: Table dense (8px) nicht buendig mit Bar (16px) -> allgemein loesen (Bar dense oder Table-Rand 16px); AddItems Anfangspreis w-28; ItemsPage Suchzeile; ItemPricesPage:1254 liest noch department.priceListLegacyId -> priceListId zuerst lesen (fachlich!).
+[Systemverwaltung] Td/Zeilenkopf als th scope=row; Tr fuer Gruppenzeilen; Zellton "geaendert" an Td; fokussierbare Tr; Segment-Umschalter (ViewTab in AccessPage); Label sr-only; kleine/neutrale Checkbox (BulkBox).
+Entscheid geprueft noetig: SetPasswordDialog Escape schliesst auch waehrend Speichern (wie bisher) - beibehalten.
+Sichtpruefung: UsersPage Mitarb.-Nr./Initiale w-28 und Plz./Ort w-24; AccessPage Table dense + Legende; alle Werkzeugleisten brechen um; Tabellenkoepfe nicht mehr Grossbuchstaben.

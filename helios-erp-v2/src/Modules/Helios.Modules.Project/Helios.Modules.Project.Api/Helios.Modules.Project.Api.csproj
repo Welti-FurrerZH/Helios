@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Helios.Modules.Project.Api</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Helios.Modules.Project.Application\Helios.Modules.Project.Application.csproj" />
+    <ProjectReference Include="..\..\..\Helios.Shared\Helios.Shared.Api\Helios.Shared.Api.csproj" />
+  </ItemGroup>
+
+</Project>

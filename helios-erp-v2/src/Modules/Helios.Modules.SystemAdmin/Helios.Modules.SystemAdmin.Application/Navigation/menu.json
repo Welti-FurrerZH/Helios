@@ -1,0 +1,814 @@
+{
+  "source": "Context Dispo 1.1.0.52 aus XS_SYS_V250_Welti",
+  "menu": [
+    {
+      "title": "Stammdaten",
+      "children": [
+        {
+          "title": "Firma",
+          "screen": "Company"
+        },
+        {
+          "title": "Bereich",
+          "screen": "CompanyDepartment"
+        },
+        {
+          "title": "Benutzer",
+          "screen": "User"
+        },
+        {
+          "title": "Rolle",
+          "screen": "Role"
+        },
+        {
+          "title": "Firmenbenutzer",
+          "screen": "UserCompany"
+        },
+        {
+          "title": "Adresse",
+          "screen": "Address"
+        },
+        {
+          "title": "Anrede",
+          "screen": "AddressSalutation"
+        },
+        {
+          "title": "Dokumente",
+          "screen": "TextDocument"
+        },
+        {
+          "title": "Textblock",
+          "screen": "TextBlock"
+        },
+        {
+          "title": "Projektcheckliste",
+          "screen": "ProjectChecklist"
+        },
+        {
+          "title": "Offerte Einstellungen",
+          "children": [
+            {
+              "title": "Kalkulationsschema",
+              "screen": "CalculationTemplate"
+            },
+            {
+              "title": "Benutzerautorisierung",
+              "screen": "UserAuditRole"
+            },
+            {
+              "title": "Vertrag",
+              "screen": "Contract"
+            },
+            {
+              "title": "Mailtext",
+              "screen": "MailText"
+            },
+            {
+              "title": "Druckvorlage",
+              "screen": "Template"
+            },
+            {
+              "title": "Drucklayout",
+              "screen": "PrintLayout"
+            }
+          ]
+        },
+        {
+          "separator": true
+        },
+        {
+          "title": "Kunde",
+          "children": [
+            {
+              "title": "Kunde",
+              "screen": "Customer"
+            },
+            {
+              "title": "Kundengruppe",
+              "screen": "CustomerGroup"
+            }
+          ]
+        },
+        {
+          "title": "Ressource",
+          "children": [
+            {
+              "title": "Mitarbeiter",
+              "screen": "Employee"
+            },
+            {
+              "title": "Fahrzeug",
+              "screen": "Vehicle"
+            },
+            {
+              "separator": true
+            },
+            {
+              "title": "Funktion",
+              "screen": "ResourceFunction"
+            },
+            {
+              "separator": true
+            },
+            {
+              "title": "Agentur",
+              "children": [
+                {
+                  "title": "Agenturmitarbeiter",
+                  "screen": "TmpEmployee"
+                },
+                {
+                  "title": "Agenturfahrzeug",
+                  "screen": "TmpVehicle"
+                },
+                {
+                  "title": "Agentur Kontakt",
+                  "screen": "TmpResourceGroup"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Artikel",
+          "children": [
+            {
+              "title": "Artikel",
+              "screen": "Item"
+            },
+            {
+              "title": "Artikelgruppe",
+              "screen": "ItemGroup"
+            },
+            {
+              "title": "Artikelkategorie",
+              "screen": "ItemCategory"
+            },
+            {
+              "title": "Artikelpreise",
+              "screen": "ItemPrice"
+            }
+          ]
+        },
+        {
+          "title": "Finanzen",
+          "children": [
+            {
+              "title": "Bank",
+              "screen": "Bank"
+            },
+            {
+              "title": "Buchungskonto",
+              "screen": "LedgerAccount"
+            },
+            {
+              "title": "MwSt.",
+              "screen": "VAT"
+            },
+            {
+              "title": "Währung",
+              "screen": "Currency"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Geschäft",
+      "children": [
+        {
+          "title": "Offerte",
+          "screen": "Quotation"
+        },
+        {
+          "title": "Dossier",
+          "screen": "Project"
+        },
+        {
+          "title": "Auftrag",
+          "screen": "Order"
+        },
+        {
+          "title": "Disposition",
+          "screen": "Scheduling"
+        },
+        {
+          "title": "Auftragsdetail rückmelden",
+          "screen": "PostOrderDetail"
+        },
+        {
+          "title": "Rechnung",
+          "screen": "Invoice"
+        },
+        {
+          "title": "Serienfakturierung",
+          "screen": "InvoiceSeries"
+        },
+        {
+          "title": "Mietartikelverwaltung (Mietkonto)",
+          "screen": "RentAccount"
+        },
+        {
+          "title": "Transfer Mietartikel",
+          "screen": "ProjectTransferRentItem"
+        },
+        {
+          "separator": true
+        },
+        {
+          "title": "Lager",
+          "screen": "Warehouse"
+        },
+        {
+          "title": "Lager Inventur",
+          "screen": "WarehouseInventory"
+        },
+        {
+          "title": "Kundenlager",
+          "children": [
+            {
+              "title": "Kundenlager",
+              "screen": "CustomerWarehouse"
+            },
+            {
+              "title": "Güter",
+              "screen": "CustomerGoods"
+            },
+            {
+              "title": "Zollpapiere",
+              "screen": "Customs"
+            },
+            {
+              "title": "Kunden-Güter Buchungen korrigieren",
+              "screen": "CustomerGoodsCorrBooking"
+            },
+            {
+              "title": "Güter Inventar",
+              "screen": "CustomerGoodsInventory"
+            },
+            {
+              "title": "Güter Zoll Angaben",
+              "screen": "CustomerGoodsCustomsInput"
+            }
+          ]
+        },
+        {
+          "title": "Materialschein bearbeiten",
+          "screen": "DeliveryNoteMaintain"
+        },
+        {
+          "title": "Materialschein drucken",
+          "screen": "PrintNoteOfMaterial"
+        },
+        {
+          "title": "Materialschein (leer) drucken",
+          "screen": "PrintEmptyNoteOfMaterial"
+        },
+        {
+          "title": "Auftragsscheine drucken",
+          "screen": "PrintOrderPapers"
+        },
+        {
+          "title": "Agentur Bestellung",
+          "screen": "TmpResourceGroupSendOrder"
+        },
+        {
+          "separator": true
+        },
+        {
+          "title": "Planung",
+          "screen": "Planning"
+        },
+        {
+          "title": "Dashboard",
+          "screen": "Dashboard"
+        }
+      ]
+    },
+    {
+      "title": "Extra",
+      "children": [
+        {
+          "title": "Typen",
+          "screen": "TypeMaster"
+        },
+        {
+          "title": "Zugriffsberechtigung",
+          "screen": "ContextAccess"
+        },
+        {
+          "title": "Anpassen",
+          "screen": "Customize"
+        },
+        {
+          "title": "Hilfe Editor",
+          "screen": "XSHelpEditor"
+        },
+        {
+          "title": "Text Dashboard (interne Mitteilungen)",
+          "screen": "TextDashboard"
+        },
+        {
+          "title": "Dashboard / Benutzer",
+          "screen": "DashboardUser"
+        },
+        {
+          "title": "Benutzer Stellvertreter / Gruppenleiter",
+          "screen": "UserReplacement"
+        },
+        {
+          "title": "Adressen Filterbegriffe",
+          "screen": "TextFilter"
+        },
+        {
+          "title": "Export Stammdaten für Tablet",
+          "screen": "ExportMaster"
+        }
+      ]
+    },
+    {
+      "title": "Hilfe",
+      "children": [
+        {
+          "title": "Benutzerhilfe",
+          "screen": "XSHelp"
+        },
+        {
+          "title": "Info",
+          "screen": "Info"
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "key": "Address",
+      "title": "Adresse",
+      "legacyContextId": "8ab7344c-66e6-4265-8cb8-3b0ff6d79859",
+      "legacyMenuItem": "mnuAddress",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "AddressSalutation",
+      "title": "Anrede",
+      "legacyContextId": "2395ade3-faf7-4a85-ba8e-42d03d9cd9e8",
+      "legacyMenuItem": "mnuAddressSalutation",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Bank",
+      "title": "Bank",
+      "legacyContextId": "69de470e-61f6-40f2-8dc2-f75b718fc2fc",
+      "legacyMenuItem": "mnuBank",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "CalculationTemplate",
+      "title": "Kalkulationsschema",
+      "legacyContextId": "fb3d8435-88d9-4d66-b9db-df69cd514c9b",
+      "legacyMenuItem": "mnuCalculationTemplate",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Company",
+      "title": "Firma",
+      "legacyContextId": "f358e800-1437-44ca-8bde-3c98013aa46c",
+      "legacyMenuItem": "mnuCompany",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "CompanyDepartment",
+      "title": "Bereich",
+      "legacyContextId": "3ec316d8-cc70-4ea3-84ef-4890668ba77b",
+      "legacyMenuItem": "mnuDepartment",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ContextAccess",
+      "title": "Zugriffsberechtigung",
+      "legacyContextId": "d7a13214-4d35-4832-8dad-bcc24ac43376",
+      "legacyMenuItem": "mnuContextAccess",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Contract",
+      "title": "Vertrag",
+      "legacyContextId": "e2e7ed23-b712-4018-a290-0bfe52d1acb2",
+      "legacyMenuItem": "mnuContract",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Currency",
+      "title": "Währung",
+      "legacyContextId": "83b43c80-6588-4aa3-a3b3-95d8b0813970",
+      "legacyMenuItem": "mnuCurrency",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Customer",
+      "title": "Kunde",
+      "legacyContextId": "2106d101-12a9-49d6-b746-41de8f42949c",
+      "legacyMenuItem": "mnuCustomer",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "CustomerGoods",
+      "title": "Güter",
+      "legacyContextId": "100f42d4-1ddf-4efd-9226-dafe4302ca35",
+      "legacyMenuItem": "mnuCustomerGoods",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "CustomerGoodsCorrBooking",
+      "title": "Kunden-Güter Buchungen korrigieren",
+      "legacyContextId": "9b64cf2c-4485-4565-94ff-e07984fff5be",
+      "legacyMenuItem": "mnuCustomerGoodsCorrBooking",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "CustomerGoodsCustomsInput",
+      "title": "Güter Zoll Angaben",
+      "legacyContextId": "c906a66c-1153-427e-a22b-bb28e2973cd8",
+      "legacyMenuItem": "mnuCustomerRentGoodsCustoms",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "CustomerGoodsInventory",
+      "title": "Güter Inventar",
+      "legacyContextId": "5c4bc3e3-87a3-4e3b-b002-4e68b2c05877",
+      "legacyMenuItem": "mnuCustomerGoodsInventory",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "CustomerGroup",
+      "title": "Kundengruppe",
+      "legacyContextId": "c4a6e03d-b5bb-4008-9831-44fc5cf9ed65",
+      "legacyMenuItem": "mnuCustomerGroup",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "CustomerWarehouse",
+      "title": "Kundenlager",
+      "legacyContextId": "b6a67b7e-3add-4086-b501-329edd5ea402",
+      "legacyMenuItem": "mnuCustomerWarehouse",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Customize",
+      "title": "Anpassen",
+      "legacyContextId": "dc9159ad-aa56-49db-9c64-9390a8539f10",
+      "legacyMenuItem": "mnuCustomize",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Customs",
+      "title": "Zollpapiere",
+      "legacyContextId": "4fc3bab0-99a9-4259-9221-f69f050940f8",
+      "legacyMenuItem": "mnuCustoms",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Dashboard",
+      "title": "Dashboard",
+      "legacyContextId": "7bbb5a7d-4d7b-44e9-a9f6-83311e1d19f3",
+      "legacyMenuItem": "mnuDashboard",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "DashboardUser",
+      "title": "Dashboard / Benutzer",
+      "legacyContextId": "14c20ffe-fc68-4100-b6ca-f1822bc7a1f1",
+      "legacyMenuItem": "mnuDashboardUser",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "DeliveryNoteMaintain",
+      "title": "Materialschein bearbeiten",
+      "legacyContextId": "1e971aa6-cfec-4aa7-b394-d1e4416364eb",
+      "legacyMenuItem": "mnuDeliverNoteMaintain",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Employee",
+      "title": "Mitarbeiter",
+      "legacyContextId": "c8b2a224-e465-4736-a9c4-ec719e970bf5",
+      "legacyMenuItem": "mnuEmployee",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ExportMaster",
+      "title": "Export Stammdaten für Tablet",
+      "legacyContextId": "bfcf2209-13d2-4730-a03e-3ef99618b743",
+      "legacyMenuItem": "mnuExportMaster",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Info",
+      "title": "Info",
+      "legacyContextId": "966b47d8-1f10-4ba1-920f-176db11bf75e",
+      "legacyMenuItem": "mnuInfo",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Invoice",
+      "title": "Rechnung",
+      "legacyContextId": "fd1ce657-cc1b-409c-8c7c-979c9fff8985",
+      "legacyMenuItem": "mnuInvoice",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "InvoiceSeries",
+      "title": "Serienfakturierung",
+      "legacyContextId": "d267070c-6963-4104-8caa-c9fe91aec571",
+      "legacyMenuItem": "mnuInvoiceSeries",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Item",
+      "title": "Artikel",
+      "legacyContextId": "fae290f0-e352-4fa9-b691-2ab319eb285e",
+      "legacyMenuItem": "mnuItem",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ItemCategory",
+      "title": "Artikelkategorie",
+      "legacyContextId": "131ba3eb-3b00-4d6c-848d-4ace7994cb7f",
+      "legacyMenuItem": "mnuItemCategory",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ItemGroup",
+      "title": "Artikelgruppe",
+      "legacyContextId": "75cfd48c-2dab-49cd-9798-b7e085486801",
+      "legacyMenuItem": "mnuItemGroup",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ItemPrice",
+      "title": "Artikelpreise",
+      "legacyContextId": "28243cc6-d70c-4a1c-9cda-0f4abc4208f2",
+      "legacyMenuItem": "mnuItemPrices",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "LedgerAccount",
+      "title": "Buchungskonto",
+      "legacyContextId": "0e47bee2-dcb5-44ff-8c37-8a81a76708f0",
+      "legacyMenuItem": "mnuLedgerAccount",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "MailText",
+      "title": "Mailtext",
+      "legacyContextId": "f1c5add3-51ba-4ce2-940d-dac377e0c921",
+      "legacyMenuItem": "mnuMailText",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Order",
+      "title": "Auftrag",
+      "legacyContextId": "c1fce6ce-e103-4adc-a2a9-8e3976e9f836",
+      "legacyMenuItem": "mnuOrder",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Planning",
+      "title": "Planung",
+      "legacyContextId": "b4659d0c-1dd3-4c5d-93f3-4176f7a67e19",
+      "legacyMenuItem": "mnuPlanning",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "PostOrderDetail",
+      "title": "Auftragsdetail rückmelden",
+      "legacyContextId": "e029db37-673a-43fe-8b4c-403824a59161",
+      "legacyMenuItem": "mnuPostOrderDetail",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "PrintEmptyNoteOfMaterial",
+      "title": "Materialschein (leer) drucken",
+      "legacyContextId": "e425aedc-a49c-4ac0-a653-abe37c2e54d5",
+      "legacyMenuItem": "mnuPrintEmptyNoteOfMaterial",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "PrintNoteOfMaterial",
+      "title": "Materialschein drucken",
+      "legacyContextId": "d68a68e7-b3fd-4446-ae53-edd9599e56d8",
+      "legacyMenuItem": "mnuPrintNoteOfMaterial",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "PrintOrderPapers",
+      "title": "Auftragsscheine drucken",
+      "legacyContextId": "9c6642de-b8b0-437b-94b1-db0a1f7d39c3",
+      "legacyMenuItem": "mnuPrintOrderPapers",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Project",
+      "title": "Dossier",
+      "legacyContextId": "276bece0-69db-4f4c-b08b-4cb72e907a14",
+      "legacyMenuItem": "mnuProject",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ProjectChecklist",
+      "title": "Projektcheckliste",
+      "legacyContextId": "d3d7b49c-8e44-491d-a282-6f41ae224976",
+      "legacyMenuItem": "mnuProjectChecklist",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ProjectTransferRentItem",
+      "title": "Transfer Mietartikel",
+      "legacyContextId": "ed740a25-bd1a-42d5-8995-9f23088b4d4e",
+      "legacyMenuItem": "mnuRentTransfer",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Quotation",
+      "title": "Offerte",
+      "legacyContextId": "1dc839e1-6499-4e1b-abb6-2b2a51b725f5",
+      "legacyMenuItem": "mnuQuotation",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "RentAccount",
+      "title": "Mietartikelverwaltung (Mietkonto)",
+      "legacyContextId": "790907dc-e8b4-4e24-b8fe-7c808693ba81",
+      "legacyMenuItem": "mnuRentAccount",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ResourceFunction",
+      "title": "Funktion",
+      "legacyContextId": "d9a1b4c1-d89f-486b-b395-35ec41315b2d",
+      "legacyMenuItem": "mnuResourceFunction",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Role",
+      "title": "Rolle",
+      "legacyContextId": "2004ff61-78eb-4b07-8513-654eb09f4c2d",
+      "legacyMenuItem": "mnuRole",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Scheduling",
+      "title": "Disposition",
+      "legacyContextId": "1cd81dfa-8752-4c19-b8c0-cf6ad69ffc04",
+      "legacyMenuItem": "mnuScheduling",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Template",
+      "title": "Druckvorlage",
+      "legacyContextId": "67f0bbf0-a5a3-43a8-b74f-67bb6a1f520e",
+      "legacyMenuItem": "mnuPrintTemplate",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "PrintLayout",
+      "title": "Drucklayout",
+      "legacyContextId": "22bfd597-fed0-47fe-83b6-e0f6a1df8f01",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TextBlock",
+      "title": "Textblock",
+      "legacyContextId": "d724e869-4592-4ee3-a334-106cf9e1f54e",
+      "legacyMenuItem": "mnuTextBlock",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TextDashboard",
+      "title": "Text Dashboard (interne Mitteilungen)",
+      "legacyContextId": "d3751fad-7fe7-4f17-957b-38593d54c5c1",
+      "legacyMenuItem": "mnuTextDashboard",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TextDocument",
+      "title": "Dokumente",
+      "legacyContextId": "4dc9612f-2f51-40d3-8c81-eb69cdc2ebc6",
+      "legacyMenuItem": "mnuDocuments",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TextFilter",
+      "title": "Adressen Filterbegriffe",
+      "legacyContextId": "66e0b0f7-5894-4fae-b61e-24c083656b65",
+      "legacyMenuItem": "mnuAddressFilterDefinition",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TmpEmployee",
+      "title": "Agenturmitarbeiter",
+      "legacyContextId": "04f4ed28-3853-4a05-ad65-d48a96501c46",
+      "legacyMenuItem": "mnuAgencyEmployee",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TmpResourceGroup",
+      "title": "Agentur Kontakt",
+      "legacyContextId": "0c2196d7-a3fd-472f-b940-395a714695f0",
+      "legacyMenuItem": "mnuAgency",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TmpResourceGroupSendOrder",
+      "title": "Agentur Bestellung",
+      "legacyContextId": "bd185272-8934-47db-a43e-1724719cf259",
+      "legacyMenuItem": "mnuSendTempGroup",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TmpVehicle",
+      "title": "Agenturfahrzeug",
+      "legacyContextId": "4f7465ba-fc52-423b-876f-1a762be606aa",
+      "legacyMenuItem": "mnuAgencyVehicle",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "TypeMaster",
+      "title": "Typen",
+      "legacyContextId": "38cb30dc-4480-4b0e-a889-302c6744f948",
+      "legacyMenuItem": "mnuTypeMaster",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "User",
+      "title": "Benutzer",
+      "legacyContextId": "a0670272-949e-4727-bb0b-763372926cf7",
+      "legacyMenuItem": "mnuUser",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "UserAuditRole",
+      "title": "Benutzerautorisierung",
+      "legacyContextId": "1c92e028-4812-4a05-bc46-13191b6e1ed3",
+      "legacyMenuItem": "mnuUserAuditRole",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "UserCompany",
+      "title": "Firmenbenutzer",
+      "legacyContextId": "32f4dca7-e78b-44e0-8936-1c090879c1d6",
+      "legacyMenuItem": "mnuUserCompany",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "UserReplacement",
+      "title": "Benutzer Stellvertreter / Gruppenleiter",
+      "legacyContextId": "1aef41c7-471a-4186-aec9-cb28fed7213c",
+      "legacyMenuItem": "mnuUserReplacement",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "VAT",
+      "title": "MwSt.",
+      "legacyContextId": "dbf7e55e-1c99-4e4d-a716-7b3c097739a6",
+      "legacyMenuItem": "mnuVAT",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Vehicle",
+      "title": "Fahrzeug",
+      "legacyContextId": "65f9539b-f654-4634-960f-713ad997c3eb",
+      "legacyMenuItem": "mnuVehicle",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "Warehouse",
+      "title": "Lager",
+      "legacyContextId": "64b9f589-00ec-4914-84bf-066f14cf6274",
+      "legacyMenuItem": "mnuWarehouse",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "WarehouseInventory",
+      "title": "Lager Inventur",
+      "legacyContextId": "0b841de7-6c6f-4dab-9376-1215cc8fd5f7",
+      "legacyMenuItem": "mnuWarehouseInventory",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "XSHelp",
+      "title": "Benutzerhilfe",
+      "legacyContextId": "b19518ce-f83e-4f34-b3bf-e83787ebc3c9",
+      "legacyMenuItem": "mnuUserHelp",
+      "legacyAction": "ShowHelp"
+    },
+    {
+      "key": "XSHelpEditor",
+      "title": "Hilfe Editor",
+      "legacyContextId": "0a8bb74a-8fe3-4a8b-9551-972963a33312",
+      "legacyMenuItem": "mnuHelpEditor",
+      "legacyAction": "ShowHelpEditor"
+    }
+  ]
+}

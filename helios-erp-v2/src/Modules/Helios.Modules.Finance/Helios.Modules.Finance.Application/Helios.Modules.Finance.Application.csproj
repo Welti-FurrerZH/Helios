@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Helios.Modules.Finance.Application</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Helios.Modules.Finance.Domain\Helios.Modules.Finance.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Helios.Shared\Helios.Shared.Application\Helios.Shared.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Helios.Modules.Finance.Tests" />
+  </ItemGroup>
+
+</Project>

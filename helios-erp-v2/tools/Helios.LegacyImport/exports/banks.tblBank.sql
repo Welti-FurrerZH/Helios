@@ -1,0 +1,36 @@
+SELECT
+    B.intBankID,
+    B.intCompanyID,
+    B.strBankName,
+    B.strAccountHolder,
+    B.strAddress1,
+    B.strAddress2,
+    B.strCity,
+    B.strState,
+    B.strZip,
+    B.strPhone,
+    B.intBankAccountNo,
+    B.strBankAccountNo,
+    B.intBESRID,
+    B.intRecordType,
+    B.intFormat,
+    B.intCurrencyID,
+    B.intClearingNo,
+    B.strSwiftNo,
+    B.strBICNo,
+    B.strAcountNo,
+    B.strIBANNo,
+    B.strQRIBAN,
+    B.strQRBankID,
+    B.IsSCORorQRR,
+    B.dbStatus,
+    B.intCreatedBy,
+    B.dtmCreatedDate,
+    B.intUpdatedBy,
+    B.dtmUpdatedDate,
+    CU.strUserName AS strCreatedByName,
+    UU.strUserName AS strUpdatedByName
+FROM dbo.tblBank AS B
+LEFT OUTER JOIN dbo.tblUser AS CU ON CU.intUserID = B.intCreatedBy
+LEFT OUTER JOIN dbo.tblUser AS UU ON UU.intUserID = B.intUpdatedBy
+ORDER BY B.intBankID

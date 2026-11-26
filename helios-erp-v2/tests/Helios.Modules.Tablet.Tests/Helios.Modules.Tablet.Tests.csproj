@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Helios.Modules.Tablet.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <DefineConstants>$(DefineConstants);HELIOS_TABLET_INFRASTRUCTURE</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Tablet\Helios.Modules.Tablet.Domain\Helios.Modules.Tablet.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Tablet\Helios.Modules.Tablet.Application\Helios.Modules.Tablet.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Tablet\Helios.Modules.Tablet.Infrastructure\Helios.Modules.Tablet.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

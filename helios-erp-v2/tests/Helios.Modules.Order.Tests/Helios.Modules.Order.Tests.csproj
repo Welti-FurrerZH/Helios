@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Helios.Modules.Order.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <DefineConstants>$(DefineConstants);HELIOS_LEGACY_IMPORT</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Order\Helios.Modules.Order.Domain\Helios.Modules.Order.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Order\Helios.Modules.Order.Application\Helios.Modules.Order.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Order\Helios.Modules.Order.Infrastructure\Helios.Modules.Order.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\tools\Helios.LegacyImport\Helios.LegacyImport.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

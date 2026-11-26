@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Helios.Modules.SystemAdmin.Application</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Menükatalog aus dem Hauptmenü des Originals; erzeugt von scripts/18_export_menu_catalog.py. -->
+    <EmbeddedResource Include="Navigation\menu.json" LogicalName="Helios.Modules.SystemAdmin.Application.Navigation.menu.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Helios.Modules.SystemAdmin.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Helios.Modules.SystemAdmin.Domain\Helios.Modules.SystemAdmin.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Helios.Shared\Helios.Shared.Application\Helios.Shared.Application.csproj" />
+  </ItemGroup>
+
+</Project>

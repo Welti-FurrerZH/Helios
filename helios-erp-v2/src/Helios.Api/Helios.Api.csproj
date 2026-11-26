@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>Helios.Api</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Serilog.Sinks.Seq" />
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+    <PackageReference Include="Yarp.ReverseProxy" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Helios.Shared\Helios.Shared.Infrastructure\Helios.Shared.Infrastructure.csproj" />
+    <ProjectReference Include="..\Helios.Shared\Helios.Shared.Printing\Helios.Shared.Printing.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Finance\Helios.Modules.Finance.Infrastructure\Helios.Modules.Finance.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.SystemAdmin\Helios.Modules.SystemAdmin.Infrastructure\Helios.Modules.SystemAdmin.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.SystemAdmin\Helios.Modules.SystemAdmin.Api\Helios.Modules.SystemAdmin.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Address\Helios.Modules.Address.Infrastructure\Helios.Modules.Address.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Address\Helios.Modules.Address.Api\Helios.Modules.Address.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Customer\Helios.Modules.Customer.Infrastructure\Helios.Modules.Customer.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Customer\Helios.Modules.Customer.Api\Helios.Modules.Customer.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Item\Helios.Modules.Item.Infrastructure\Helios.Modules.Item.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Item\Helios.Modules.Item.Api\Helios.Modules.Item.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Order\Helios.Modules.Order.Infrastructure\Helios.Modules.Order.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Order\Helios.Modules.Order.Api\Helios.Modules.Order.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Quotation\Helios.Modules.Quotation.Infrastructure\Helios.Modules.Quotation.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Quotation\Helios.Modules.Quotation.Api\Helios.Modules.Quotation.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Warehouse\Helios.Modules.Warehouse.Infrastructure\Helios.Modules.Warehouse.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Warehouse\Helios.Modules.Warehouse.Api\Helios.Modules.Warehouse.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Invoice\Helios.Modules.Invoice.Infrastructure\Helios.Modules.Invoice.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Invoice\Helios.Modules.Invoice.Api\Helios.Modules.Invoice.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Tablet\Helios.Modules.Tablet.Infrastructure\Helios.Modules.Tablet.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Tablet\Helios.Modules.Tablet.Api\Helios.Modules.Tablet.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Employee\Helios.Modules.Employee.Infrastructure\Helios.Modules.Employee.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Employee\Helios.Modules.Employee.Api\Helios.Modules.Employee.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Disposition\Helios.Modules.Disposition.Infrastructure\Helios.Modules.Disposition.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Disposition\Helios.Modules.Disposition.Api\Helios.Modules.Disposition.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Document\Helios.Modules.Document.Infrastructure\Helios.Modules.Document.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Document\Helios.Modules.Document.Api\Helios.Modules.Document.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Project\Helios.Modules.Project.Infrastructure\Helios.Modules.Project.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Project\Helios.Modules.Project.Api\Helios.Modules.Project.Api.csproj" />
+    <ProjectReference Include="..\Modules\Helios.Modules.Finance\Helios.Modules.Finance.Api\Helios.Modules.Finance.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Enthält den lokalen Entwicklungszugang und gehört nicht auf einen Server. -->
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+</Project>

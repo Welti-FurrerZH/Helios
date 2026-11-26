@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Helios.LegacyImport</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Liefert Konfiguration, Dependency Injection und Logging ohne zusätzliche Pakete. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Helios.Shared\Helios.Shared.Infrastructure\Helios.Shared.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Finance\Helios.Modules.Finance.Infrastructure\Helios.Modules.Finance.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.SystemAdmin\Helios.Modules.SystemAdmin.Infrastructure\Helios.Modules.SystemAdmin.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Item\Helios.Modules.Item.Infrastructure\Helios.Modules.Item.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Warehouse\Helios.Modules.Warehouse.Infrastructure\Helios.Modules.Warehouse.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Disposition\Helios.Modules.Disposition.Infrastructure\Helios.Modules.Disposition.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Invoice\Helios.Modules.Invoice.Infrastructure\Helios.Modules.Invoice.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Order\Helios.Modules.Order.Infrastructure\Helios.Modules.Order.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Project\Helios.Modules.Project.Infrastructure\Helios.Modules.Project.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Quotation\Helios.Modules.Quotation.Infrastructure\Helios.Modules.Quotation.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Document\Helios.Modules.Document.Infrastructure\Helios.Modules.Document.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Customer\Helios.Modules.Customer.Infrastructure\Helios.Modules.Customer.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Employee\Helios.Modules.Employee.Infrastructure\Helios.Modules.Employee.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Helios.Modules.Address\Helios.Modules.Address.Infrastructure\Helios.Modules.Address.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

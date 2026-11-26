@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "helios-api",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "helios-erp-v2/src/Helios.Api", "--no-build", "--launch-profile", "http"],
+      "port": 5143
+    },
+    {
+      "name": "helios-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "helios-erp-v2/web", "run", "dev"],
+      "port": 5173
+    }
+  ]
+}

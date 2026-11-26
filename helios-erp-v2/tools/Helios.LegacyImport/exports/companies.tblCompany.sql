@@ -1,0 +1,38 @@
+SELECT
+    C.intCompanyID,
+    C.intCompNumber,
+    C.strCompanyName,
+    C.strBusiness,
+    C.intCurrencyID,
+    C.intLanguageID,
+    C.intWarehousePeriodOfInvoicing,
+    C.intRMMPeriodOfInvoicing,
+    C.intPriceID,
+    C.strQuotationDocumentPath,
+    C.strQuotationTemplatePath,
+    C.strQuotationSavePath,
+    C.strRedPaperPrinter,
+    C.strBluePaperPrinter,
+    C.strInvoicePrinter,
+    C.strFolder,
+    C.IsWorkFlow,
+    C.intWBinID,
+    C.IsLoginAllowed,
+    C.intPostAccountNo,
+    C.strPostAccountNo,
+    C.intRecordType,
+    C.strVATNo,
+    C.strAdvertisementText,
+    C.dtmPeriodClosingDate,
+    CASE WHEN C.picLogo IS NULL OR DATALENGTH(C.picLogo) = 0 THEN 0 ELSE 1 END AS HasLogo,
+    C.dbStatus,
+    C.intCreatedBy,
+    C.dtmCreatedDate,
+    C.intUpdatedBy,
+    C.dtmUpdatedDate,
+    CU.strUserName AS strCreatedByName,
+    UU.strUserName AS strUpdatedByName
+FROM dbo.tblCompany AS C
+LEFT OUTER JOIN dbo.tblUser AS CU ON CU.intUserID = C.intCreatedBy
+LEFT OUTER JOIN dbo.tblUser AS UU ON UU.intUserID = C.intUpdatedBy
+ORDER BY C.intCompanyID

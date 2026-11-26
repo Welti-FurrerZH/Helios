@@ -1,0 +1,66 @@
+# Konfiguration mit Passwort
+config/db_config.py
+# Dekompilierter Hersteller-Code und Original-Binaries (koennen Zugangsdaten enthalten) - nicht committen
+decompiled/
+XS_DISPO_v3.4-x64/
+.tools/
+
+# Output-Dateien
+output/
+
+# Virtual Environment
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# .NET Build-Artefakte
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+artifacts/
+TestResults/
+coverage/
+*.coverage
+*.trx
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Secrets & lokale Konfiguration
+appsettings.Development.local.json
+appsettings.Local.json
+.env
+.env.local
+*.pfx
+*.key
+
+# Docker
+.docker-data/
+decompiled_x/

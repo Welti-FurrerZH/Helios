@@ -1,0 +1,198 @@
+# =============================================================================
+#  Helios ERP V2 — Lokale Entwicklungs-Infrastruktur
+# =============================================================================
+#  Start:            docker compose up -d
+#  Mit Tools:        docker compose --profile tools up -d
+#  Stoppen:          docker compose down
+#  Inkl. Daten weg:  docker compose down -v
+#
+#  Passwoerter werden aus der Datei .env gelesen (siehe .env.example).
+#  Ohne .env greifen die Default-Werte (*_dev_pwd) — NUR fuer lokale Entwicklung!
+# =============================================================================
+
+name: helios-erp-v2
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL 17 — Primaere Datenbank (Schema-per-Module)
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:17-alpine
+    container_name: helios-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: helios_erp
+      POSTGRES_USER: helios
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-helios_dev_pwd}
+      # Hinweis: Das Alpine-Image (musl libc) stellt keine glibc-Locales wie
+      # de_CH.UTF-8 bereit. Fuer CH-spezifische Sortierung werden in EF Core
+      # ICU-Collations (provider = icu, locale = de-CH) pro Spalte definiert.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+      TZ: Europe/Zurich
+      PGTZ: Europe/Zurich
+    ports:
+      - "5432:5432"
+    volumes:
+      - helios-pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U helios -d helios_erp"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - helios-net
+
+  # ---------------------------------------------------------------------------
+  # Redis 8 — Cache, Sessions, Rate Limiting
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:8-alpine
+    container_name: helios-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:-helios_dev_pwd}
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+    ports:
+      - "6379:6379"
+    volumes:
+      - helios-redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-helios_dev_pwd} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - helios-net
+
+  # ---------------------------------------------------------------------------
+  # MinIO — S3-kompatibler Dokumentenspeicher (Modul Document)
+  # ---------------------------------------------------------------------------
+  minio:
+    image: minio/minio:latest
+    container_name: helios-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: helios
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:-helios_dev_pwd}
+      MINIO_BROWSER_REDIRECT_URL: http://localhost:9001
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Web-Console
+    volumes:
+      - helios-miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - helios-net
+
+  # ---------------------------------------------------------------------------
+  # RabbitMQ 4 — Message Bus (MassTransit, modul-uebergreifende Events)
+  # ---------------------------------------------------------------------------
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: helios-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: helios
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-helios_dev_pwd}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Management UI
+    volumes:
+      - helios-rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - helios-net
+
+  # ---------------------------------------------------------------------------
+  # Seq — Strukturiertes Logging (Serilog Sink)
+  # ---------------------------------------------------------------------------
+  seq:
+    image: datalust/seq:latest
+    container_name: helios-seq
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      SEQ_FIRSTRUN_NOAUTHENTICATION: "true"
+    ports:
+      - "5341:5341"   # Ingestion (Serilog)
+      - "8081:80"     # Web-UI
+    volumes:
+      - helios-seqdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - helios-net
+
+  # ---------------------------------------------------------------------------
+  # pgAdmin 4 — DB-Verwaltung (optional, Profile "tools")
+  # ---------------------------------------------------------------------------
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: helios-pgadmin
+    restart: unless-stopped
+    profiles:
+      - tools
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@helios.local
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-helios_dev_pwd}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "5050:80"
+    volumes:
+      - helios-pgadmindata:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - helios-net
+
+# =============================================================================
+#  Named Volumes
+# =============================================================================
+volumes:
+  helios-pgdata:
+    name: helios-pgdata
+  helios-redisdata:
+    name: helios-redisdata
+  helios-miniodata:
+    name: helios-miniodata
+  helios-rabbitdata:
+    name: helios-rabbitdata
+  helios-seqdata:
+    name: helios-seqdata
+  helios-pgadmindata:
+    name: helios-pgadmindata
+
+# =============================================================================
+#  Netzwerk
+# =============================================================================
+networks:
+  helios-net:
+    name: helios-net
+    driver: bridge
