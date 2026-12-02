@@ -160,6 +160,8 @@ internal sealed class OrderPositionConfiguration : IEntityTypeConfiguration<Orde
         builder.HasIndex(position => position.TaskId);
         builder.HasIndex(position => position.OrderId);
         builder.HasIndex(position => position.InvoiceId);
+        builder.HasIndex(position => new { position.TenantId, position.TaskId }, Warehouse.OrderWarehouseRegistration.ReadyForWarehouseIndexName).HasFilter(Warehouse.OrderWarehouseRegistration.ReadyForWarehouseIndexFilter);
+        builder.HasIndex(position => position.OrderId, CustomerStorage.OrderCustomerStorageRegistration.WarehouseRentIndexName).HasFilter(CustomerStorage.OrderCustomerStorageRegistration.WarehouseRentIndexFilter);
     }
 }
 

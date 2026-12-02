@@ -28,6 +28,9 @@ public sealed class OrderPosition : AuditableEntity<OrderPositionId>
     public const int ItemNameMaxLength = 500;
     public const int RoomMaxLength = OrderValues.NameMaxLength;
 
+    /// <summary>Regelname, wenn <see cref="ReplaceItem"/> den Artikel nicht ersetzen darf.</summary>
+    public const string ReplaceItemNotAllowedRule = "order.position.replace_item_not_allowed";
+
     private OrderPosition(OrderPositionId id)
         : base(id)
     {
@@ -223,6 +226,38 @@ public sealed class OrderPosition : AuditableEntity<OrderPositionId>
     /// <summary>Gelieferte Menge; schreibt das Lager (<c>SetDeliveredQuantity</c>, Entwurf 6.3).</summary>
     public void SetDeliveredQuantity(decimal quantity) =>
         DeliveredQuantity = OrderValues.Quantity(quantity, "order.position.delivered_quantity_invalid", "Die gelieferte Menge");
+
+    /// <summary>
+    /// Ersetzt den Artikel durch einen Ersatzartikel (Entwurf Lager R-L30, 6.4): nur, solange nichts
+    /// geliefert ist und die Art der Position (<see cref="Kind"/>) gleich bleibt. Die Momentaufnahme
+    /// des Artikels wird neu gesetzt; Eingaben (Menge, Faktor, Preise, Rabatt) und Beträge bleiben, bis
+    /// der Befehl neu rechnet. Berichtigt das Original, das den Artikel still überschreibt, auch über
+    /// eine Lieferung und eine andere Art hinweg (<c>usp_WARE_SaveSimpleRemoval.sql:134</c>).
+    /// </summary>
+    /// <param name="item">Momentaufnahme des Ersatzartikels.</param>
+    /// <exception cref="BusinessRuleViolationException">
+    /// <see cref="ReplaceItemNotAllowedRule"/>: Die Position hat schon eine Lieferung, oder der
+    /// Ersatzartikel gehört einer anderen Art an.
+    /// </exception>
+    public void ReplaceItem(OrderPositionItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (DeliveredQuantity != 0m)
+        {
+            throw new BusinessRuleViolationException(
+                ReplaceItemNotAllowedRule,
+                "Der Artikel einer Position lässt sich nur ersetzen, solange nichts geliefert ist.");
+        }
+
+        if (PriceLineKinds.FromItemGroup(item.GroupTypeNumber, item.IsWarehouseRent) != Kind)
+        {
+            throw new BusinessRuleViolationException(
+                ReplaceItemNotAllowedRule,
+                "Der Ersatzartikel muss derselben Art angehören wie der Artikel der Position.");
+        }
+
+        ApplyItem(item);
+    }
 
     /// <summary>Die Momentaufnahme des Artikels als Wert, z. B. um die Position zu kopieren.</summary>
     public OrderPositionItem ToItem() =>

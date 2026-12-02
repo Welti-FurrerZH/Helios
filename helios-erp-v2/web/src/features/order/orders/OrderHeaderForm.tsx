@@ -16,6 +16,7 @@ import { type Order, orderLanguages, orderLimits, type OrderTotals, orderTypeGro
 import type { HeadDraft } from './orderDrafts'
 import { OrderTotalsPanel } from './OrderTotalsPanel'
 import { formatOrderNumber } from '../../../lib/orderNumber'
+import { rentAccountApi, rentOpenGoodsQueryKey } from '../../warehouse/rentaccounts/rentAccountApi'
 
 // Oberer Teil des Reiters «Allgemein» (Order.resolved.xml:1694-1942): drei Bereiche nebeneinander
 // wie im Original (0.5* / 0.5* / 300 px): «Auftrag», «Kunde» und «Währung und Beträge». Bereich,
@@ -93,6 +94,18 @@ export function OrderHeaderForm(props: Props) {
   })
   const customer = draft.customerId !== null && customerQuery.data?.id === draft.customerId ? customerQuery.data : undefined
 
+  // Mietkonto VM-5 (R-44, AE R-39): Solange der Auftrag offene Güter im Mietkonto hat, ist der Debitor
+  // gesperrt; der Server lehnt die Änderung ebenso ab. Ohne Antwort bleibt das Feld frei (der Server prüft).
+  const openGoodsQuery = useQuery({
+    queryKey: rentOpenGoodsQueryKey(order.id),
+    queryFn: () => rentAccountApi.openGoods(order.id),
+    enabled: order.id !== '',
+    staleTime: 60_000,
+    retry: false,
+  })
+  const debitorLocked = openGoodsQuery.data === true
+  const debitorDisabled = disabled || debitorLocked
+
   const department = departments.find((entry) => entry.id === order.departmentId)
   const branch = department?.branches.find((entry) => entry.id === order.branchId)
   const departmentText = department ? `${department.name}${department.isDeleted ? ' (gelöscht)' : ''}` : ''
@@ -103,7 +116,7 @@ export function OrderHeaderForm(props: Props) {
   /** Kundenadresse gewählt: Ohne Debitor wird der Kunde dieser Adresse vorgeschlagen (wie in der Offerte). */
   const pickCustomerAddress = (address: AddressOption) => {
     patch({ customerAddressId: address.id, customerContactId: null })
-    if (draft.customerId !== null) {
+    if (draft.customerId !== null || debitorLocked) {
       return
     }
     const paymentTermEmpty = draft.paymentTermNumber === 0
@@ -383,13 +396,13 @@ export function OrderHeaderForm(props: Props) {
                 </Label>
                 <Field error={fieldError('customerId')}>
                   {draft.customerId === null ? (
-                    <OrderCustomerPicker inputId={id('customerId')} label="Kunde (Debitor) suchen" disabled={disabled} onPick={(picked) => set('customerId', picked.id)} />
+                    <OrderCustomerPicker inputId={id('customerId')} label="Kunde (Debitor) suchen" disabled={debitorDisabled} onPick={(picked) => set('customerId', picked.id)} />
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
                       <Chip
                         removeLabel="Debitor entfernen"
-                        disabled={disabled}
-                        onRemove={disabled ? undefined : () => set('customerId', null)}
+                        disabled={debitorDisabled}
+                        onRemove={debitorDisabled ? undefined : () => set('customerId', null)}
                         title={customer ? customerLabel(customer) : undefined}
                       >
                         {customer ? customerLabel(customer) : customerQuery.isError ? '(nicht lesbar)' : '…'}
@@ -401,6 +414,7 @@ export function OrderHeaderForm(props: Props) {
                   )}
                 </Field>
                 {customer?.isBlocked === true && <FieldHint tone="warning">Der Kunde ist gesperrt; der Auftrag lässt sich nicht ändern (R-34).</FieldHint>}
+                {debitorLocked && <FieldHint tone="warning">Der Debitor kann nicht geändert werden, solange der Auftrag offene Güter im Mietkonto hat.</FieldHint>}
               </div>
             )}
 

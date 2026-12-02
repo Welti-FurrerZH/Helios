@@ -118,6 +118,11 @@ public sealed class GetItemHandler(
 /// sagt dann, dass er nicht übersetzt ist. Gesucht wird immer in allen Sprachen, sortiert immer
 /// nach Artikelnummer und deutscher Bezeichnung.
 /// </param>
+/// <param name="CategoryId">
+/// Nur Artikel dieser Artikelkategorie (Filter «Artikelkategorie» des Lagers, Entwurf Lager VL-1;
+/// Altsystem <c>XW:1275-1276</c>). Als letzter Parameter, damit vorhandene Aufrufe gültig bleiben;
+/// eine leere Id gilt als «nicht angegeben».
+/// </param>
 public sealed record SearchItemOptions(
     string? Search = null,
     int? GroupTypeNumber = null,
@@ -126,7 +131,8 @@ public sealed record SearchItemOptions(
     bool IncludeHelperItems = false,
     int Page = 1,
     int PageSize = PagedQuery.DefaultPageSize,
-    string? Language = null) : IQuery<PagedResult<ItemOptionDto>>;
+    string? Language = null,
+    Guid? CategoryId = null) : IQuery<PagedResult<ItemOptionDto>>;
 
 public sealed class SearchItemOptionsValidator : AbstractValidator<SearchItemOptions>
 {
@@ -156,7 +162,7 @@ public sealed class SearchItemOptionsHandler(
                 query.Search,
                 query.IncludeInactive ? null : true,
                 query.GroupId is { } groupId ? ItemGroupId.From(groupId) : null,
-                CategoryId: null,
+                CategoryId: query.CategoryId is { } categoryId && categoryId != Guid.Empty ? ItemCategoryId.From(categoryId) : null,
                 query.GroupTypeNumber,
                 ExcludeHelperItems: !query.IncludeHelperItems,
                 Skip: (page - 1) * pageSize,
