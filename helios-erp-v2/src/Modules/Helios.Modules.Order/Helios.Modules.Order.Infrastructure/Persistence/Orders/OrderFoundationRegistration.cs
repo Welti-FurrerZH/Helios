@@ -40,6 +40,7 @@ internal static class OrderFoundationRegistration
         services.TryAddScoped<IDepartmentDirectory, UnavailableDepartmentDirectory>();
         services.TryAddScoped<ICustomerDirectory, UnavailableCustomerDirectory>();
         services.TryAddScoped<IReferenceOrderSync, NoReferenceOrderSync>();
+        services.TryAddScoped<IOrderRentGoods, UnavailableOrderRentGoods>();
 
         return services;
     }

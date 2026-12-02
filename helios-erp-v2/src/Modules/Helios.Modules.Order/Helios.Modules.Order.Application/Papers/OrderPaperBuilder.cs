@@ -1,7 +1,9 @@
 using FluentResults;
 using Helios.Modules.Order.Application.Calculation;
 using Helios.Modules.Order.Application.Common.Ports;
+using Helios.Modules.Order.Application.Papers.MaterialSlips;
 using Helios.Modules.Order.Domain.Orders;
+using Helios.Modules.Order.Domain.Papers;
 using Helios.Shared.Application.Errors;
 using Helios.Shared.Application.Printing;
 using Helios.Shared.Domain.Abstractions;
@@ -28,13 +30,26 @@ public interface IOrderPaperBuilder
 {
     /// <summary>Erzeugt das PDF; zu Papieren je Etappe gehört <paramref name="task"/>.</summary>
     Task<Result<(OrderPaperPdf Pdf, OrderPaperSource Source)>> BuildAsync(OrderEntry order, OrderTask? task, OrderPaperKind kind, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Erzeugt ein Exemplar des leeren Materialscheins (Entwurf Materialschein MS-11, 4.2) mit dem
+    /// Drucklayout des Bereichs <paramref name="departmentId"/> (ohne Bereich: Vorgabe der Firma,
+    /// berichtigt F-Ms-02) und dem Ausstelldatum von heute; Dateiname «Materialschein-leer.pdf».
+    /// Prüft keine Rechte und ändert nichts.
+    /// </summary>
+    /// <param name="departmentId">Bereich des Benutzers; <c>null</c> = Firma.</param>
+    /// <param name="items">Der Katalog (Artikel mit «drucken auf Materialschein (leer)»).</param>
+    /// <param name="cancellationToken">Abbruchsignal.</param>
+    Task<Result<OrderPaperPdf>> BuildBlankMaterialSlipAsync(Guid? departmentId, IReadOnlyList<MaterialSlipCatalogItem> items, CancellationToken cancellationToken);
 }
 
 /// <summary>Umsetzung von <see cref="IOrderPaperBuilder"/>.</summary>
 public sealed class OrderPaperBuilder(
     OrderPaperSourceLoader loader,
     IOrderPrintLayoutSource layouts,
-    IPdfRenderer renderer) : IOrderPaperBuilder
+    IPdfRenderer renderer,
+    MaterialSlipSettings materialSlipSettings,
+    IDateTimeProvider clock) : IOrderPaperBuilder
 {
     /// <summary>Regelname: Das Dokument lässt sich nicht darstellen.</summary>
     public const string NotPrintableRule = "order.paper.not_printable";
@@ -51,12 +66,34 @@ public sealed class OrderPaperBuilder(
 
         var (source, warnings) = loaded.Value;
         var paper = OrderPaperFactory.Build(source);
-        var document = paper.Document;
+        var rendered = await RenderAsync(paper, order.DepartmentId, warnings, cancellationToken).ConfigureAwait(false);
+        return rendered.IsFailed
+            ? Result.Fail<(OrderPaperPdf, OrderPaperSource)>(rendered.Errors)
+            : Result.Ok((rendered.Value, source));
+    }
 
-        var layout = await layouts.GetAsync(order.DepartmentId, cancellationToken).ConfigureAwait(false);
+    /// <inheritdoc />
+    public async Task<Result<OrderPaperPdf>> BuildBlankMaterialSlipAsync(Guid? departmentId, IReadOnlyList<MaterialSlipCatalogItem> items, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var paper = MaterialSlipFactory.BuildBlank(items, materialSlipSettings, clock.Today);
+        var warnings = new List<string>();
+        if (MaterialSlipLayout.CatalogueLines(items).Count == 0)
+        {
+            warnings.Add("Keine Artikel mit «drucken auf Materialschein (leer)»; die Materialliste des Scheins bleibt leer.");
+        }
+
+        return await RenderAsync(paper, departmentId ?? Guid.Empty, warnings, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Setzt das Drucklayout des Bereichs ein und erzeugt das PDF.</summary>
+    private async Task<Result<OrderPaperPdf>> RenderAsync(OrderPaperDocument paper, Guid departmentId, List<string> warnings, CancellationToken cancellationToken)
+    {
+        var document = paper.Document;
+        var layout = await layouts.GetAsync(departmentId, cancellationToken).ConfigureAwait(false);
         if (layout.IsFailed)
         {
-            return Result.Fail<(OrderPaperPdf, OrderPaperSource)>(layout.Errors);
+            return Result.Fail<OrderPaperPdf>(layout.Errors);
         }
 
         if (layout.Value is { } effective)
@@ -82,10 +119,10 @@ public sealed class OrderPaperBuilder(
         {
             var error = new BusinessRuleError($"Das PDF lässt sich nicht erstellen: {exception.Message}");
             error.WithMetadata(BusinessRuleError.RuleMetadataKey, NotPrintableRule);
-            return Result.Fail<(OrderPaperPdf, OrderPaperSource)>(error);
+            return Result.Fail<OrderPaperPdf>(error);
         }
 
-        return Result.Ok((new OrderPaperPdf(pdf.Content, paper.FileName, pdf.PageCount, warnings, paper.Unresolved), source));
+        return Result.Ok(new OrderPaperPdf(pdf.Content, paper.FileName, pdf.PageCount, warnings, paper.Unresolved));
     }
 }
 
@@ -93,7 +130,9 @@ public sealed class OrderPaperBuilder(
 /// Liest alles, was ein Papier zeigt: Etappe(n) mit Positionen, Adressen und Zuteilungen,
 /// Verkehrsträger, Namen aus den anderen Modulen, Dossier- und Referenznummer und für die
 /// Auftragsbestätigung die Beträge (<see cref="OrderRecalculation.Summarize"/>, MwSt. über
-/// <see cref="IOrderVatRates"/> und <see cref="VatCalculator"/>; nichts wird neu gerechnet).
+/// <see cref="IOrderVatRates"/> und <see cref="VatCalculator"/>; nichts wird neu gerechnet). Für den
+/// Materialschein dazu die Menge des Lieferscheins nach dem Bereich des Auftrags (MS-03) und die
+/// Dossiernummer eines Referenzauftrags aus einem anderen Dossier (MS-07).
 /// </summary>
 public sealed class OrderPaperSourceLoader(
     IOrderEntryRepository orders,
@@ -108,7 +147,9 @@ public sealed class OrderPaperSourceLoader(
     ICurrencyRates currencyRates,
     IOrderVatRates vatRates,
     PricingOptions options,
-    IDateTimeProvider clock)
+    IDateTimeProvider clock,
+    IDepartmentDirectory departments,
+    MaterialSlipSettings materialSlipSettings)
 {
     private static readonly IReadOnlyDictionary<Guid, decimal?> _noRates = new Dictionary<Guid, decimal?>();
 
@@ -190,9 +231,35 @@ public sealed class OrderPaperSourceLoader(
         }
 
         int? sourceOrderNumber = null;
+        string? sourceDossierNumber = null;
+        var isMaterialSlip = MaterialSlipVariants.From(kind) is not null;
         if (order.SourceOrderId is { } sourceOrderId)
         {
-            sourceOrderNumber = (await orders.GetByIdAsync(sourceOrderId, cancellationToken).ConfigureAwait(false))?.Number;
+            var sourceOrder = await orders.GetByIdAsync(sourceOrderId, cancellationToken).ConfigureAwait(false);
+            sourceOrderNumber = sourceOrder?.Number;
+
+            // MS-07: Die Dossiernummer der Referenz nur, wenn der Referenzauftrag zu einem anderen Dossier gehört.
+            if (isMaterialSlip && dossierNumber is { Length: > 0 } && dossiers.IsAvailable
+                && MaterialSlipRules.ShowsReference(order.DossierId, sourceOrder?.DossierId))
+            {
+                var sourceDossier = await dossiers.GetAsync(sourceOrder!.DossierId!.Value, cancellationToken).ConfigureAwait(false);
+                var formatted = sourceDossier is null ? string.Empty : OrderPaperFormat.DossierNumber(sourceDossier.Number);
+                sourceDossierNumber = formatted.Length > 0 ? formatted : null;
+            }
+        }
+
+        // MS-03: Bestellte Menge auf dem Lieferschein nach dem Bereich des Auftrags.
+        var showOrderedQuantity = false;
+        if (kind == OrderPaperKind.DeliveryNote)
+        {
+            if (!departments.IsAvailable)
+            {
+                warnings.Add("Die Systemverwaltung ist nicht angeschlossen; der Lieferschein zeigt die gelieferte Menge.");
+            }
+            else if (await departments.GetAsync(order.DepartmentId, cancellationToken).ConfigureAwait(false) is { } department)
+            {
+                showOrderedQuantity = materialSlipSettings.ShowsOrderedQuantity(department.Number);
+            }
         }
 
         var homeCurrency = await currencyRates.GetBaseCurrencyAsync(cancellationToken).ConfigureAwait(false);
@@ -214,6 +281,9 @@ public sealed class OrderPaperSourceLoader(
             CustomerName = customer?.Name,
             DossierNumber = dossierNumber,
             SourceOrderNumber = sourceOrderNumber,
+            SourceDossierNumber = sourceDossierNumber,
+            ShowOrderedQuantity = showOrderedQuantity,
+            MaterialSlipSettings = materialSlipSettings,
             Amounts = amounts,
             HomeCurrencyCode = string.IsNullOrWhiteSpace(homeCurrency.IsoCode) ? "CHF" : homeCurrency.IsoCode,
             ForeignCurrencyCode = foreignCurrency,

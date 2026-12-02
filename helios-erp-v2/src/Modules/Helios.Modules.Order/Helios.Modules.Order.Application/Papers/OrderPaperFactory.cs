@@ -1,4 +1,5 @@
 using System.Globalization;
+using Helios.Modules.Order.Application.Papers.MaterialSlips;
 using Helios.Modules.Order.Domain.Calculation;
 using Helios.Modules.Order.Domain.Orders;
 using Helios.Shared.Application.Printing;
@@ -24,10 +25,10 @@ public sealed record OrderPaperDocument(PrintDocument Document, string FileName,
 /// <para>
 /// Inhalt nach Entwurf 5.9 (laut A09 4.1, 4.3): Auftragsschein mit Kopf, Etappe, Lade- und
 /// Abladeadressen, Mitarbeitern und Fahrzeugen mit Funktion, Zusammenzug der bestellten Leistungen
-/// (Positionen der Art Dienstleistung) und Volumen der Verkehrsträger; Rüst- und Lieferschein mit
-/// den Positionen der Arten Verkauf und Miete und den Adressen mit Kennzeichen «Materialschein»;
-/// Auftragsbestätigung wie die Offerte mit Kopftexten, Positionen je Art, Optionen getrennt,
-/// Verkehrsträgern und Zusammenzug mit MwSt.
+/// (Positionen der Art Dienstleistung) und Volumen der Verkehrsträger; Auftragsbestätigung wie die
+/// Offerte mit Kopftexten, Positionen je Art, Optionen getrennt, Verkehrsträgern und Zusammenzug mit
+/// MwSt. Rüst- und Lieferschein stellt <see cref="MaterialSlipFactory"/> als eigenes Formular
+/// «Materialschein» zusammen (Entwurf Materialschein 4.2, berichtigt N-01 bis N-05).
 /// </para>
 /// <para>
 /// Beschriftungen in Deutsch (Arbeitssprache, Reg. C-010); Beschriftungen in der Sprache des
@@ -47,14 +48,6 @@ public static class OrderPaperFactory
     private const double DateWidthMm = 22;
     private const double TimeWidthMm = 24;
     private const double CurrencyWidthMm = 14;
-    private const double ItemNumberWidthMm = 22;
-
-    /// <summary>Arten der Positionen auf Rüst- und Lieferschein (Entwurf 5.9: Verkauf und Miete).</summary>
-    private static readonly IReadOnlyList<(string Label, PriceLineKind[] Kinds)> _materialGroups =
-    [
-        ("Verkauf", [PriceLineKind.Sales]),
-        ("Miete", [PriceLineKind.Rent, PriceLineKind.WarehouseRent]),
-    ];
 
     /// <summary>Baut das Papier.</summary>
     /// <exception cref="ArgumentException">Ein Papier je Etappe ohne genau eine Etappe.</exception>
@@ -67,6 +60,13 @@ public static class OrderPaperFactory
             throw new ArgumentException("Ein Papier je Etappe braucht genau eine Etappe.", nameof(source));
         }
 
+        // Rüst- und Lieferschein sind das eigene Formular «Materialschein» (Entwurf Materialschein 4.2):
+        // ohne Adressfenster, mit eigenen Infozeilen.
+        if (MaterialSlipVariants.From(source.Kind) is not null)
+        {
+            return MaterialSlipFactory.Build(source);
+        }
+
         var order = source.Order;
         var title = OrderPaperKinds.Title(source.Kind);
         var number = OrderNumbering.Format(order.Number);
@@ -77,7 +77,6 @@ public static class OrderPaperFactory
         var blocks = source.Kind switch
         {
             OrderPaperKind.OrderSlip => OrderSlip(source, task!),
-            OrderPaperKind.PickingSlip or OrderPaperKind.DeliveryNote => MaterialSlip(source, task!),
             _ => Confirmation(source, unresolved),
         };
 
@@ -301,93 +300,6 @@ public static class OrderPaperFactory
             ],
             rows));
     }
-
-    // ---------------------------------------------------------------------------------------
-    // Rüst- und Lieferschein
-    // ---------------------------------------------------------------------------------------
-
-    private static List<PrintBlock> MaterialSlip(OrderPaperSource source, OrderPaperTaskSource task)
-    {
-        var blocks = new List<PrintBlock> { new PrintHeading(OrderPaperKinds.Title(source.Kind)) };
-        AddHeading(blocks, TaskTitle(task.Task), 2);
-        var lines = new List<PrintInfoLine>();
-        AddInfo(lines, "Datum", OrderPaperFormat.DateRange(task.Task.DateFrom, task.Task.DateTo));
-        AddInfo(lines, "Zeit", task.Task.DateTimeText);
-        AddInfo(lines, "Kunden-Zeit", OrderPaperFormat.TimeRange(task.Task.CustomerTimeFrom, task.Task.CustomerTimeTo));
-        AddKeyValues(blocks, lines);
-
-        AddAddresses(blocks, task.Addresses.Where(address => address.PrintOnMaterialSlip).ToList(), source.Names, withDetails: false);
-
-        var rows = new List<PrintTableRow>();
-        foreach (var (label, kinds) in _materialGroups)
-        {
-            var positions = MaterialPositions(task.Positions).Where(position => kinds.Contains(position.Kind)).ToList();
-            if (positions.Count == 0)
-            {
-                continue;
-            }
-
-            rows.Add(new PrintTableRow([label, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty], PrintRowStyle.GroupHeader));
-            rows.AddRange(positions.Select(position => new PrintTableRow(
-            [
-                position.ItemNumber,
-                position.ItemName,
-                OrderPaperFormat.Number(position.Quantity),
-                PriceLineKinds.UsesFactor(position.Kind) && !position.IsFlatPrice ? OrderPaperFormat.Number(position.Factor) : string.Empty,
-                position.Room,
-                position.DeliveredQuantity == 0m ? string.Empty : OrderPaperFormat.Number(position.DeliveredQuantity),
-            ])));
-        }
-
-        AddHeading(blocks, "Material", 3);
-        if (rows.Count == 0)
-        {
-            blocks.Add(new PrintKeyValues([new PrintInfoLine(string.Empty, "Keine Positionen der Arten Verkauf und Miete.")]));
-        }
-        else
-        {
-            blocks.Add(new PrintTable(
-                [
-                    new("Art.-Nr.", ItemNumberWidthMm),
-                    new("Bezeichnung", 0),
-                    new("Menge", QuantityWidthMm, PrintAlignment.Right),
-                    new("Periode", SmallWidthMm, PrintAlignment.Right),
-                    new("Raum", 28),
-                    new("geliefert", SmallWidthMm, PrintAlignment.Right),
-                ],
-                rows));
-        }
-
-        // Original: strVolume wird an das Transportgut angehängt (laut A06 4.3).
-        if (!RichText.IsEmpty(task.Task.Freight) || !string.IsNullOrWhiteSpace(task.Task.Volume))
-        {
-            AddHeading(blocks, "Transportgut", 3);
-            if (!RichText.IsEmpty(task.Task.Freight))
-            {
-                blocks.Add(new PrintRichText(task.Task.Freight));
-            }
-
-            if (!string.IsNullOrWhiteSpace(task.Task.Volume))
-            {
-                blocks.Add(new PrintKeyValues([new PrintInfoLine("Volumen", task.Task.Volume)]));
-            }
-        }
-
-        if (source.Kind == OrderPaperKind.DeliveryNote)
-        {
-            blocks.Add(new PrintSpacer(8));
-            blocks.Add(new PrintSignature("Ware erhalten: Datum und Unterschrift"));
-        }
-
-        return blocks;
-    }
-
-    /// <summary>Die Positionen der Arten Verkauf und Miete (auch Lagermiete) in der Reihenfolge der Erfassung.</summary>
-    internal static IReadOnlyList<OrderPosition> MaterialPositions(IEnumerable<OrderPosition> positions) =>
-        positions
-            .Where(position => !position.IsDeleted && position.Kind is PriceLineKind.Sales or PriceLineKind.Rent or PriceLineKind.WarehouseRent)
-            .OrderBy(position => position.Sequence)
-            .ToList();
 
     // ---------------------------------------------------------------------------------------
     // Auftragsbestätigung

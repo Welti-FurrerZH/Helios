@@ -52,8 +52,10 @@ internal sealed class ProjectBusinessAdapterTestServices : IDisposable
         services.AddHeliosIntegration(IntegrationTestServices.Configuration());
 
         // Diese Tests prüfen die Adapter des Dossiers für sich, ohne angeschlossene Rechnung (Welle 7 schliesst
-        // sie über IDossierInvoiceLink an; das prüft Integration/Invoice/DossierInvoiceLinkTests).
+        // sie über IDossierInvoiceLink an; das prüft Integration/Invoice/DossierInvoiceLinkTests), ebenso ohne
+        // angeschlossenes Mietkonto (Lager-Welle W1, IDossierRentLink).
         services.RemoveAll(typeof(IntegrationRegistration).Assembly.GetType("Helios.Api.Integration.Invoice.Dossiers.IDossierInvoiceLink", throwOnError: true)!);
+        services.RemoveAll(typeof(IntegrationRegistration).Assembly.GetType("Helios.Api.Integration.Warehouse.Rental.IDossierRentLink", throwOnError: true)!);
 
         var assembly = typeof(IntegrationRegistration).Assembly;
         foreach (var (port, adapter) in Adapters)

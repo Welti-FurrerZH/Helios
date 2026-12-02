@@ -47,7 +47,8 @@ public sealed class UpdateOrderHandler(
     IOrderAccessGuard guard,
     ICustomerDirectory customers,
     ICurrencyRates currencyRates,
-    IOrderRecalculator recalculator)
+    IOrderRecalculator recalculator,
+    IOrderRentGoods? rentGoods = null)
     : ICommandHandler<UpdateOrder>
 {
     public async Task<Result> Handle(UpdateOrder command, CancellationToken cancellationToken)
@@ -93,6 +94,14 @@ public sealed class UpdateOrderHandler(
             {
                 return Result.Fail(OrderSupport.Rule(OrderRules.CustomerBlocked, OrderLocks.CustomerLock(customer).Message));
             }
+        }
+
+        // Offene Güter im Mietkonto halten den Debitor fest (AE R-39, Mietkonto VM-5). Antwortet das
+        // Mietkonto nicht, gilt keine Sperre.
+        if (data.CustomerId != order.CustomerId && rentGoods is { IsAvailable: true }
+            && await rentGoods.HasOpenGoodsAsync(order.Id.Value, cancellationToken) == true)
+        {
+            return Result.Fail(OrderSupport.Rule(OrderRentGoodsRules.CustomerRentGoodsOpen, OrderRentGoodsRules.CustomerRentGoodsOpenMessage));
         }
 
         var before = PricingState.Of(order);

@@ -6,6 +6,7 @@ using Helios.Api.Integration.Invoice.Finance;
 using Helios.Api.Integration.Invoice.Items;
 using Helios.Api.Integration.Invoice.Orders;
 using Helios.Api.Integration.Invoice.Organisation;
+using Helios.Api.Integration.Invoice.Rental;
 using Helios.Modules.Invoice.Application.Common.Ports;
 using Helios.Modules.Invoice.Application.Series;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -25,9 +26,9 @@ namespace Helios.Api.Integration.Invoice;
 /// Registrierung spielt keine Rolle.
 /// </para>
 /// <para>
-/// Ohne Adapter bleiben: <c>IInvoiceRentSource</c> (das Mietkonto ist nicht gebaut) und
-/// <c>IInvoiceDocumentArchive</c> (die Dokumentablage, Vertrag V-12, ist nicht gebaut). Für beide gilt
-/// die Ersatz-Umsetzung des Moduls.
+/// Ohne Adapter bleibt: <c>IInvoiceDocumentArchive</c> (die Dokumentablage, Vertrag V-12, ist nicht
+/// gebaut); dafür gilt die Ersatz-Umsetzung des Moduls. <c>IInvoiceRentSource</c> ist seit Lager-Welle W1
+/// an das Mietkonto angeschlossen (Integration/Invoice/Rental/).
 /// </para>
 /// <para>
 /// <see cref="IDossierInvoiceLink"/> schliesst die beiden Adapter des Dossiers an die Rechnung an
@@ -71,6 +72,10 @@ public static class InvoiceIntegrationRegistration
 
         // Dossier → Rechnung: Abschlussdatum und Suche nach Rechnungsnummer (Integration/Project/Business/).
         services.Replace(ServiceDescriptor.Scoped<IDossierInvoiceLink, DossierInvoiceLinkAdapter>());
+
+
+        // Rechnung → Mietkonto (Integration/Invoice/Rental/; P-R10, Lager-Welle W1).
+        services.Replace(ServiceDescriptor.Scoped<IInvoiceRentSource, InvoiceRentSourceAdapter>());
 
         return services;
     }

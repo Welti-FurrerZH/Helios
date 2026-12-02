@@ -3,6 +3,7 @@ using FluentResults;
 using FluentValidation;
 using Helios.Modules.Order.Application.Carriers;
 using Helios.Modules.Order.Application.Common;
+using Helios.Modules.Order.Application.Papers.MaterialSlips;
 using Helios.Modules.Order.Domain.Calculation;
 using Helios.Modules.Order.Domain.Orders;
 using Helios.Shared.Application.Messaging;
@@ -15,8 +16,9 @@ namespace Helios.Modules.Order.Application.Papers;
 /// OrderPaperKind, MarkPrinted)</c>). Ohne <paramref name="MarkPrinted"/> ist es eine Vorschau ohne
 /// Wirkung (Original <c>@IsPreview</c>) und verlangt das Leserecht. Mit <paramref name="MarkPrinted"/>
 /// vermerkt der Server den Druck wie das Original (N-13), was das Änderungsrecht verlangt:
-/// Auftragsschein: disponierte Etappe → 26; Rüstschein: Positionen Verkauf und Miete → 20;
-/// Lieferschein: diese Positionen und die Etappe → 22 (Status steigen nur, Entwurf 3.9).
+/// Auftragsschein: disponierte Etappe → 26; Rüstschein: gedruckte Materialpositionen (Verkauf und
+/// Miete ohne Lagermiete) → 20; Lieferschein: gedruckte Materialpositionen und die Etappe → 22
+/// (Status steigen nur, Entwurf 3.9; Entwurf Materialschein V-01, V-02).
 /// </summary>
 /// <param name="OrderId">Der Auftrag.</param>
 /// <param name="TaskId">Die Etappe; Pflicht für die Papiere je Etappe, bei der Auftragsbestätigung ohne Bedeutung.</param>
@@ -100,7 +102,9 @@ public sealed class BuildOrderPaperHandler(
         if (OrderPaperKinds.PositionStatusAfterPrint(kind) is { } positionStatus)
         {
             var changed = 0;
-            foreach (var position in OrderPaperFactory.MaterialPositions(source.Tasks.SelectMany(entry => entry.Positions)))
+            // V-02 (berichtigt N-03): nur die Positionen, die der Schein druckt; Lagermiete und
+            // Zeilen ohne Liefermenge bleiben unberührt.
+            foreach (var position in MaterialSlipFactory.PrintedPositions(source))
             {
                 var before = position.Status;
                 position.RaiseStatus(positionStatus);

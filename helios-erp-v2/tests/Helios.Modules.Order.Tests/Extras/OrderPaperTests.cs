@@ -1,5 +1,7 @@
 using FluentAssertions;
+using Helios.Modules.Order.Application.Common.Ports;
 using Helios.Modules.Order.Application.Papers;
+using Helios.Modules.Order.Application.Papers.MaterialSlips;
 using Helios.Modules.Order.Domain.Calculation;
 using Helios.Modules.Order.Domain.Orders;
 using Helios.Modules.Order.Tests.Orders;
@@ -11,7 +13,8 @@ namespace Helios.Modules.Order.Tests.Extras;
 
 /// <summary>
 /// Auftragspapiere (Paket 7; Entwurf 5.9): Inhalt von Auftragsschein, Rüst- und Lieferschein und
-/// Auftragsbestätigung, Drucklayout, Statuswirkung beim Druck (Entwurf 3.9, N-13), Rechte.
+/// Auftragsbestätigung, Drucklayout, Statuswirkung beim Druck (Entwurf 3.9, N-13), Rechte. Rüst- und
+/// Lieferschein nach dem Entwurf Materialschein (Lager-Welle W1, Paket PS): MS-01 bis MS-07, V-01, V-02.
 /// </summary>
 public sealed class OrderPaperTests : OrderHandlerTestBase
 {
@@ -44,11 +47,16 @@ public sealed class OrderPaperTests : OrderHandlerTestBase
         _vat.Rates[VatCode] = 8.1m;
     }
 
-    private BuildOrderPaperHandler Handler(OrderTestUser user)
+    private OrderPaperBuilder Builder()
     {
-        var loader = new OrderPaperSourceLoader(Orders, Tasks, Positions, Addresses, Assignments, Carriers, _directory, Dossiers, Customers, Rates, _vat, Pricing, Clock);
-        return new BuildOrderPaperHandler(Orders, Tasks, Positions, new OrderPaperBuilder(loader, _layouts, _renderer), user);
+        var loader = new OrderPaperSourceLoader(
+            Orders, Tasks, Positions, Addresses, Assignments, Carriers, _directory, Dossiers, Customers, Rates, _vat, Pricing, Clock,
+            Departments, MaterialSlipSettings.Original);
+        return new OrderPaperBuilder(loader, _layouts, _renderer, MaterialSlipSettings.Original, Clock);
     }
+
+    private BuildOrderPaperHandler Handler(OrderTestUser user) =>
+        new(Orders, Tasks, Positions, Builder(), user);
 
     private PrintDocument Printed => _renderer.Last ?? throw new InvalidOperationException("Es wurde nichts gedruckt.");
 
@@ -75,14 +83,15 @@ public sealed class OrderPaperTests : OrderHandlerTestBase
         decimal quantity,
         decimal price,
         decimal factor = 0m,
-        int sequence = 1)
+        int sequence = 1,
+        bool warehouseRent = false)
     {
         var position = OrderPosition.Create(
             OrderPositionId.New(),
             order.Id,
             task.Id,
             sequence,
-            new OrderPositionItem(Guid.NewGuid(), "A-" + sequence, name, 1, groupType, false, true, false, VatCode),
+            new OrderPositionItem(Guid.NewGuid(), "A-" + sequence, name, 1, groupType, warehouseRent, true, false, VatCode),
             new OrderPositionData { Quantity = quantity, Factor = factor, UnitPrice = price, UnitPriceForeign = price, Room = "Küche" });
         var net = quantity * price * (groupType is 2 or 3 ? factor : 1m);
         var amounts = new PriceAmounts(net, 0m, 0m, 0m, 0m, net);
@@ -118,6 +127,25 @@ public sealed class OrderPaperTests : OrderHandlerTestBase
 
     private static IEnumerable<string> Headings(PrintDocument document) =>
         document.Blocks.OfType<PrintHeading>().Select(heading => heading.Text);
+
+    /// <summary>Die Zeilen der Materialtabelle (Spalten «Liefern · Retour · Artikel» zweimal).</summary>
+    private static IReadOnlyList<PrintTableRow> MaterialRows(PrintDocument document) =>
+        document.Blocks.OfType<PrintTable>().Single(table => table.Columns[0].Header == "Liefern").Rows;
+
+    private static IEnumerable<PrintInfoLine> KeyValues(PrintDocument document) =>
+        document.Blocks.OfType<PrintKeyValues>().SelectMany(block => block.Lines);
+
+    /// <summary>Ein Auftrag, der aus <paramref name="source"/> entstand (Referenzauftrag, MS-07).</summary>
+    private async Task<OrderEntry> SeedFollowUpOrderAsync(OrderEntry source, Guid dossierId, int number)
+    {
+        var order = OrderEntry.Create(
+            OrderEntryId.New(),
+            number,
+            new OrderOrigin { DepartmentId = Zurich, DossierId = dossierId, SourceOrderId = source.Id },
+            new OrderHeaderData { OrderDate = Today, Title = "Rücknahme Muster", CustomerId = source.CustomerId });
+        await Orders.AddAsync(order);
+        return order;
+    }
 
     // ---------------------------------------------------------------------------------------
 
@@ -201,9 +229,11 @@ public sealed class OrderPaperTests : OrderHandlerTestBase
     }
 
     [Fact]
-    public async Task Ruestschein_zeigt_Verkauf_und_Miete_und_nur_Adressen_mit_Materialschein()
+    public async Task Ruestschein_zeigt_Material_ohne_Lagermiete_zweispaltig_und_alle_Adressen()
     {
-        var order = await SeedPaperOrderAsync();
+        var dossier = Dossiers.Add(null, Zurich, number: 30020261878);
+        var order = await SeedPaperOrderAsync(dossier.Id);
+        order.Update(order.ToData() with { Contact1 = "Erika Muster", Phone1 = "061 111 22 34" });
         var task = await SeedTaskAsync(order);
         await AddAddressAsync(task, OrderTaskAddressKinds.Loading, "Lager Nord", onMaterialSlip: false, sortOrder: 1);
         await AddAddressAsync(task, OrderTaskAddressKinds.Unloading, "Neubau Süd", onMaterialSlip: true, sortOrder: 2);
@@ -211,36 +241,173 @@ public sealed class OrderPaperTests : OrderHandlerTestBase
         var sale = await AddPositionAsync(order, task, groupType: 1, "Kartonschachtel", quantity: 20, price: 3m, sequence: 2);
         var rent = await AddPositionAsync(order, task, groupType: 3, "Kleiderbox", quantity: 4, price: 10m, factor: 2m, sequence: 3);
         var fee = await AddPositionAsync(order, task, groupType: 4, "Parkbewilligung", quantity: 1, price: 50m, sequence: 4);
+        var storage = await AddPositionAsync(order, task, groupType: 3, "Lagerplatz", quantity: 12, price: 5m, factor: 1m, sequence: 5, warehouseRent: true);
+        var zero = await AddPositionAsync(order, task, groupType: 1, "abdeckfolie", quantity: 0, price: 9m, sequence: 6);
 
         var result = await Handler(OrderTestUser.Editor()).Handle(new BuildOrderPaper(order.Id.Value, task.Id.Value, OrderPaperKind.PickingSlip, MarkPrinted: true), default);
 
         result.IsSuccess.Should().BeTrue();
-        var cells = Cells(Printed).ToList();
-        cells.Should().Contain(["Verkauf", "Kartonschachtel", "Miete", "Kleiderbox", "Küche"]);
-        cells.Should().NotContain(["Möbelpacker", "Parkbewilligung"]);
-        cells.Should().Contain(cell => cell.Contains("Neubau Süd"));
-        cells.Should().NotContain(cell => cell.Contains("Lager Nord"));
+        result.Value.FileName.Should().Be("Rüstschein-3-00001-M1.pdf");
+        var document = Printed;
+        document.Title.Should().Be("Rüstschein 3-00001-M1");
+        document.Address.Should().BeNull("das Formular ist ein Arbeitspapier ohne Adressfenster");
+        document.Letterhead.Should().Be(TestPrintLayoutSource.Letterhead);
+        document.Info.Should().Equal(
+            new PrintInfoLine("", "300.20.26.1878"),
+            new PrintInfoLine("", "3-00001-M1"),
+            new PrintInfoLine("Sachbearbeiter/Tel.", "Anna Beispiel, 044 555 66 77"),
+            new PrintInfoLine("Auftraggeber", "Muster, Hans"),
+            new PrintInfoLine("Referenz", "PO-77"),
+            new PrintInfoLine("Ausstelldatum", "25.11.2026"),
+            new PrintInfoLine("Kontakt", "Erika Muster"),
+            new PrintInfoLine("Telefon", "061 111 22 34"),
+            new PrintInfoLine("", "FM-062"),
+            new PrintInfoLine("", "00/17.01.2012"));
+        Headings(document).First().Should().Be("Rüstschein");
+
+        // MS-01, MS-02, MS-04, MS-05: Verkauf und Miete ohne Lagermiete, Menge 0 leer, sortiert, links ⌈3/2⌉ = 2 Zeilen.
+        var rows = MaterialRows(document);
+        rows.Should().HaveCount(2);
+        rows[0].Cells.Should().Equal("", "", "abdeckfolie (V)", "4", "", "Kleiderbox (M)");
+        rows[1].Cells.Should().Equal("20", "", "Kartonschachtel (V)", "", "", "");
+
+        // N-02: alle Adressen der Etappe, auch ohne Kennzeichen «Materialschein».
+        KeyValues(document).Should().Contain(new PrintInfoLine("Ladeadresse", "8001 Zürich, Bahnhofstrasse 1, Lager Nord, 3. OG, ja\nSchlüssel beim Hauswart"))
+            .And.Contain(new PrintInfoLine("Abladeadresse", "8001 Zürich, Bahnhofstrasse 2, Neubau Süd, 3. OG, ja\nSchlüssel beim Hauswart"))
+            .And.Contain(new PrintInfoLine("Ausführungsdatum", "Dienstag, 1. Dezember 2026"));
+
+        // V-01, V-02: nur die gedruckten Materialpositionen auf 20; die Etappe bleibt.
         sale.Status.Should().Be(OrderStatusRules.Ready);
         rent.Status.Should().Be(OrderStatusRules.Ready);
+        zero.Status.Should().Be(OrderStatusRules.Ready, "die Zeile steht mit leerer Menge auf dem Schein");
+        storage.Status.Should().Be(OrderStatusRules.Captured, "Lagermiete ist kein Material (berichtigt N-03)");
         service.Status.Should().Be(OrderStatusRules.Captured);
         fee.Status.Should().Be(OrderStatusRules.Captured);
         task.Status.Should().Be(OrderStatusRules.Captured, "der Rüstschein setzt nur die Positionen");
+        result.Value.Warnings.Should().Contain("Als gedruckt vermerkt: 3 Position(en) mit Status 20.");
     }
 
     [Fact]
-    public async Task Lieferschein_hebt_Positionen_und_Etappe_auf_22()
+    public async Task Lieferschein_druckt_die_Liefermenge_und_hebt_nur_gedruckte_Positionen_und_die_Etappe_auf_22()
     {
         var order = await SeedPaperOrderAsync();
         var task = await SeedTaskAsync(order);
-        var sale = await AddPositionAsync(order, task, groupType: 1, "Kartonschachtel", quantity: 20, price: 3m);
+        var delivered = await AddPositionAsync(order, task, groupType: 1, "Kartonschachtel", quantity: 20, price: 3m);
+        var notDelivered = await AddPositionAsync(order, task, groupType: 3, "Kleiderbox", quantity: 4, price: 10m, factor: 2m, sequence: 2);
+        delivered.SetDeliveredQuantity(18m);
 
         var result = await Handler(OrderTestUser.Editor()).Handle(new BuildOrderPaper(order.Id.Value, task.Id.Value, OrderPaperKind.DeliveryNote, MarkPrinted: true), default);
 
         result.IsSuccess.Should().BeTrue();
-        sale.Status.Should().Be(OrderStatusRules.DeliverySlipPrinted);
+        result.Value.FileName.Should().Be("Lieferschein-3-00001-M1.pdf");
+        Printed.Title.Should().Be("Lieferschein 3-00001-M1");
+        MaterialRows(Printed).Should().ContainSingle().Which.Cells.Should().Equal("18", "", "Kartonschachtel (V)", "", "", "");
+        delivered.Status.Should().Be(OrderStatusRules.DeliverySlipPrinted);
+        notDelivered.Status.Should().Be(OrderStatusRules.Captured, "eine Zeile ohne Liefermenge steht nicht auf dem Schein (V-02)");
         task.Status.Should().Be(OrderStatusRules.DeliverySlipPrinted);
-        Printed.Blocks.OfType<PrintSignature>().Should().ContainSingle();
-        Printed.Title.Should().StartWith("Lieferschein");
+
+        // Abschluss: drei leere Felder zum Unterschreiben, ohne Firmenname; danach «Bemerkung».
+        Printed.Blocks.OfType<PrintSignature>().Should().BeEmpty();
+        Printed.Blocks.OfType<PrintTable>().Last().Columns.Select(column => column.Header).Should().Equal("Absender", "", "Empfänger");
+        Printed.Blocks.Last().Should().BeOfType<PrintKeyValues>().Which.Lines.Should().ContainSingle().Which.Label.Should().Be("Bemerkung");
+    }
+
+    [Fact]
+    public async Task Lieferschein_eines_Bereichs_der_Einstellung_druckt_die_bestellte_Menge_aller_Zeilen()
+    {
+        Departments.Departments[Zurich] = new DepartmentReference(Zurich, 305, "BE", false);
+        var order = await SeedPaperOrderAsync();
+        var task = await SeedTaskAsync(order);
+        var delivered = await AddPositionAsync(order, task, groupType: 1, "Kartonschachtel", quantity: 20, price: 3m);
+        var notDelivered = await AddPositionAsync(order, task, groupType: 3, "Kleiderbox", quantity: 4, price: 10m, factor: 2m, sequence: 2);
+        delivered.SetDeliveredQuantity(18m);
+
+        var result = await Handler(OrderTestUser.Editor()).Handle(new BuildOrderPaper(order.Id.Value, task.Id.Value, OrderPaperKind.DeliveryNote, MarkPrinted: true), default);
+
+        result.IsSuccess.Should().BeTrue();
+        MaterialRows(Printed).Should().ContainSingle().Which.Cells.Should().Equal("20", "", "Kartonschachtel (V)", "4", "", "Kleiderbox (M)");
+        delivered.Status.Should().Be(OrderStatusRules.DeliverySlipPrinted);
+        notDelivered.Status.Should().Be(OrderStatusRules.DeliverySlipPrinted);
+    }
+
+    [Fact]
+    public async Task Lieferschein_ohne_Systemverwaltung_druckt_die_Liefermenge_mit_Hinweis()
+    {
+        Departments.Departments[Zurich] = new DepartmentReference(Zurich, 305, "BE", false);
+        Departments.IsAvailable = false;
+        var order = await SeedPaperOrderAsync();
+        var task = await SeedTaskAsync(order);
+        await AddPositionAsync(order, task, groupType: 1, "Kartonschachtel", quantity: 20, price: 3m);
+
+        var result = await Handler(OrderTestUser.Reader()).Handle(new BuildOrderPaper(order.Id.Value, task.Id.Value, OrderPaperKind.DeliveryNote), default);
+
+        result.IsSuccess.Should().BeTrue();
+        MaterialRows(Printed).Should().BeEmpty();
+        result.Value.Warnings.Should().Contain("Die Systemverwaltung ist nicht angeschlossen; der Lieferschein zeigt die gelieferte Menge.");
+    }
+
+    [Fact]
+    public async Task Lieferschein_ohne_gedruckte_Zeile_hebt_die_Etappe_trotzdem_auf_22()
+    {
+        var order = await SeedPaperOrderAsync();
+        var task = await SeedTaskAsync(order);
+        var open = await AddPositionAsync(order, task, groupType: 1, "Kartonschachtel", quantity: 20, price: 3m);
+
+        var result = await Handler(OrderTestUser.Editor()).Handle(new BuildOrderPaper(order.Id.Value, task.Id.Value, OrderPaperKind.DeliveryNote, MarkPrinted: true), default);
+
+        result.IsSuccess.Should().BeTrue();
+        MaterialRows(Printed).Should().BeEmpty();
+        KeyValues(Printed).Should().Contain(new PrintInfoLine("", "Keine Positionen mit Liefermenge (Verkauf und Miete)."));
+        open.Status.Should().Be(OrderStatusRules.Captured);
+        task.Status.Should().Be(OrderStatusRules.DeliverySlipPrinted, "V-01: der Lieferschein vermerkt die Etappe auch ohne Zeile");
+        Tasks.Updates.Should().Be(1);
+        result.Value.Warnings.Should().NotContain(warning => warning.Contains("Position(en)"));
+    }
+
+    [Fact]
+    public async Task Materialschein_zeigt_die_Referenz_nur_bei_einem_Referenzauftrag_aus_einem_anderen_Dossier()
+    {
+        var ownDossier = Dossiers.Add(null, Zurich, number: 30020261878);
+        var otherDossier = Dossiers.Add(null, Zurich, number: 30020261000);
+        var reference = await SeedOrderAsync(dossierId: otherDossier.Id, number: 300_002);
+        var sameDossierReference = await SeedOrderAsync(dossierId: ownDossier.Id, number: 300_004);
+        var followUp = await SeedFollowUpOrderAsync(reference, ownDossier.Id, 300_003);
+        var sameDossierFollowUp = await SeedFollowUpOrderAsync(sameDossierReference, ownDossier.Id, 300_005);
+        var task = await SeedTaskAsync(followUp, number: 2);
+        var sameDossierTask = await SeedTaskAsync(sameDossierFollowUp, number: 2);
+
+        var other = await Handler(OrderTestUser.Reader()).Handle(new BuildOrderPaper(followUp.Id.Value, task.Id.Value, OrderPaperKind.PickingSlip), default);
+        var otherInfo = Printed.Info.Take(2).ToList();
+        var same = await Handler(OrderTestUser.Reader()).Handle(new BuildOrderPaper(sameDossierFollowUp.Id.Value, sameDossierTask.Id.Value, OrderPaperKind.DeliveryNote), default);
+        var sameInfo = Printed.Info.Take(2).ToList();
+
+        other.IsSuccess.Should().BeTrue();
+        same.IsSuccess.Should().BeTrue();
+        otherInfo.Should().Equal(new PrintInfoLine("", "300.20.26.1000 / 300.20.26.1878"), new PrintInfoLine("", "3-00002-M2 / 3-00003-M2"));
+        sameInfo.Should().Equal(new PrintInfoLine("", "300.20.26.1878"), new PrintInfoLine("", "3-00005-M2"));
+    }
+
+    [Fact]
+    public async Task Der_leere_Materialschein_nimmt_das_Layout_des_Bereichs_oder_der_Firma()
+    {
+        MaterialSlipCatalogItem[] items =
+        [
+            new(Guid.NewGuid(), "V-2", "Kartonschachtel", PriceLineKind.Sales),
+            new(Guid.NewGuid(), "M-1", "Kleiderbox", PriceLineKind.Rent),
+            new(Guid.NewGuid(), "D-1", "Möbelpacker", PriceLineKind.Service),
+        ];
+
+        var forDepartment = await Builder().BuildBlankMaterialSlipAsync(Zurich, items, default);
+        var forCompany = await Builder().BuildBlankMaterialSlipAsync(null, [], default);
+
+        forDepartment.IsSuccess.Should().BeTrue();
+        forDepartment.Value.FileName.Should().Be(MaterialSlipFactory.BlankFileName);
+        forDepartment.Value.Warnings.Should().BeEmpty();
+        forCompany.IsSuccess.Should().BeTrue();
+        forCompany.Value.Warnings.Should().ContainSingle().Which.Should().Contain("drucken auf Materialschein (leer)");
+        _layouts.Departments.Should().Equal(Zurich, Guid.Empty);
+        Printed.Title.Should().Be("Material");
+        Printed.Info.Should().Contain(new PrintInfoLine("Ausstelldatum", "25.11.2026"));
     }
 
     [Fact]

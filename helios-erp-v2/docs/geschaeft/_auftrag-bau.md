@@ -293,6 +293,33 @@ Paketgrenzen, Fragen). Zwischen den Bereichen des Moduls gibt es keine Ports und
 gelten die modulinternen Verträge aus Gesamtplan 3.3 (ein `WarehouseDbContext`, eine Speicherung je Befehl). Die
 gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
 
+### Stand nach Lager-Welle W1 (02.12.2026)
+
+- Gebaut, je Paket nachgeprüft und nachgebessert, zusammengeführt: LK Lagerkern, MK Mietkonto-Kern, MA Angebote und
+  Nachtläufe, MV Verbund mit Auftrag, Rechnung und Dossier, MU Übernahme und Projektbuchungen, PS Materialschein-Papier.
+  Register A-109 bis A-114.
+- Migration `WarehouseFoundation` (Schema `warehouse`, 16 Tabellen, darunter `warehouse_counters` und `rent_*`); der
+  Index `ix_rent_history_entries_pending` führt die Spalten der Übergabe als INCLUDE.
+- Registrierung: `AddWarehouseInfrastructure` ruft `AddWarehouseStockPersistence`, `AddRentalPersistence`,
+  `AddRentalOffers`, `AddRentalJobs` und den Lesespeicher der Projektbuchungen; der Host ruft
+  `AddHeliosWarehouseIntegration` (darin `AddWarehouseRentalIntegration`); die Rechnung hat den Adapter
+  `IInvoiceRentSource`; der Auftrag `AddOrderRental` und die Ersatz-Umsetzung `IOrderRentGoods`.
+- Einstellungen `Helios:Warehouse` in `appsettings.json`. Nachtläufe: «Anzeigekopien» (00:30) an; «automatisch
+  schliessen» (01:00) und «Mietverlauf» (05:00) aus, bis die R-46-Kandidaten gezählt sind und der Auftraggeber freigibt
+  bzw. die Abacus-Übergabe steht (A-111).
+- Für LB (W3): R-03 und R-05 lehnen nicht ab. Nur `Rule != null` heisst Ablehnung; `Applied = false` mit `Rule = null`
+  heisst «schon gebucht oder nicht Sache des Mietkontos». Jede Bewegung braucht eine `MovementId`. Mehrere
+  `RecordAsync` vor einer Speicherung sind erlaubt.
+- Für LU (W2): Übernommene Journalzeilen mit Menge 0 bleiben unverändert (R-L50), nichts überspringen.
+- Für KK und KS: Altes und neues Ziel einer Belegung in einer Speicherung zu ersetzen funktioniert, weil EF die
+  Löschungen einer Tabelle vor dem Einfügen ausführt.
+- Für LD (W3): den Zeitraum zusätzlich in der eigenen Prüfung mit `ListRange.IsValid` und
+  `WarehouseSettings.MaxListRangeDays` prüfen, damit die Meldung beim Feld steht.
+- Offen: Bestand gelöschter Artikel an Abacus braucht eine Erweiterung von `IWarehouseItemCatalog` bzw.
+  `ListItemOptionsByIds` (heute kein Satz, nur Protokoll); die Einzelrechnung nimmt Mietperioden nur für Etappen mit
+  mindestens einer fakturierbaren Position (für die Etappe eines Transfers liefert nur die Serie die Perioden);
+  Storno-Frage (A-108).
+
 ## Muster für Ports, Ersatz-Umsetzung und Adapter (gebaut, verbindlich)
 
 Vorlage im Code: `src/Helios.Api/Integration/IntegrationRegistration.cs`,

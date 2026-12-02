@@ -2,6 +2,7 @@ using Helios.Modules.Order.Application.Feedback.Positions;
 using Helios.Modules.Order.Application.Feedback.Tasks;
 using Helios.Modules.Order.Infrastructure.Persistence.Feedback;
 using Helios.Modules.Order.Infrastructure.Persistence.Invoicing;
+using Helios.Modules.Order.Infrastructure.Persistence.Rental;
 using Helios.Modules.Order.Infrastructure.Persistence.Tablet;
 using Helios.Modules.Order.Infrastructure.Persistence;
 using Helios.Modules.Order.Application.Assignments;
@@ -57,6 +58,9 @@ public static class DependencyInjection
         // Angebote für die Rechnung (Welle 7, R7).
         services.AddOrderInvoicing();
         services.AddOrderTablet();
+
+        // Angebote an das Mietkonto (Lager-Welle W1, MV).
+        services.AddOrderRental();
         return services;
     }
 }

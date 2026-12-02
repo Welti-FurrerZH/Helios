@@ -17,6 +17,7 @@ using Helios.Api.Integration.Quotation.Offers;
 using Helios.Api.Integration.Disposition;
 using Helios.Api.Integration.Invoice;
 using Helios.Api.Integration.Tablet;
+using Helios.Api.Integration.Warehouse;
 using Helios.Api.Integration.Order.Feedback;
 using Helios.Modules.Order.Application.Feedback.Positions;
 using Helios.Modules.Disposition.Application.AgencyOrders;
@@ -139,6 +140,9 @@ public static class IntegrationRegistration
         // Rechnung (Welle 7, R7): Einstellungen und Adapter aller Ports der Rechnung.
         services.AddHeliosInvoiceIntegration(configuration);
         services.AddHeliosTabletIntegration(configuration);
+
+        // Lager (Lager-Welle W1 ff.): Einstellungen und Adapter aller Ports des Lagers.
+        services.AddHeliosWarehouseIntegration(configuration);
         services.Replace(ServiceDescriptor.Singleton(new AgencyOrderMailSettings(
             configuration["Helios:Disposition:AgencyOrderMail:CompanyName"] ?? string.Empty,
             configuration.GetValue<bool>("Helios:Disposition:AgencyOrderMail:SendAsUser"))));

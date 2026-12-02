@@ -1,4 +1,10 @@
+using Helios.Modules.Warehouse.Application.Rental.Ledger;
 using Helios.Modules.Warehouse.Infrastructure.Persistence;
+using Helios.Modules.Warehouse.Infrastructure.Persistence.Rental;
+using Helios.Modules.Warehouse.Infrastructure.Persistence.Stock;
+using Helios.Modules.Warehouse.Infrastructure.Rental.Integration;
+using Helios.Modules.Warehouse.Infrastructure.Rental.Jobs;
+using Helios.Modules.Warehouse.Infrastructure.Rental.Ledger;
 using Helios.Shared.Domain.Abstractions;
 using Helios.Shared.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +28,15 @@ public static class DependencyInjection
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
 
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<WarehouseDbContext>());
+
+        // Lagerkern (W1, LK): Bestand, Zähler.
+        services.AddWarehouseStockPersistence();
+
+        // Mietkonto (W1, MK, MA, MU): Datenzugriff, Angebote, Nachtläufe, Projektbuchungen.
+        services.AddRentalPersistence();
+        services.AddRentalOffers();
+        services.AddRentalJobs();
+        services.AddScoped<IRentLedgerReadStore, RentLedgerReadStore>();
         return services;
     }
 }

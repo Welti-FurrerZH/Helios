@@ -1,11 +1,13 @@
+using Helios.Modules.Order.Application.Papers.MaterialSlips;
 using Helios.Modules.Order.Domain.Calculation;
+using Helios.Modules.Order.Domain.Papers;
 
 namespace Helios.Modules.Order.Application.Papers;
 
 /// <summary>
 /// Die Auftragspapiere dieser Fassung (Entwurf Auftrag 5.9; laut A09 4.1, 4.3 und A06 4.1, 4.5).
-/// Die Varianten des Originals (Firma 2, Projekt, Einlagerung, Logo, PDF, leerer Materialschein,
-/// Etiketten) und die Ablage am Dossier folgen später.
+/// Die Varianten des Originals (Firma 2, Projekt, Einlagerung, Logo, PDF, Etiketten) und die Ablage
+/// am Dossier folgen später; den leeren Materialschein baut <c>MaterialSlipFactory.BuildBlank</c>.
 /// </summary>
 public enum OrderPaperKind
 {
@@ -17,14 +19,17 @@ public enum OrderPaperKind
     OrderSlip = 1,
 
     /// <summary>
-    /// «Rüstschein» je Etappe (<c>Materialschein.lst</c> aus dem Dossier): Positionen der Arten
-    /// Verkauf und Miete, Adressen mit «Materialschein». Gedruckt hebt er diese Positionen auf 20.
+    /// «Rüstschein» je Etappe (Formular <c>Materialschein.lst</c> aus dem Dossier, Entwurf Materialschein
+    /// 4.2): Material (Verkauf und Miete ohne Lagermiete) mit der bestellten Menge, zweispaltig, alle
+    /// Adressen der Etappe. Gedruckt hebt er die gedruckten Materialpositionen auf 20 (V-01).
     /// </summary>
     PickingSlip = 2,
 
     /// <summary>
-    /// «Lieferschein» je Etappe (<c>Materialschein.lst</c> aus «Materialschein drucken»): Inhalt wie
-    /// der Rüstschein. Gedruckt hebt er die Positionen und die Etappe auf 22.
+    /// «Lieferschein» je Etappe (dasselbe Formular aus «Materialschein drucken» und als Anhang der
+    /// Agentur-Bestellung): Material mit der Liefermenge, Zeilen ohne Liefermenge entfallen; in den
+    /// Bereichen der Einstellung (MS-03) die bestellte Menge. Gedruckt hebt er die gedruckten
+    /// Materialpositionen und die Etappe auf 22 (V-01, V-02).
     /// </summary>
     DeliveryNote = 3,
 
@@ -90,18 +95,13 @@ public static class OrderPaperKinds
     public static int? TaskStatusAfterPrint(OrderPaperKind kind) => kind switch
     {
         OrderPaperKind.OrderSlip => OrderStatusRules.PaperPrinted,
-        OrderPaperKind.DeliveryNote => OrderStatusRules.DeliverySlipPrinted,
-        _ => null,
+        _ => MaterialSlipVariants.From(kind) is { } variant ? MaterialSlipRules.TaskStatusAfterPrint(variant) : null,
     };
 
     /// <summary>
-    /// Status der gedruckten Positionen (Arten Verkauf und Miete) nach dem Druck; <c>null</c> = keiner
-    /// (<c>BL/clsOrder.cs:2077-2085</c>).
+    /// Status der gedruckten Materialpositionen nach dem Druck; <c>null</c> = keiner
+    /// (<c>BL/clsOrder.cs:2077-2085</c>; Regel V-01 in <see cref="MaterialSlipRules"/>).
     /// </summary>
-    public static int? PositionStatusAfterPrint(OrderPaperKind kind) => kind switch
-    {
-        OrderPaperKind.PickingSlip => OrderStatusRules.Ready,
-        OrderPaperKind.DeliveryNote => OrderStatusRules.DeliverySlipPrinted,
-        _ => null,
-    };
+    public static int? PositionStatusAfterPrint(OrderPaperKind kind) =>
+        MaterialSlipVariants.From(kind) is { } variant ? MaterialSlipRules.PositionStatusAfterPrint(variant) : null;
 }

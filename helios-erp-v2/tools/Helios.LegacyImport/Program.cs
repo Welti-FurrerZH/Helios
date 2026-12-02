@@ -52,7 +52,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
     Console.WriteLine("Aufruf:");
     Console.WriteLine("  Helios.LegacyImport currencies --file <json> --tenant <guid> [--settings <json>] [--report [<json>]] [--dry-run]");
     Console.WriteLine("  Helios.LegacyImport identity --dir <ordner> --tenant <guid> [--company <alte Firmen-Id, Vorgabe 1>] [--settings <json>] [--report [<json>]] [--dry-run]");
-    Console.WriteLine("  Helios.LegacyImport types|vat|banks|item-categories|salutations|notices|replacements|countries|item-groups|resource-functions|filter-terms|companies|departments|ledger-accounts|customer-groups|text-blocks|contracts|mail-texts|approval-limits|agencies|text-documents|calculation-templates|project-checklists|templates|items|vehicles|addresses|agency-employees|agency-vehicles|employees|customers|item-prices|offers|offer-positions|offer-calculations|dossiers|dossier-steps|dossier-links|orders|order-tasks|order-positions|order-task-addresses|order-task-requirements|order-task-assignments|order-carriers|order-claims|order-number-counters|agency-orders|order-links|order-task-reports|order-position-reports|order-report-links|invoices|invoice-number-counter --dir <ordner> --tenant <guid> [--settings <json>] [--report [<json>]] [--dry-run]");
+    Console.WriteLine("  Helios.LegacyImport types|vat|banks|item-categories|salutations|notices|replacements|countries|item-groups|resource-functions|filter-terms|companies|departments|ledger-accounts|customer-groups|text-blocks|contracts|mail-texts|approval-limits|agencies|text-documents|calculation-templates|project-checklists|templates|items|vehicles|addresses|agency-employees|agency-vehicles|employees|customers|item-prices|offers|offer-positions|offer-calculations|dossiers|dossier-steps|dossier-links|orders|order-tasks|order-positions|order-task-addresses|order-task-requirements|order-task-assignments|order-carriers|order-claims|order-number-counters|agency-orders|order-links|order-task-reports|order-position-reports|order-report-links|invoices|invoice-number-counter|rent-accounts|rent-journal|rent-history-counter|rent-links|rent-period-check --dir <ordner> --tenant <guid> [--settings <json>] [--report [<json>]] [--dry-run]");
     Console.WriteLine("  offers zusätzlich: [--from-year <jahr>] [--texts-from-year <jahr>]");
     Console.WriteLine("  invoices zusätzlich: [--from-year <jahr, Vorgabe 2020>] [--rebuild] [--advance-accounts <konto,konto>]");
     return 1;
@@ -116,6 +116,11 @@ var tableImports = new Dictionary<string, (string ReportFile, Func<IServiceProvi
     [OrderReportLinkImport.Command] = ("order-report-links-report.json", OrderReportLinkImport.RunAsync),
     [InvoiceImport.Command] = ("invoices-report.json", (sp, dir, tenant, dry, rep, ct) => InvoiceImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
     [InvoiceNumberCounterImport.Command] = ("invoice-number-counter-report.json", InvoiceNumberCounterImport.RunAsync),
+    [RentAccountImport.Command] = ("rent-accounts-report.json", RentAccountImport.RunAsync),
+    [RentJournalImport.Command] = ("rent-journal-report.json", RentJournalImport.RunAsync),
+    [RentHistoryCounterImport.Command] = ("rent-history-counter-report.json", RentHistoryCounterImport.RunAsync),
+    [RentLinkImport.Command] = ("rent-links-report.json", RentLinkImport.RunAsync),
+    [RentPeriodCheck.Command] = ("rent-period-check-report.json", RentPeriodCheck.RunAsync),
 };
 
 var command = args[0];

@@ -35,6 +35,9 @@ public sealed class DossierInvoiceLinkTests : IDisposable
         var services = IntegrationTestServices.WithSender(_services.Sender);
         services.AddHeliosIntegration(IntegrationTestServices.Configuration());
         services.AddHeliosInvoiceIntegration(IntegrationTestServices.Configuration());
+
+        // Ohne angeschlossenes Mietkonto (Lager-Welle W1): diese Tests prüfen nur die Rechnung.
+        services.RemoveAll(typeof(IntegrationRegistration).Assembly.GetType("Helios.Api.Integration.Warehouse.Rental.IDossierRentLink", throwOnError: true)!);
         _provider = IntegrationTestServices.Build(services);
         _scope = _provider.CreateScope();
     }
@@ -192,8 +195,9 @@ public sealed class DossierInvoiceLinkTests : IDisposable
             _scope.ServiceProvider.GetRequiredService(port).GetType().Name.Should().Be(adapter);
         }
 
-        // Mietkonto und Dokumentablage sind nicht gebaut: kein Adapter, es gilt die Ersatz-Umsetzung des Moduls.
-        _scope.ServiceProvider.GetService<IInvoiceRentSource>().Should().BeNull();
+        // Das Mietkonto ist seit Lager-Welle W1 angeschlossen; die Dokumentablage ist nicht gebaut: kein Adapter,
+        // es gilt die Ersatz-Umsetzung des Moduls.
+        _scope.ServiceProvider.GetRequiredService<IInvoiceRentSource>().GetType().Name.Should().Be("InvoiceRentSourceAdapter");
         _scope.ServiceProvider.GetService<IInvoiceDocumentArchive>().Should().BeNull();
     }
 

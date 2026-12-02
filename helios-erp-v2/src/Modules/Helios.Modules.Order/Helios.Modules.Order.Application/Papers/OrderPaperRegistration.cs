@@ -1,3 +1,4 @@
+using Helios.Modules.Order.Application.Papers.MaterialSlips;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -21,6 +22,9 @@ public static class OrderPaperRegistration
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        // Materialschein (Entwurf Materialschein 4.7): Werte des Originals, bis der Host den Abschnitt
+        // «Helios:Order:Papers» liest und die Einstellung ersetzt.
+        services.TryAddSingleton(MaterialSlipSettings.Original);
         services.TryAddScoped<IOrderPrintLayoutSource, UnavailableOrderPrintLayoutSource>();
         services.TryAddScoped<IOrderPaperDirectory, UnavailableOrderPaperDirectory>();
         services.TryAddScoped<OrderPaperSourceLoader>();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Helios.Modules.Order.Application.Papers.MaterialSlips;
 using Helios.Modules.Order.Domain.Orders;
 using Helios.Shared.Domain.Pricing;
 
@@ -47,6 +48,21 @@ public sealed record OrderPaperSource
 
     /// <summary>Nummer des Auftrags, aus dem dieser entstand («Referenz Auftrags-Nr.»).</summary>
     public int? SourceOrderNumber { get; init; }
+
+    /// <summary>
+    /// Dossiernummer des Referenzauftrags in Schreibweise, nur wenn er zu einem anderen Dossier gehört
+    /// (Materialschein MS-07: «&lt;Dossier der Referenz&gt; / &lt;Dossier&gt;»); sonst <c>null</c>.
+    /// </summary>
+    public string? SourceDossierNumber { get; init; }
+
+    /// <summary>
+    /// Lieferschein mit der bestellten statt der gelieferten Menge (Materialschein MS-03: Bereich des
+    /// Auftrags in <see cref="MaterialSlipSettings.OrderedQuantityDepartmentNumbers"/>).
+    /// </summary>
+    public bool ShowOrderedQuantity { get; init; }
+
+    /// <summary>Einstellungen des Materialscheins (Formular, Firmenname, Bereiche mit bestellter Menge).</summary>
+    public MaterialSlipSettings MaterialSlipSettings { get; init; } = MaterialSlipSettings.Original;
 
     /// <summary>Beträge; nur die Auftragsbestätigung druckt sie.</summary>
     public OrderPaperAmounts? Amounts { get; init; }
