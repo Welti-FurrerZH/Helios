@@ -1,10 +1,38 @@
-# Übergabe für die nächste Session (Stand 26.11.2026, abends)
+# Übergabe für die nächste Session (Stand 02.12.2026)
 
 Kurzfassung für den Neustart nach der Pause. Die Einzelheiten stehen im Bauauftrag
 (`docs/geschaeft/_auftrag-bau.md`, Abschnitt «Stand nach Welle 7 und Welle 8»), im Register
 (`docs/abweichungen-vom-original.md`, A-096 bis A-108, C-078 bis C-089) und in den Entwürfen.
 
-## Was steht
+## Stand 02.12.2026: Pause wegen Wochenlimit (gilt vor allem Folgenden)
+
+- **Lager-Welle W1** fertig, zusammengeführt und gepusht (`8055112`), 8'934 Tests grün, Migration
+  `WarehouseFoundation`. Mietkonto übernommen; Zahlen im Bauauftrag, Abschnitt «Stand nach Lager-Welle W1».
+- **Periodenprüfung** (`rent-period-check`): 7'650 Perioden 2025/26 verglichen, 585 weichen ab. Summe Altsystem
+  138'711.20, Nachbau 143'878.95 Einheiten (Menge × Faktor, **keine Franken**); netto +5'167.75, ohne Vorzeichen
+  13'432.75. Je Position über den ganzen Zeitraum: 438 von 1'155 weichen ab (Monat 324 von 1'027, Halbmonat 114 von
+  128), netto +4'840.75 (3.5 %). Grobe Schätzung in Franken (Abweichung × Einzelpreis): netto etwa +138'500 bei
+  3.37 Mio. fakturiert, stark verzerrt durch Ausreisser (Menge 1 × Faktor 30, «bis» im Jahr 2042, Entwürfe im
+  Status 35 mit späteren Bewegungen). Nach Rechnungsart: Halbmonat abgeschlossen −953, Monat Serie abgeschlossen
+  +2'898.75, Monat Serie Entwurf +1'931, Monat Einzelrechnung +1'320 Einheiten.
+- Die **Ursachenauswertung** dazu (Workflow `mietperioden-pruefung`) wurde wegen des Limits abgebrochen. Daten
+  (nur Schlüssel, Daten, Mengen) und Zwischenstand in `output/analysis/mietperioden/` (nicht im Git); neu
+  erzeugbar mit `rent-period-check --details <datei.csv>` und `q-enrich.sql`. Zu tun: Ursachen einordnen
+  (Regeländerung C-078, Handarbeit im Altsystem, Vergleichsartefakt, Übernahme, Fehler im Nachbau), Verdachtsfälle
+  gegenprüfen, dem Auftraggeber das bereinigte Ergebnis vorlegen und entscheiden lassen, ob C-078 so bleibt und wie
+  Pauschalen und Handkorrekturen vor dem ersten Versand zu behandeln sind. Erst danach Mietrechnungen aus Helios.
+- **Lager-Welle W2** (KK, LZ, LU, LS, MM, MT) war im Bau und wurde abgebrochen. Der unfertige Stand liegt auf dem
+  Zweig `wip/lager-w2` (nicht gebaut, nicht geprüft) und unversioniert im Arbeitsordner. Nächste Session: W2 mit
+  `scripts/workflows/lager-welle.js` (wave W2, dieselben Pakete) neu starten und den Paketen den Zwischenstand als
+  Ausgangslage nennen; dann zusammenführen (KK und LZ zuerst wegen der Migrationen Warehouse und Order, danach LS,
+  LU, MM, MT), Build, Tests, Exporte und Übernahme LU (`warehouse-locations` → `warehouse-stock` →
+  `warehouse-movements --from-year 2020` → `warehouse-inventories`), Browserprüfung. Danach W3 und W4 (Auftraggeber,
+  02.12.2026: in der nächsten Session).
+- **Nachtläufe Mietkonto**: «automatisch schliessen» und «Mietverlauf» bleiben aus. R-46: 2 Kandidaten, keiner ohne
+  Journal; Freigabe des Auftraggebers offen.
+- **Offene Fragen**: Gibt eine Storno-Gutschrift Mietperioden frei (A-108)? C-013; WMS-Fragen der Gruppe A.
+
+## Was steht (Stand 26.11.2026)
 
 - Gebaut und geprüft: Stammdaten, Offerte, Dossier, Auftrag, Disposition, Rückmeldung, Rechnung mit
   Serienfakturierung, Tablet-Schnittstelle «XOR Mobile» (Welle 8, standardmässig aus und im Probelauf).

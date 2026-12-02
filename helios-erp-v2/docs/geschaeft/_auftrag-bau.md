@@ -315,6 +315,15 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
   Löschungen einer Tabelle vor dem Einfügen ausführt.
 - Für LD (W3): den Zeitraum zusätzlich in der eigenen Prüfung mit `ListRange.IsValid` und
   `WarehouseSettings.MaxListRangeDays` prüfen, damit die Meldung beim Feld steht.
+- Übernahme in die Entwicklungsdatenbank (02.12.2026), Reihenfolge `rent-accounts` → `rent-journal` →
+  `rent-history-counter` → `rent-links` → `rent-period-check`. `rent-accounts`: 15'972 Konten und 75'257 Positionen
+  gelesen; 9'655 Konten und 74'873 Positionen übernommen; 1'687 Konten mit gleichem Kunden und gleicher Art
+  zusammengelegt; 4'629 Konten ohne Kunden im neuen System nicht übernommen (4'626 davon mit Kunde 0); 384 Positionen
+  nicht übernommen, Saldo zusammen 3'555.50 (Auftrag gelöscht 123, Artikel fehlt 140, Kunde fehlt 53, Auftrag fehlt
+  im Altsystem 39, ohne Etappe 14, Auftrag fehlt 9, Position gelöscht 6); 2'944 Positionen, deren Menge oder Rücknahme
+  von den Journalsummen abweicht, unverändert übernommen. `rent-journal`: 1'616'438 Zeilen, 1'614'532 übernommen,
+  1'904 gehören zu nicht übernommenen Positionen. `rent-history-counter`: 6'278'774. `rent-links`: 27'777 Perioden mit
+  der Position verknüpft, 106 ohne. R-46: 2 Kandidaten für «automatisch schliessen», keiner ohne Journal.
 - Offen: Bestand gelöschter Artikel an Abacus braucht eine Erweiterung von `IWarehouseItemCatalog` bzw.
   `ListItemOptionsByIds` (heute kein Satz, nur Protokoll); die Einzelrechnung nimmt Mietperioden nur für Etappen mit
   mindestens einer fakturierbaren Position (für die Etappe eines Transfers liefert nur die Serie die Perioden);
