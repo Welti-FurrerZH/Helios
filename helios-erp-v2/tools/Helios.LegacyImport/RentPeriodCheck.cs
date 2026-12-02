@@ -81,23 +81,54 @@ public static class RentPeriodCheck
 
     public static readonly DateOnly To = new(2026, 12, 31);
 
+    /// <summary>Option für die Detailausgabe (<see cref="RentPeriodCheckDetails"/>).</summary>
+    public const string DetailsOption = "--details";
+
     public static Task<int> RunAsync(
         IServiceProvider services,
         string exportDirectory,
         Guid tenantId,
         bool dryRun,
         string? reportPath,
+        CancellationToken cancellationToken) =>
+        RunAsync(services, exportDirectory, tenantId, dryRun, reportPath, [], cancellationToken);
+
+    /// <summary>Wie oben; mit <c>--details &lt;datei.csv&gt;</c> zusätzlich die Detailausgabe je Periode und Position.</summary>
+    public static Task<int> RunAsync(
+        IServiceProvider services,
+        string exportDirectory,
+        Guid tenantId,
+        bool dryRun,
+        string? reportPath,
+        IReadOnlyList<string> args,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(exportDirectory);
+        ArgumentNullException.ThrowIfNull(args);
+        var detailsPath = DetailsPath(args);
         return OrderImportRunner.RunAsync(
             reportPath,
-            () => CheckAsync(services, tenantId, cancellationToken),
+            () => CheckAsync(services, tenantId, detailsPath, cancellationToken),
             cancellationToken);
     }
 
-    private static async Task<OrderImportReport> CheckAsync(IServiceProvider services, Guid tenantId, CancellationToken cancellationToken)
+    /// <summary>Pfad nach <see cref="DetailsOption"/>, sonst <c>null</c>.</summary>
+    internal static string? DetailsPath(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        for (var index = 0; index < args.Count - 1; index++)
+        {
+            if (args[index] == DetailsOption)
+            {
+                return Path.GetFullPath(args[index + 1]);
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<OrderImportReport> CheckAsync(IServiceProvider services, Guid tenantId, string? detailsPath, CancellationToken cancellationToken)
     {
         OrderImportRunner.RequireTenant(tenantId);
         var systemAdmin = services.GetRequiredService<SystemAdminDbContext>();
@@ -115,6 +146,7 @@ public static class RentPeriodCheck
         var warehouse = services.GetRequiredService<WarehouseDbContext>();
         var lineIds = await RentImportLookups.LineIdsAsync(warehouse, tenantId, cancellationToken);
         var totals = new RentPeriodCheckTotals();
+        var details = detailsPath is null ? null : new RentPeriodCheckDetails();
         var after = 0;
         while (true)
         {
@@ -122,6 +154,8 @@ public static class RentPeriodCheck
                 .Select(period => new
                 {
                     LegacyId = period.LegacyId!.Value,
+                    period.InvoiceId,
+                    period.IsFinalInvoice,
                     period.RentAccountLineId,
                     period.LegacyRentAccountLineId,
                     period.DateFrom,
@@ -140,6 +174,8 @@ public static class RentPeriodCheck
             report.SourceRows += periods.Count;
             var resolved = periods
                 .Select(period => (Period: new RentCheckedPeriod(period.LegacyId, period.DateFrom, period.DateTo, period.Quantity, period.Period),
+                    InvoiceId: period.InvoiceId.Value,
+                    period.IsFinalInvoice,
                     LineId: period.RentAccountLineId ?? (period.LegacyRentAccountLineId is { } legacy && lineIds.TryGetValue(legacy, out var id) ? id : (Guid?)null)))
                 .ToList();
             var lines = await RentImportLookups.LinesForCheckAsync(
@@ -147,13 +183,23 @@ public static class RentPeriodCheck
                 tenantId,
                 resolved.Where(entry => entry.LineId is not null).Select(entry => entry.LineId!.Value).Distinct().ToList(),
                 cancellationToken);
-            foreach (var (period, lineId) in resolved)
+            foreach (var (period, invoiceId, isFinalInvoice, lineId) in resolved)
             {
-                totals.Add(run, period, lineId is { } key && lines.TryGetValue(key, out var line) ? line : null);
+                var line = lineId is { } key && lines.TryGetValue(key, out var found) ? found : null;
+                if (totals.Add(run, period, line) is { } comparison && line is not null)
+                {
+                    details?.Add(period, invoiceId, isFinalInvoice, line, comparison);
+                }
             }
         }
 
         totals.Finish(run);
+        if (details is not null)
+        {
+            await details.WriteAsync(detailsPath!, cancellationToken);
+            report.Issues.Add($"Detailausgabe: {detailsPath} und {RentPeriodCheckDetails.LinesPath(detailsPath!)}.");
+        }
+
         return report;
     }
 }
@@ -179,7 +225,8 @@ internal sealed class RentPeriodCheckTotals
 
     public decimal AbsoluteDifferenceSum { get; private set; }
 
-    public void Add(OrderImportRun run, RentCheckedPeriod period, RentAccountLine? line)
+    /// <returns>Der Vergleich, ohne Position <c>null</c>.</returns>
+    public RentPeriodComparison? Add(OrderImportRun run, RentCheckedPeriod period, RentAccountLine? line)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(period);
@@ -187,7 +234,7 @@ internal sealed class RentPeriodCheckTotals
         {
             run.Report.NotImported++;
             run.Findings.Add(WithoutLine, Column, period.LegacyId);
-            return;
+            return null;
         }
 
         var comparison = RentPeriodComparer.Compare(period, line.Item.Grid, RentalValues.SwissDate(line.EnteredAt), RentPeriodComparer.Movements(line));
@@ -197,7 +244,7 @@ internal sealed class RentPeriodCheckTotals
         if (!comparison.Deviates)
         {
             run.Report.Unchanged++;
-            return;
+            return comparison;
         }
 
         Deviations++;
@@ -205,6 +252,7 @@ internal sealed class RentPeriodCheckTotals
         AbsoluteDifferenceSum += Math.Abs(comparison.Difference);
         run.Report.Updated++;
         run.Findings.Add(Deviation, Column, period.LegacyId);
+        return comparison;
     }
 
     public void Finish(OrderImportRun run)
