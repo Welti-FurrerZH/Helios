@@ -12,6 +12,12 @@ namespace Helios.Modules.Warehouse.Domain.Stock;
 /// <param name="OrderId">Auftrag.</param>
 /// <param name="TaskId">Etappe.</param>
 /// <param name="LocationIds">Orte (Quelle oder Ziel; höchstens 500).</param>
+/// <param name="WarehouseNames">
+/// Namen von Lagerhäusern (erster Teil des gespeicherten Pfads; höchstens
+/// <see cref="MaxWarehouseNames"/>). Erweitert die Bedingung der Orte um ein ODER: Der Pfad der Quelle
+/// oder des Ziels ist der Name oder beginnt mit «Name/». So erscheinen auch übernommene Bewegungen ohne
+/// Ort (nur mit Pfad). Ohne <paramref name="LocationIds"/> gilt die Bedingung der Namen allein.
+/// </param>
 public sealed record StockMovementFilter(
     DateOnly? ValueFrom,
     DateOnly? ValueTo,
@@ -20,7 +26,30 @@ public sealed record StockMovementFilter(
     Guid? CustomerId,
     Guid? OrderId,
     Guid? TaskId,
-    IReadOnlyCollection<StorageLocationId>? LocationIds);
+    IReadOnlyCollection<StorageLocationId>? LocationIds,
+    IReadOnlyCollection<string>? WarehouseNames = null)
+{
+    /// <summary>Höchstens so viele Namen von Lagerhäusern je Abfrage (je Name vier Bedingungen).</summary>
+    public const int MaxWarehouseNames = 50;
+
+    /// <summary>Trennzeichen der Teile eines gespeicherten Pfads.</summary>
+    public const string PathSeparator = "/";
+
+    /// <summary>
+    /// Der gespeicherte Pfad liegt im Lagerhaus mit diesem Namen: Er ist der Name oder beginnt mit
+    /// «Name/» (genau nach Zeichen; «Lager 1» trifft «Lager 10/…» nicht).
+    /// </summary>
+    public static bool IsUnder(string? path, string? warehouseName)
+    {
+        if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(warehouseName))
+        {
+            return false;
+        }
+
+        return string.Equals(path, warehouseName, StringComparison.Ordinal)
+            || path.StartsWith(warehouseName + PathSeparator, StringComparison.Ordinal);
+    }
+}
 
 /// <summary>Leser des Journals für Listen und Stichtag (nur lesen, geblättert; Entwurf «Lager» 8.3).</summary>
 public interface IStockJournalReader

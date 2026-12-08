@@ -341,14 +341,19 @@ internal static class WarehouseJournalLoader
 
     /// <summary>
     /// Die Bewegungen zum Filter, ohne Doppel, nach Valuta, Buchungszeit und Zeile. Mit Orten (Bereich)
-    /// je Teil zu 500 eine Suche; leer = keine Bewegung. Mehr als <paramref name="cap"/> Bewegungen →
-    /// Regel <c>warehouse.list.too_many_rows</c>; liest die Liste mehr Bewegungen, als sie Zeilen hat
-    /// (<paramref name="maxListRows"/>, z. B. Artikelgruppe oder Bereich danach), nennt die Meldung beide Grenzen.
+    /// je Teil zu 500 eine Suche. Die Namen der Lagerhäuser des Bereichs (<paramref name="warehouseNames"/>)
+    /// gehen mit der ersten Suche mit (ODER zum Ort: gespeicherter Pfad im Lagerhaus), weitere Namen über
+    /// <see cref="StockMovementFilter.MaxWarehouseNames"/> hinaus in eigenen Suchen; ist die Liste der
+    /// Orte leer, wird einmal nur mit den Namen gesucht. Orte leer und keine Namen = keine Bewegung.
+    /// Mehr als <paramref name="cap"/> Bewegungen → Regel <c>warehouse.list.too_many_rows</c>; liest die
+    /// Liste mehr Bewegungen, als sie Zeilen hat (<paramref name="maxListRows"/>, z. B. Artikelgruppe oder
+    /// Bereich danach), nennt die Meldung beide Grenzen.
     /// </summary>
     public static async Task<Result<List<StockMovement>>> LoadAsync(
         IStockJournalReader journal,
         StockMovementFilter filter,
         IReadOnlyList<StorageLocationId>? locations,
+        IReadOnlyList<string>? warehouseNames,
         int cap,
         int maxListRows,
         CancellationToken ct)
@@ -369,9 +374,9 @@ internal static class WarehouseJournalLoader
         }
         else
         {
-            foreach (var chunk in locations.Distinct().Chunk(LocationChunkSize))
+            foreach (var search in Searches(filter, locations, warehouseNames))
             {
-                var loaded = await PagesAsync(journal, filter with { LocationIds = chunk }, cap, found, tooMany, ct).ConfigureAwait(false);
+                var loaded = await PagesAsync(journal, search, cap, found, tooMany, ct).ConfigureAwait(false);
                 if (loaded.IsFailed)
                 {
                     return loaded;
@@ -385,6 +390,34 @@ internal static class WarehouseJournalLoader
             .ThenBy(movement => movement.LineNumber)
             .ThenBy(movement => movement.Id.Value)
             .ToList());
+    }
+
+    /// <summary>
+    /// Die Suchen eines Bereichs: je Teil der Orte eine; die Namen der Lagerhäuser (je Teil höchstens
+    /// <see cref="StockMovementFilter.MaxWarehouseNames"/>) hängen an den ersten Suchen oder stehen allein.
+    /// </summary>
+    internal static IReadOnlyList<StockMovementFilter> Searches(
+        StockMovementFilter filter,
+        IReadOnlyList<StorageLocationId> locations,
+        IReadOnlyList<string>? warehouseNames)
+    {
+        var locationChunks = locations.Distinct().Chunk(LocationChunkSize).ToList();
+        var nameChunks = (warehouseNames ?? [])
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Distinct(StringComparer.Ordinal)
+            .Chunk(StockMovementFilter.MaxWarehouseNames)
+            .ToList();
+        var searches = new List<StockMovementFilter>();
+        for (var index = 0; index < Math.Max(locationChunks.Count, nameChunks.Count); index++)
+        {
+            searches.Add(filter with
+            {
+                LocationIds = index < locationChunks.Count ? locationChunks[index] : [],
+                WarehouseNames = index < nameChunks.Count ? nameChunks[index] : null,
+            });
+        }
+
+        return searches;
     }
 
     private static async Task<Result> PagesAsync(

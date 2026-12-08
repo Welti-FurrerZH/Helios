@@ -39,6 +39,9 @@ public static class BookingRuleNames
     /// <summary>Die Etappe der Rücknahme gibt es nicht.</summary>
     public const string TaskUnknown = "warehouse.booking.task_unknown";
 
+    /// <summary>Der Auftrag des Arbeitsschritts ist gelöscht (wie im Dialog «Artikel einlagern»).</summary>
+    public const string OrderDeleted = ProposeReturnLinesHandler.OrderDeletedRule;
+
     /// <summary>Ersatzartikel einer anderen Art als die Position (R-L30).</summary>
     public const string SubstituteKindMismatch = "warehouse.booking.substitute_kind_mismatch";
 
@@ -73,6 +76,9 @@ public static class BookingLimits
     /// Aufrufs zu 200 findet eine Meldung mit etwa 16 Aufrufen); was danach offen bleibt, holt der nächste Lauf.
     /// </summary>
     public const int MaxIsolationCalls = 64;
+
+    /// <summary>Höchstens so viele Gründe gescheiterter Versuche nennt der Stand der Warteschlange (die häufigsten).</summary>
+    public const int MaxSyncReasons = 20;
 
     /// <summary>Die Valuta liegt höchstens so viele Tage vor heute (Plausibilität; Tippfehler im Jahr).</summary>
     public const int MaxValueDateDaysBack = 366;

@@ -66,6 +66,40 @@ public sealed class BookingInfrastructureTests
         session.DiscardUnsavedChanges().Should().Be(0);
     }
 
+    /// <summary>
+    /// Berichtigt (Nachbesserung zum Nachzug W3): Ein geleerter und danach entfernter Bestand kam nach dem Verwerfen
+    /// mit der Menge 0 zurück, und die Speicherung am Ende des Befehls schrieb sie (Bestand weg, ohne Bewegung).
+    /// </summary>
+    [Fact]
+    public void Verwerfen_gibt_einem_geleerten_und_entfernten_Bestand_seine_Menge_zurueck()
+    {
+        using var context = WarehouseStockModelTests.CreateContext(WarehouseStockModelTests.Tenant);
+        var session = new StockBookingSession(context);
+        var emptied = StockBalance.Open(StockBalanceId.New(), StorageLocationId.New(), Guid.NewGuid(), 4m, Now);
+        var undetected = StockBalance.Open(StockBalanceId.New(), StorageLocationId.New(), Guid.NewGuid(), 7m, Now);
+        context.Attach(emptied);
+        context.Attach(undetected);
+
+        // Wie StockRepository beim Auslagern der ganzen Menge: erst leeren, dann entfernen.
+        emptied.Remove(4m);
+        context.ChangeTracker.DetectChanges();
+        context.Remove(emptied);
+        undetected.Remove(7m);
+        context.Remove(undetected);
+        context.Entry(emptied).State.Should().Be(EntityState.Deleted);
+
+        session.DiscardUnsavedChanges().Should().Be(2);
+
+        emptied.Quantity.Should().Be(4m);
+        undetected.Quantity.Should().Be(7m);
+        emptied.IsEmpty.Should().BeFalse();
+        context.ChangeTracker.DetectChanges();
+        context.Entry(emptied).State.Should().Be(EntityState.Unchanged);
+        context.Entry(undetected).State.Should().Be(EntityState.Unchanged);
+        context.ChangeTracker.HasChanges().Should().BeFalse("die Speicherung am Ende des Befehls schreibt keine Menge 0");
+        session.DiscardUnsavedChanges().Should().Be(0);
+    }
+
     [Fact]
     public void Verwerfen_nimmt_die_neue_Journalzeile_aus_der_Mietposition_und_hinterlaesst_nichts_zum_Speichern()
     {

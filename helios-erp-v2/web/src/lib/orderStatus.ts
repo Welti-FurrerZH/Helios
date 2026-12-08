@@ -1,20 +1,28 @@
 // Bezeichnung eines Status von Auftrag, Etappe oder Position.
 //
-// Die Bezeichnungen stehen in der Typenliste (Typ 1092). Drei Status der Etappe setzt der Druck der
-// Auftragspapiere, ohne dass die Typenliste sie führt (das Original zeigt dafür ein leeres Feld):
-// 20 nach dem Rüstschein, 22 nach dem Lieferschein, 26 nach dem Auftragsschein. Für sie gilt die
-// Bezeichnung hier, solange die Typenliste keine eigene nennt.
+// Die Bezeichnungen stehen in der Typenliste (Typ 1092). Vier Status setzen das Bereitstellen, das
+// Lager und der Druck der Auftragspapiere; für sie gilt die feste Bezeichnung hier und geht der
+// Typenliste vor (Entwurf «Materialschein» 8.5, F-Ms-14): Die Typenliste führt 20, 22 und 26 nicht
+// (das Original zeigt dafür ein leeres Feld) und nennt 21 «Auftrag bestätigt», obwohl 21 an Etappe
+// und Position den gebuchten Lagerausgang bedeutet.
+//
+// Die feste Bezeichnung gilt überall, wo diese Funktion den Status nennt, auch im Kopf des Auftrags.
+// Dort setzt weder das Original noch der Nachbau 21; in den Altdaten tragen aber zwei Auftragsköpfe
+// den Status 21 (Export `tblOrder` vom 25.11.2026). Sie lesen sich nach der Übernahme «Lagerausgang
+// gebucht» statt «Auftrag bestätigt». Auswahllisten, die die Typenliste 1092 unmittelbar zeigen (z. B.
+// ein Statusfilter), nennen 21 weiterhin mit dem Namen der Typenliste.
 
-const printedStatusNames: Readonly<Record<number, string>> = {
-  20: 'Rüstschein gedruckt',
+const fixedStatusNames: Readonly<Record<number, string>> = {
+  20: 'Material bereitgestellt',
+  21: 'Lagerausgang gebucht',
   22: 'Lieferschein gedruckt',
   26: 'Auftragsschein gedruckt',
 }
 
-/** Bezeichnung des Status `number`; leer bei 0, sonst aus der Typenliste, den Druck-Status oder «Nr. n». */
+/** Bezeichnung des Status `number`; leer bei 0, sonst die feste Bezeichnung, die der Typenliste oder «Nr. n». */
 export function orderStatusLabel(values: readonly { number: number; name: string }[], number: number): string {
   if (number === 0) {
     return ''
   }
-  return values.find((value) => value.number === number)?.name ?? printedStatusNames[number] ?? `Nr. ${number}`
+  return fixedStatusNames[number] ?? values.find((value) => value.number === number)?.name ?? `Nr. ${number}`
 }

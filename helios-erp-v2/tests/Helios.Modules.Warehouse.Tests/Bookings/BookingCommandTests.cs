@@ -23,9 +23,9 @@ public sealed class BookingCommandTests
 
     private static ICurrentUser Job() => StructureUsers.User(null, null, WarehouseSyncPermissions.Run);
 
-    private Task<Result<SyncResult>> Sync(ICurrentUser? user = null, int take = 500) =>
-        new SyncWarehouseMovementsHandler(_fixture.Stock, _fixture.Orders, user ?? Job())
-            .Handle(new SyncWarehouseMovements(take), CancellationToken.None);
+    private Task<Result<SyncResult>> Sync(ICurrentUser? user = null, int take = 500, bool includeWaiting = false) =>
+        new SyncWarehouseMovementsHandler(_fixture.Queue, _fixture.Orders, user ?? Job(), _fixture.Clock)
+            .Handle(new SyncWarehouseMovements(take, includeWaiting), CancellationToken.None);
 
     // ---- BookStock -------------------------------------------------------------------------------
 
@@ -236,8 +236,14 @@ public sealed class BookingCommandTests
         (await Sync()).Value.Should().Be(new SyncResult(1, 0, 1));
 
         waiting.OrderSync.Should().Be(SyncState.Pending, "ein fehlender Anschluss ist vorübergehend");
+        waiting.SyncAttempts.Should().Be(1);
+        waiting.LastSyncAttemptAt.Should().Be(_fixture.Clock.UtcNow);
         other.OrderSync.Should().Be(SyncState.Done);
         _fixture.Orders.FailOn = _ => null;
+
+        // Nach einem Fehlschlag wartet die Bewegung 15 Minuten.
+        (await Sync()).Value.Should().Be(new SyncResult(0, 0, 0));
+        _fixture.Clock.UtcNow += StockSyncRules.DelayAfter(1);
         (await Sync()).Value.Should().Be(new SyncResult(1, 0, 0));
         waiting.OrderSync.Should().Be(SyncState.Done);
     }

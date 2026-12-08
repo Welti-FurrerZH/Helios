@@ -55,7 +55,8 @@ public sealed record StockMovementDraft(
 /// <summary>
 /// Lagerbewegung (Tabelle <c>warehouse.stock_movements</c>, nur Einfügen; Altsystem
 /// <c>tblWarehouseJournal</c>; Entwurf «Lager» 3.3). Unveränderlich bis auf den Stand der
-/// Nachmeldung an den Auftrag (3.6).
+/// Nachmeldung an den Auftrag (3.6) mit Versuchszähler und Zeitpunkt des letzten Versuchs
+/// (<see cref="StockSyncRules"/>).
 /// </summary>
 /// <remarks>
 /// Ort und Pfad stehen für jeden Ort, auch für Container und Liftvans (im Original nur für Fächer,
@@ -127,8 +128,21 @@ public sealed class StockMovement : Entity<StockMovementId>, IAuditable, IAuditS
     /// <summary>Stand der Nachmeldung an den Auftrag.</summary>
     public SyncState OrderSync { get; private set; }
 
-    /// <summary>Regelname einer Ablehnung durch den Auftrag.</summary>
+    /// <summary>
+    /// Abgelehnt: Regelname der Ablehnung durch den Auftrag. Offen nach einem Fehlschlag: Grund des
+    /// letzten gescheiterten Versuchs als kurzer Code (<see cref="StockSyncRules.ReasonCode"/>), leer,
+    /// wenn er nicht bekannt ist. Erledigt: leer.
+    /// </summary>
     public string SyncNote { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Zahl der gescheiterten Versuche, die offene Nachmeldung dem Auftrag zu melden (Abgleich); 0 ohne
+    /// Fehlschlag, höchstens <see cref="StockSyncRules.MaxAttempts"/>.
+    /// </summary>
+    public int SyncAttempts { get; private set; }
+
+    /// <summary>Zeitpunkt des letzten gescheiterten Versuchs; leer ohne Fehlschlag.</summary>
+    public DateTimeOffset? LastSyncAttemptAt { get; private set; }
 
     /// <summary>Altsystem <c>intJournalID</c>; nur übernommene Zeilen.</summary>
     public int? LegacyId { get; private set; }
@@ -244,6 +258,42 @@ public sealed class StockMovement : Entity<StockMovementId>, IAuditable, IAuditS
         SyncNote = WarehouseValues.Truncate(note, WarehouseValues.SyncNoteMaxLength);
     }
 
+    /// <summary>
+    /// Hält einen gescheiterten Versuch der Nachmeldung fest (Abgleich): Der Zähler steigt bis
+    /// <see cref="StockSyncRules.MaxAttempts"/>, danach bleibt die Bewegung stehen
+    /// (<see cref="StockSyncRules.IsStalled"/>). Nur für offene Nachmeldungen.
+    /// </summary>
+    /// <param name="at">Zeitpunkt des Versuchs.</param>
+    /// <param name="reason">
+    /// Grund als kurzer Code (Regelname oder Fehlercode, nie der Text einer Meldung); er steht danach in
+    /// <see cref="SyncNote"/>, damit der Fachbereich die Ursache einer stehen gebliebenen Bewegung
+    /// ablesen kann. Leer = nicht bekannt, der bisherige Grund bleibt.
+    /// </param>
+    public void RecordSyncFailure(DateTimeOffset at, string? reason = null)
+    {
+        EnsureSyncPending();
+        if (SyncAttempts < StockSyncRules.MaxAttempts)
+        {
+            SyncAttempts++;
+        }
+
+        LastSyncAttemptAt = at;
+        NoteReason(reason);
+    }
+
+    /// <summary>
+    /// Merkt den Grund eines gescheiterten Aufrufs vor, ohne einen Fehlschlag zu zählen: Die Bewegung
+    /// stand mit anderen in einem Aufruf, der unerwartet gescheitert ist
+    /// (<see cref="StockSyncRules.IsUnexpected"/>); an welcher es lag, zeigt erst der nächste Lauf, der
+    /// sie allein meldet. Nur für offene Nachmeldungen.
+    /// </summary>
+    /// <param name="reason">Grund als kurzer Code.</param>
+    public void NoteSyncSuspicion(string reason)
+    {
+        EnsureSyncPending();
+        NoteReason(reason);
+    }
+
     /// <summary>Nur für die Infrastruktur (Speicher-Interceptor, Datenübernahme).</summary>
     public void SetTenant(Guid tenantId) => TenantId = tenantId;
 
@@ -262,6 +312,25 @@ public sealed class StockMovement : Entity<StockMovementId>, IAuditable, IAuditS
     }
 
     private static Guid? NonEmpty(Guid? value) => value is { } id && id != Guid.Empty ? id : null;
+
+    private void EnsureSyncPending()
+    {
+        if (OrderSync != SyncState.Pending)
+        {
+            throw new BusinessRuleViolationException(
+                WarehouseRuleNames.MovementSyncNotPending,
+                "Für diese Bewegung ist keine Nachmeldung an den Auftrag offen.");
+        }
+    }
+
+    private void NoteReason(string? reason)
+    {
+        var code = StockSyncRules.ReasonCode(reason);
+        if (code.Length > 0)
+        {
+            SyncNote = code;
+        }
+    }
 
     // Ausserhalb der Übernahme ist die Menge grösser als 0 (R-L20). Die Übernahme hält das Journal des
     // Originals fest, wie es ist: auch negative Mengen (G-W11) und Zeilen mit Menge 0 (sie ändern keine

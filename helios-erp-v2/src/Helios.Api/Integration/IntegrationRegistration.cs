@@ -1,6 +1,7 @@
 using Helios.Api.Integration.Example;
 using Helios.Api.Integration.Order.Assignments;
 using Helios.Api.Integration.Order.Papers;
+using Helios.Api.Integration.Order.PaperLists;
 using Helios.Modules.Order.Application.Papers;
 using Helios.Modules.Order.Application.Assignments;
 using Helios.Api.Integration.Order.Orders;
@@ -87,6 +88,11 @@ public static class IntegrationRegistration
         services.Replace(ServiceDescriptor.Scoped<IOrderPrintLayoutSource, OrderPrintLayoutSourceAdapter>());
         services.Replace(ServiceDescriptor.Scoped<IOrderPaperDirectory, OrderPaperDirectoryAdapter>());
         services.Replace(ServiceDescriptor.Singleton(OrderTaskTimeConfiguration.Read(configuration)));
+
+        // Auftrag, Materialschein-Listen und Druckaufträge (Lager-Welle W4, PL; Integration/Order/PaperLists/).
+        services.Replace(ServiceDescriptor.Scoped<IEmptySlipItemCatalog, EmptySlipItemCatalogAdapter>());
+        services.Replace(ServiceDescriptor.Scoped<IPaperListUsers, PaperListUsersAdapter>());
+        services.Replace(ServiceDescriptor.Singleton(OrderPaperConfiguration.Read(configuration)));
 
         // Auftrag, Rückmeldung (Welle 6): Einstellungen und interner Preis der Amortisation.
         var orderFeedback = OrderFeedbackConfiguration.Read(configuration);

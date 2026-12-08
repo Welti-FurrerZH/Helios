@@ -180,10 +180,10 @@ public sealed class OrderPaperTests : OrderHandlerTestBase
         var result = await Handler(OrderTestUser.Reader()).Handle(new BuildOrderPaper(order.Id.Value, task.Id.Value, OrderPaperKind.OrderSlip), default);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.FileName.Should().Be("Auftragsschein-3-00001-M1.pdf");
+        result.Value.FileName.Should().Be("Auftragsschein-3-00001-A1.pdf");
         result.Value.PageCount.Should().Be(2);
         var document = Printed;
-        document.Title.Should().Be("Auftragsschein 3-00001-M1");
+        document.Title.Should().Be("Auftragsschein 3-00001-A1");
         document.Letterhead.Should().Be(TestPrintLayoutSource.Letterhead);
         _layouts.Departments.Should().Equal(Zurich);
         document.Address!.Lines.Should().Equal("Hans Muster", "Muster Erika", "Seestrasse 5", "79539 Lörrach", "DEUTSCHLAND");

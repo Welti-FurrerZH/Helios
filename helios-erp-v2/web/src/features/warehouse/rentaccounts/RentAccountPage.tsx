@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ScreenProps } from '../../../app/screenProps'
+import { customerStorageQueryKey } from '../customer-storage/storage/customerStorageApi'
 import {
   Banner,
   BannerAction,
@@ -218,6 +219,8 @@ export function RentAccountPage({ active, onDirtyChange, openScreen }: ScreenPro
       if (selectedLine !== null) {
         await queryClient.invalidateQueries({ queryKey: rentOpenGoodsQueryKey(selectedLine.orderId) })
       }
+      // Ein offenes «Kundenlager» zeigt sonst alte Lagermiete-Zeilen (Gegenrichtung zu KO).
+      void queryClient.invalidateQueries({ queryKey: customerStorageQueryKey })
       await reload()
       return true
     } catch (failure) {

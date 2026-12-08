@@ -74,6 +74,13 @@ public static class RentLedgerRules
 /// Speicherung verworfen, vergisst er alles und liest neu. Eine Bewegung, deren Speicherung verworfen wurde, gilt
 /// so nicht als gebucht, und keine Buchung trifft eine gelöste Position.
 /// </para>
+/// <para>
+/// Hinweis «fakturiert bis» (Nachzug zu Lager-Welle W3): Liegt die Valuta einer gebuchten Bewegung vor
+/// «fakturiert bis» (R-31) einer Position, die sie bucht, nennt das Ergebnis dieses Datum
+/// (<see cref="RentLedgerOutcome.BilledThrough"/>). Gebucht wird trotzdem (Vorausfakturierung, C-093). Die
+/// Rechnungen (auch Entwürfe) kommen über <see cref="IRentInvoicedPeriods"/>, wenn der Port eingetragen ist; lässt er
+/// sich nicht lesen, gelten nur die Angaben der Position, die Buchung scheitert daran nie.
+/// </para>
 /// </remarks>
 public sealed class RentLedger(
     IRentIntegrationReadStore store,
@@ -82,7 +89,8 @@ public sealed class RentLedger(
     IRentOrderDirectory orders,
     IWarehouseItemCatalog items,
     IWarehouseNames names,
-    IDateTimeProvider clock)
+    IDateTimeProvider clock,
+    IRentInvoicedPeriods? invoicedPeriods = null)
     : IRentLedger
 {
     private readonly Dictionary<(RentAccountId Account, Guid Item, Guid Task), RentAccountLine> _deliveryTargets = [];
@@ -128,7 +136,90 @@ public sealed class RentLedger(
             outcomes.Add(await RecordOneAsync(movement, context, cancellationToken).ConfigureAwait(false));
         }
 
-        return Result.Ok<IReadOnlyList<RentLedgerOutcome>>(outcomes);
+        return Result.Ok(await WithBilledThroughAsync(movements, outcomes, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Belegt <see cref="RentLedgerOutcome.BilledThrough"/>: je gebuchter Bewegung das späteste «fakturiert bis»
+    /// (R-31) ihrer Positionen, sofern die Valuta davor liegt.
+    /// </summary>
+    private async Task<IReadOnlyList<RentLedgerOutcome>> WithBilledThroughAsync(
+        IReadOnlyList<RentLedgerMovement> movements,
+        List<RentLedgerOutcome> outcomes,
+        CancellationToken cancellationToken)
+    {
+        var lineIds = outcomes
+            .Where(outcome => outcome.Applied)
+            .SelectMany(outcome => outcome.RentAccountLineIds)
+            .Distinct()
+            .ToList();
+        if (lineIds.Count == 0)
+        {
+            return outcomes;
+        }
+
+        var fromInvoices = await InvoicedThroughAsync(lineIds, cancellationToken).ConfigureAwait(false);
+        var valueDates = movements
+            .GroupBy(movement => movement.MovementId)
+            .ToDictionary(group => group.Key, group => ValueDate(group.First()));
+        var result = new List<RentLedgerOutcome>(outcomes.Count);
+        foreach (var outcome in outcomes)
+        {
+            DateOnly? latest = null;
+            if (outcome.Applied && valueDates.TryGetValue(outcome.MovementId, out var valueDate))
+            {
+                foreach (var lineId in outcome.RentAccountLineIds)
+                {
+                    if (!_knownLines.TryGetValue(RentAccountLineId.From(lineId), out var line))
+                    {
+                        continue;
+                    }
+
+                    DateOnly? invoiced = fromInvoices.TryGetValue(lineId, out var through) ? through : null;
+                    if (line.BilledThrough(invoiced) is { } billed && valueDate < billed && (latest is null || billed > latest))
+                    {
+                        latest = billed;
+                    }
+                }
+            }
+
+            result.Add(latest is null ? outcome : outcome with { BilledThrough = latest });
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Spätestes «bis» der Rechnungen je Position (auch Entwürfe); leer ohne Port. Ein Fehler beim Lesen lässt nur
+    /// den Anteil der Rechnungen am Hinweis weg (der Adapter meldet ihn als <see cref="InvalidOperationException"/>).
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, DateOnly>> InvoicedThroughAsync(IReadOnlyList<Guid> lineIds, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, DateOnly>();
+        if (invoicedPeriods is not { IsAvailable: true })
+        {
+            return result;
+        }
+
+        try
+        {
+            foreach (var chunk in lineIds.Chunk(RentIntegrationSupport.MaxIds))
+            {
+                foreach (var billing in await invoicedPeriods.GetAsync(chunk, cancellationToken).ConfigureAwait(false))
+                {
+                    if (!result.TryGetValue(billing.RentAccountLineId, out var known) || billing.BilledThrough > known)
+                    {
+                        result[billing.RentAccountLineId] = billing.BilledThrough;
+                    }
+                }
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Der Hinweis fällt dann auf die Angaben der Position zurück.
+        }
+
+        return result;
     }
 
     private async Task<RentLedgerOutcome> RecordOneAsync(RentLedgerMovement movement, DeliveryContext context, CancellationToken cancellationToken)

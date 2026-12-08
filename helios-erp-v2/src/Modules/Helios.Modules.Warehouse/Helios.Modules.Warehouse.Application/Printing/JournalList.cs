@@ -10,20 +10,22 @@ namespace Helios.Modules.Warehouse.Application.Printing;
 /// <summary>
 /// «Lagerjournal» (<c>usp_RPLL_1514_GetWarehouseJournal</c>): die Bewegungen im Zeitraum je Artikel mit
 /// Einlagerung, Auslagerung und Saldo. Mit Artikel gilt die Artikelgruppe nicht (wie im Original,
-/// <c>SET @intType = NULL</c>). Berichtigt gegenüber dem Original: Einlagerung und Auslagerung sind
-/// richtig beschriftet und der Saldo ist Ein − Aus (dort vertauscht); Auftrag und Schein, die es nicht
-/// gibt, ergeben einen Fehler statt aller Bewegungen; der Text steht immer. Abweichung: Der Bereich
-/// filtert die Bewegungen (dort leerte er nur den Lagernamen, R-L05; Zuordnung nach
-/// <see cref="DepartmentLocations"/>); Bewegungen ohne Ort und an gelöschten Orten liefert der Leser
-/// nur ohne Bereich, der Kopf sagt es.
+/// <c>SET @intType = NULL</c>). Die Auftrags-Nr. allein zeigt alle Arbeitsschritte des Auftrags, mit
+/// Schein-Nr. nur diesen (wie im Original, <c>OD.intOrderTaskID = ISNULL(NULL, …)</c>). Berichtigt
+/// gegenüber dem Original: Einlagerung und Auslagerung sind richtig beschriftet und der Saldo ist
+/// Ein − Aus (dort vertauscht); Auftrag und Schein, die es nicht gibt, ergeben einen Fehler statt aller
+/// Bewegungen; der Text steht immer. Abweichung: Der Bereich filtert die Bewegungen (dort leerte er nur
+/// den Lagernamen, R-L05; Zuordnung nach <see cref="DepartmentLocations"/>). Der Leser sucht dazu über
+/// die Orte des Bereichs und über die Namen seiner Lagerhäuser im gespeicherten Pfad; so erscheinen
+/// auch übernommene Bewegungen ohne Ort und Bewegungen an gelöschten Orten.
 /// </summary>
 internal static class JournalList
 {
     /// <summary>Titel der Liste.</summary>
     public const string Title = "Lagerjournal";
 
-    /// <summary>Hinweis im Kopf, wenn ein Bereich filtert.</summary>
-    public const string DepartmentNote = "nicht enthalten: Bewegungen ohne Ort (Übernahme) und an gelöschten Orten";
+    /// <summary>Den Auftrag mit dieser Nummer gibt es nicht (das Original druckte dann alles).</summary>
+    public const string OrderNotFound = "warehouse.list.order_not_found";
 
     /// <summary>Spalten der Tabelle (A4 quer).</summary>
     public static IReadOnlyList<PrintTableColumn> Columns { get; } =
@@ -50,24 +52,41 @@ internal static class JournalList
         Guid? orderId = null;
         Guid? taskId = null;
         var orderText = string.Empty;
-        if (filter.OrderNumber is { } orderNumber && filter.TaskNumber is { } taskNumber)
+        if (filter.OrderNumber is { } orderNumber)
         {
             if (!sources.Orders.IsAvailable)
             {
                 return Result.Fail<WarehouseListDocument>(IntegrationErrors.Unavailable(UnavailableWarehouseOrderGateway.PortName));
             }
 
-            var task = await sources.Orders.FindTaskAsync(orderNumber, taskNumber, ct).ConfigureAwait(false);
-            if (task is null)
+            if (filter.TaskNumber is { } taskNumber)
             {
-                return Result.Fail<WarehouseListDocument>(WarehouseErrors.Rule(
-                    WarehouseListRules.TaskNotFound,
-                    $"Auftrag {WarehouseListFormat.TaskLabel(orderNumber, taskNumber)} gibt es nicht. Bitte Auftrags-Nr. und Schein-Nr. prüfen."));
-            }
+                var task = await sources.Orders.FindTaskAsync(orderNumber, taskNumber, ct).ConfigureAwait(false);
+                if (task is null)
+                {
+                    return Result.Fail<WarehouseListDocument>(WarehouseErrors.Rule(
+                        WarehouseListRules.TaskNotFound,
+                        $"Auftrag {WarehouseListFormat.TaskLabel(orderNumber, taskNumber)} gibt es nicht. Bitte Auftrags-Nr. und Schein-Nr. prüfen."));
+                }
 
-            orderId = task.OrderId;
-            taskId = task.TaskId;
-            orderText = WarehouseListFormat.TaskLabel(task.OrderNumber, task.TaskNumber);
+                orderId = task.OrderId;
+                taskId = task.TaskId;
+                orderText = WarehouseListFormat.TaskLabel(task.OrderNumber, task.TaskNumber);
+            }
+            else
+            {
+                // Ohne Schein-Nr.: alle Arbeitsschritte des Auftrags (Original: ISNULL(@intOrderTaskID, …)).
+                var order = await sources.Orders.FindOrderAsync(orderNumber, ct).ConfigureAwait(false);
+                if (order is not { } foundOrder || foundOrder == Guid.Empty)
+                {
+                    return Result.Fail<WarehouseListDocument>(WarehouseErrors.Rule(
+                        OrderNotFound,
+                        $"Auftrag {WarehouseListFormat.OrderNumber(orderNumber)} gibt es nicht. Bitte die Auftrags-Nr. prüfen."));
+                }
+
+                orderId = foundOrder;
+                orderText = WarehouseListFormat.OrderNumber(orderNumber);
+            }
         }
 
         // Mit Artikel gilt die Artikelgruppe nicht (Original: SET @intType = NULL).
@@ -83,7 +102,14 @@ internal static class JournalList
         }
 
         var search = new StockMovementFilter(from, to, null, filter.ItemId, filter.CustomerId, orderId, taskId, null);
-        var loaded = await WarehouseJournalLoader.LoadAsync(sources.Journal, search, department?.ToRead, cap, settings.MaxListRows, ct).ConfigureAwait(false);
+        var loaded = await WarehouseJournalLoader.LoadAsync(
+            sources.Journal,
+            search,
+            department?.ToRead,
+            department?.WarehouseNames,
+            cap,
+            settings.MaxListRows,
+            ct).ConfigureAwait(false);
         if (loaded.IsFailed)
         {
             return Result.Fail<WarehouseListDocument>(loaded.Errors);
@@ -119,9 +145,10 @@ internal static class JournalList
         }
 
         var orders = await WarehouseListLookups.OrdersAsync(sources.Orders, movements, ct).ConfigureAwait(false);
-        if (orderId is { } knownOrder && taskId is { } knownTask && filter.OrderNumber is { } number && filter.TaskNumber is { } taskNo)
+        if (orderId is { } knownOrder && filter.OrderNumber is { } number)
         {
-            orders.Add(knownOrder, number, knownTask, taskNo);
+            // Ohne Schein-Nr. ist nur der Auftrag bekannt; die Etappen kommen über die Positionen.
+            orders.Add(knownOrder, number, taskId ?? Guid.Empty, filter.TaskNumber ?? 0);
         }
 
         var customerIds = movements.Select(movement => movement.CustomerId).OfType<Guid>().ToList();
@@ -147,11 +174,6 @@ internal static class JournalList
             $"Zeitraum: {WarehouseListFormat.DateRange(from, to)}",
             $"Bereich: {request.DepartmentName}",
         };
-        if (department is not null)
-        {
-            head.Add(DepartmentNote);
-        }
-
         if (groupFilter is not null)
         {
             head.Add("nur die gewählte Artikelgruppe");

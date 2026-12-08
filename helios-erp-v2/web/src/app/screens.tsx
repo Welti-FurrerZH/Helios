@@ -49,6 +49,14 @@ import { TabletExportScreen } from '../features/tablet/TabletExportScreen'
 import { WarehousePage } from '../features/warehouse/structure/WarehousePage'
 import { RentAccountPage } from '../features/warehouse/rentaccounts/RentAccountPage'
 import { RentTransferPage } from '../features/warehouse/renttransfer/RentTransferPage'
+import { WarehouseInventoryPage } from '../features/warehouse/inventory/WarehouseInventoryPage'
+import { CustomerWarehousePage } from '../features/warehouse/customer-storage/storage/CustomerWarehousePage'
+import { CustomerGoodsPage } from '../features/warehouse/customer-storage/goods/CustomerGoodsPage'
+import { GoodsCorrectionPage } from '../features/warehouse/customer-storage/corrections/GoodsCorrectionPage'
+import { MaterialSlipMaintainPage } from '../features/order/papers/MaterialSlipMaintainPage'
+import { DeliveryNotePrintPage } from '../features/order/papers/DeliveryNotePrintPage'
+import { EmptyMaterialSlipPage } from '../features/order/papers/EmptyMaterialSlipPage'
+import { OrderSlipPrintPage } from '../features/order/papers/OrderSlipPrintPage'
 import type { ScreenProps } from './screenProps'
 
 // Verzeichnis der Masken, die bereits gebaut sind: Schlüssel der Maske (`screenKey` aus dem
@@ -110,6 +118,14 @@ const screens = new Map<string, ScreenDefinition>([
   ['Warehouse', { component: WarehousePage }],
   ['RentAccount', { component: RentAccountPage }],
   ['ProjectTransferRentItem', { component: RentTransferPage }],
+  ['WarehouseInventory', { component: WarehouseInventoryPage }],
+  ['CustomerWarehouse', { component: CustomerWarehousePage }],
+  ['CustomerGoods', { component: CustomerGoodsPage }],
+  ['CustomerGoodsCorrBooking', { component: GoodsCorrectionPage }],
+  ['DeliveryNoteMaintain', { component: MaterialSlipMaintainPage }],
+  ['PrintNoteOfMaterial', { component: DeliveryNotePrintPage }],
+  ['PrintEmptyNoteOfMaterial', { component: EmptyMaterialSlipPage }],
+  ['PrintOrderPapers', { component: OrderSlipPrintPage }],
 ])
 
 /** Ob die Maske mit diesem Schlüssel bereits gebaut ist. */

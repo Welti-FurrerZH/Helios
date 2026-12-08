@@ -40,6 +40,11 @@ internal sealed class BookingFixture
 
     public FakeOrderGateway Orders { get; } = new();
 
+    private FakeSyncQueue? _queue;
+
+    /// <summary>Warteschlange des Abgleichs über die Bewegungen in <see cref="Stock"/>.</summary>
+    public FakeSyncQueue Queue => _queue ??= new FakeSyncQueue(Stock);
+
     public FakeRentLedger Rent { get; } = new();
 
     public FakeBookingSession Session { get; } = new();

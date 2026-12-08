@@ -140,6 +140,54 @@ public sealed class JournalListTests
         var result = await _fixture.Build(_fixture.Administrator(), WarehouseListKind.Journal, Period() with { OrderNumber = 30000001, TaskNumber = 1 });
 
         result.ShouldFailWithListRule($"integration.{UnavailableWarehouseOrderGateway.PortName}.unavailable");
+
+        var orderOnly = await _fixture.Build(_fixture.Administrator(), WarehouseListKind.Journal, Period() with { OrderNumber = 30000001 });
+        orderOnly.ShouldFailWithListRule($"integration.{UnavailableWarehouseOrderGateway.PortName}.unavailable");
+    }
+
+    [Fact]
+    public async Task Die_Auftrags_Nr_allein_zeigt_alle_Arbeitsschritte_des_Auftrags()
+    {
+        // Original: OD.intOrderTaskID = ISNULL(NULL, OD.intOrderTaskID) – ohne Schein-Nr. alle Etappen.
+        var (_, _, _, bin) = _fixture.Chain("Halle", PrintingFixture.DepartmentA);
+        var item = _fixture.Item("1001", "Karton");
+        var first = _fixture.Orders.AddTask(30000001, 1);
+        var second = _fixture.Orders.AddTask(30000001, 2);
+        var other = _fixture.Orders.AddTask(30000002, 1);
+        first.OrderId.Should().Be(second.OrderId).And.NotBe(other.OrderId);
+        var position = _fixture.Orders.Position(second, item.Id);
+        _fixture.Outbound(item, bin, 1m, From.AddDays(1), "Etappe 1 ohne Position", orderId: first.OrderId, taskId: first.TaskId);
+        _fixture.Outbound(item, bin, 2m, From.AddDays(2), "Etappe 2", orderId: second.OrderId, taskId: second.TaskId, positionId: position.PositionId);
+        _fixture.Inbound(item, bin, 5m, From.AddDays(1), "anderer Auftrag", orderId: other.OrderId, taskId: other.TaskId);
+        _fixture.Inbound(item, bin, 9m, From.AddDays(1), "ohne Auftrag");
+
+        var result = await _fixture.Build(_fixture.Administrator(), WarehouseListKind.Journal, Period() with { OrderNumber = 30000001 });
+
+        result.IsSuccess.Should().BeTrue();
+        var rows = _fixture.Renderer.NormalRows();
+        rows.Select(row => row.Cells[8]).Should().Equal("Etappe 1 ohne Position", "Etappe 2");
+        rows[0].Cells[6].Should().Be("300-00001", "ohne Position kennt die Liste nur den Auftrag");
+        rows[1].Cells[6].Should().Be("300-00001-M2");
+        _fixture.Renderer.Head().Should().Contain("Auftrag: 300-00001");
+        var search = _fixture.Journal.Searches.Should().ContainSingle().Subject;
+        search.OrderId.Should().Be(first.OrderId);
+        search.TaskId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Eine_Auftrags_Nr_die_es_nicht_gibt_ergibt_einen_Fehler_statt_aller_Bewegungen()
+    {
+        // Original: Eine unbekannte Auftrags-Nr. (intOrderID = NULL) druckte alle Bewegungen.
+        var (_, _, _, bin) = _fixture.Chain("Halle", PrintingFixture.DepartmentA);
+        _fixture.Inbound(_fixture.Item("1001", "Karton"), bin, 1m, From.AddDays(1));
+        _fixture.Orders.AddTask(30000001, 1);
+
+        var result = await _fixture.Build(_fixture.Administrator(), WarehouseListKind.Journal, Period() with { OrderNumber = 30000009 });
+
+        result.ShouldFailWithListRule(JournalList.OrderNotFound);
+        result.Errors.Single().Message.Should().Be("Auftrag 300-00009 gibt es nicht. Bitte die Auftrags-Nr. prüfen.");
+        _fixture.Renderer.Last.Should().BeNull();
+        _fixture.Journal.Searches.Should().BeEmpty();
     }
 
     [Fact]
@@ -180,31 +228,99 @@ public sealed class JournalListTests
     }
 
     [Fact]
-    public async Task Mit_Bereich_fehlt_eine_Bewegung_ohne_Ort_und_der_Kopf_sagt_es()
+    public async Task Mit_Bereich_erscheint_eine_Bewegung_ohne_Ort_ueber_den_Pfad_im_Lagerhaus_des_Bereichs()
     {
-        // Übernahme: Bewegungen an nicht übernommenen Fächern haben keinen Ort, nur den Pfad. Der Leser
-        // sucht mit Bereich über die Orte; ohne Bereich erscheinen sie wie im Original.
+        // Übernahme: Bewegungen an nicht übernommenen Fächern haben keinen Ort, nur den Pfad (253'486 Zeilen).
+        // Der Leser sucht über die Orte des Bereichs und über die Namen seiner Lagerhäuser im Pfad.
         var (_, _, _, bin) = _fixture.Chain("Halle Zürich", PrintingFixture.DepartmentA);
+        _fixture.Chain("Halle Basel", PrintingFixture.DepartmentB);
         var item = _fixture.Item("1001", "Karton");
         _fixture.Inbound(item, bin, 2m, From.AddDays(1), "mit Ort");
         var imported = _fixture.Journal.RecordImported(StockMovementKind.Inbound, item.Id, 3m, string.Empty, "Halle Zürich/EG/R9", From.AddDays(2), "ohne Ort");
+        _fixture.Journal.RecordImported(StockMovementKind.Outbound, item.Id, 1m, "Halle Zürich", string.Empty, From.AddDays(3), "nur das Lagerhaus");
+        _fixture.Journal.RecordImported(StockMovementKind.Inbound, item.Id, 4m, string.Empty, "Halle Basel/EG/R1", From.AddDays(2), "anderer Bereich");
+        _fixture.Journal.RecordImported(StockMovementKind.Inbound, item.Id, 5m, string.Empty, string.Empty, From.AddDays(2), "ohne Pfad");
 
         var withDepartment = await _fixture.Build(_fixture.Viewer(PrintingFixture.DepartmentA), WarehouseListKind.Journal, Period());
+
         withDepartment.IsSuccess.Should().BeTrue();
-        _fixture.Renderer.NormalRows().Select(row => row.Cells[8]).Should().Equal("mit Ort");
-        _fixture.Renderer.Head().Should().Contain("Bereich: Zürich").And.Contain(JournalList.DepartmentNote);
+        _fixture.Renderer.NormalRows().Select(row => row.Cells[8]).Should().Equal("mit Ort", "ohne Ort", "nur das Lagerhaus");
+        _fixture.Renderer.NormalRows()[1].Cells[5].Should().Be("Halle Zürich/EG/R9");
+        _fixture.Renderer.Head().Should().Contain("Bereich: Zürich").And.NotContain("nicht enthalten");
+        _fixture.Journal.Searches.Should().ContainSingle()
+            .Which.WarehouseNames.Should().Equal("Halle Zürich");
 
         var all = await _fixture.Build(_fixture.Administrator(), WarehouseListKind.Journal, Period());
         all.IsSuccess.Should().BeTrue();
-        _fixture.Renderer.NormalRows().Select(row => row.Cells[8]).Should().Equal("mit Ort", "ohne Ort");
-        _fixture.Renderer.NormalRows()[1].Cells[5].Should().Be("Halle Zürich/EG/R9");
-        _fixture.Renderer.Head().Should().Contain("Bereich: alle Bereiche").And.NotContain(JournalList.DepartmentNote);
+        _fixture.Renderer.NormalRows().Select(row => row.Cells[8])
+            .Should().BeEquivalentTo("mit Ort", "ohne Ort", "nur das Lagerhaus", "anderer Bereich", "ohne Pfad");
+        _fixture.Renderer.Head().Should().Contain("Bereich: alle Bereiche");
+        _fixture.Journal.Searches[^1].WarehouseNames.Should().BeNull("ohne Bereich sucht der Leser ohne Ort und ohne Namen");
 
-        // Liefert der Leser sie (Erweiterung des Filters), ordnet der Pfad sie dem Bereich zu.
         var zurich = new DepartmentLocations(_fixture.Tree.Build(), PrintingFixture.DepartmentA);
         zurich.Touches(imported).Should().BeTrue();
         new DepartmentLocations(_fixture.Tree.Build(), PrintingFixture.DepartmentB).Touches(imported).Should().BeFalse();
-        zurich.Contains(null, "Halle Zürich 2/EG").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Der_Pfad_eines_Lagerhauses_mit_gleichem_Namensanfang_gehoert_nicht_zum_Bereich()
+    {
+        // «Lager 1» (Bereich A) und «Lager 10» (Bereich B): Der Pfad «Lager 10/…» beginnt mit «Lager 1»,
+        // gehört aber nicht dazu; verglichen wird der Name oder «Name/».
+        _fixture.Chain("Lager 1", PrintingFixture.DepartmentA);
+        _fixture.Chain("Lager 10", PrintingFixture.DepartmentB);
+        var item = _fixture.Item("1001", "Karton");
+        _fixture.Journal.RecordImported(StockMovementKind.Inbound, item.Id, 1m, string.Empty, "Lager 1/EG/R1", From.AddDays(1), "in Lager 1");
+        _fixture.Journal.RecordImported(StockMovementKind.Inbound, item.Id, 2m, string.Empty, "Lager 10/EG/R1", From.AddDays(1), "in Lager 10");
+        _fixture.Journal.RecordImported(StockMovementKind.Transfer, item.Id, 3m, "Lager 10/EG/R1", "Lager 1/EG/R2", From.AddDays(2), "von 10 nach 1");
+        _fixture.Journal.RecordImported(StockMovementKind.Outbound, item.Id, 4m, "Lager 10", string.Empty, From.AddDays(3), "nur Lager 10");
+
+        var a = await _fixture.Build(_fixture.Administrator(), WarehouseListKind.Journal, Period(PrintingFixture.DepartmentA));
+        a.IsSuccess.Should().BeTrue();
+        _fixture.Renderer.NormalRows().Select(row => row.Cells[8]).Should().Equal("in Lager 1", "von 10 nach 1");
+        // Schon der Leser liefert die fremden Pfade nicht (nicht erst der Filter danach).
+        var search = _fixture.Journal.Searches.Should().ContainSingle().Subject;
+        (await _fixture.Journal.SearchAsync(search, 0, 100)).Items.Select(movement => movement.Text)
+            .Should().Equal("in Lager 1", "von 10 nach 1");
+
+        var b = await _fixture.Build(_fixture.Administrator(), WarehouseListKind.Journal, Period(PrintingFixture.DepartmentB));
+        b.IsSuccess.Should().BeTrue();
+        _fixture.Renderer.NormalRows().Select(row => row.Cells[8]).Should().Equal("in Lager 10", "von 10 nach 1", "nur Lager 10");
+    }
+
+    [Fact]
+    public async Task Ohne_Orte_sucht_der_Loader_einmal_mit_den_Namen_und_ohne_beides_gar_nicht()
+    {
+        var item = _fixture.Item("1001", "Karton");
+        _fixture.Journal.RecordImported(StockMovementKind.Inbound, item.Id, 1m, string.Empty, "Lager 1/EG", From.AddDays(1), "in Lager 1");
+        _fixture.Journal.RecordImported(StockMovementKind.Inbound, item.Id, 1m, string.Empty, "Lager 2/EG", From.AddDays(1), "in Lager 2");
+        var filter = new StockMovementFilter(From, To, null, null, null, null, null, null);
+
+        var byName = await WarehouseJournalLoader.LoadAsync(_fixture.Journal, filter, [], ["Lager 1"], 100, 100, CancellationToken.None);
+
+        byName.Value.Select(movement => movement.Text).Should().Equal("in Lager 1");
+        var search = _fixture.Journal.Searches.Should().ContainSingle().Subject;
+        search.LocationIds.Should().BeEmpty();
+        search.WarehouseNames.Should().Equal("Lager 1");
+
+        _fixture.Journal.Searches.Clear();
+        var nothing = await WarehouseJournalLoader.LoadAsync(_fixture.Journal, filter, [], [], 100, 100, CancellationToken.None);
+        nothing.Value.Should().BeEmpty();
+        _fixture.Journal.Searches.Should().BeEmpty("ein Bereich ohne Orte und ohne Lagerhaus hat keine Bewegung");
+    }
+
+    [Fact]
+    public void Die_Namen_gehen_mit_der_ersten_Suche_und_ueber_50_in_eigenen_Suchen()
+    {
+        var filter = new StockMovementFilter(From, To, null, null, null, null, null, null);
+        var locations = Enumerable.Range(0, 501).Select(_ => StorageLocationId.New()).ToList();
+        var names = Enumerable.Range(1, 120).Select(index => $"Lager {index}").ToList();
+
+        var searches = WarehouseJournalLoader.Searches(filter, locations, names);
+
+        searches.Select(search => search.LocationIds!.Count).Should().Equal(500, 1, 0);
+        searches.Select(search => search.WarehouseNames?.Count ?? 0).Should().Equal(50, 50, 20);
+        WarehouseJournalLoader.Searches(filter, locations, null).Select(search => search.WarehouseNames).Should().OnlyContain(part => part == null);
     }
 
     [Fact]
@@ -346,12 +462,18 @@ public sealed class JournalListTests
     }
 
     [Fact]
-    public void Die_Auftrags_Nr_verlangt_die_Schein_Nr()
+    public void Die_Auftrags_Nr_gilt_allein_die_Schein_Nr_verlangt_die_Auftrags_Nr()
     {
         var validator = new BuildWarehouseListValidator();
 
         validator.TestValidate(new BuildWarehouseList(WarehouseListKind.Journal, Period() with { OrderNumber = 30000001 }))
-            .ShouldHaveValidationErrorFor("Filter.TaskNumber").WithErrorMessage(BuildWarehouseListValidator.TaskMissingMessage);
+            .ShouldNotHaveAnyValidationErrors();
+        validator.TestValidate(new BuildWarehouseList(WarehouseListKind.Journal, Period() with { OrderNumber = 30000001, TaskNumber = 2 }))
+            .ShouldNotHaveAnyValidationErrors();
+        validator.TestValidate(new BuildWarehouseList(WarehouseListKind.Journal, Period() with { TaskNumber = 2 }))
+            .ShouldHaveValidationErrorFor("Filter.OrderNumber").WithErrorMessage(BuildWarehouseListValidator.OrderMissingMessage);
+        validator.TestValidate(new BuildWarehouseList(WarehouseListKind.Journal, Period() with { OrderNumber = 0 }))
+            .ShouldHaveValidationErrorFor("Filter.OrderNumber");
         validator.TestValidate(new BuildWarehouseList((WarehouseListKind)9, Period()))
             .ShouldHaveValidationErrorFor(query => query.Kind);
     }

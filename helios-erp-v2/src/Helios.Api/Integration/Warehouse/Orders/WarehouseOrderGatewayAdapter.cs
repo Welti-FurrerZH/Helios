@@ -65,9 +65,29 @@ internal sealed class WarehouseOrderGatewayAdapter(ISender sender) : IWarehouseO
             throw WarehouseIntegrationFailure.Of(nameof(FindWarehouseTask), result);
         }
 
-        return result.Value is { } task
-            ? new WarehouseTaskRef(task.TaskId, task.OrderId, task.OrderNumber, task.TaskNumber, task.IsReturn, task.CustomerId, task.DepartmentId, task.IsDeleted)
-            : null;
+        return TaskRef(result.Value);
+    }
+
+    public async Task<Guid?> FindOrderAsync(int orderNumber, CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new FindWarehouseOrder(orderNumber), cancellationToken);
+        if (result.IsFailed)
+        {
+            throw WarehouseIntegrationFailure.Of(nameof(FindWarehouseOrder), result);
+        }
+
+        return result.Value?.OrderId;
+    }
+
+    public async Task<WarehouseTaskRef?> GetTaskAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetWarehouseTask(taskId), cancellationToken);
+        if (result.IsFailed)
+        {
+            throw WarehouseIntegrationFailure.Of(nameof(GetWarehouseTask), result);
+        }
+
+        return TaskRef(result.Value);
     }
 
     public async Task<Result<IReadOnlyList<WarehousePosition>>> ListReturnPositionsAsync(Guid taskId, CancellationToken cancellationToken)
@@ -127,6 +147,11 @@ internal sealed class WarehouseOrderGatewayAdapter(ISender sender) : IWarehouseO
 
         return Result.Ok<IReadOnlyList<WarehouseDeliveryResult>>(results);
     }
+
+    private static WarehouseTaskRef? TaskRef(WarehouseTaskDto? task) =>
+        task is null
+            ? null
+            : new WarehouseTaskRef(task.TaskId, task.OrderId, task.OrderNumber, task.TaskNumber, task.IsReturn, task.CustomerId, task.DepartmentId, task.IsDeleted);
 
     private static WarehousePosition Position(WarehousePositionDto row) =>
         new(

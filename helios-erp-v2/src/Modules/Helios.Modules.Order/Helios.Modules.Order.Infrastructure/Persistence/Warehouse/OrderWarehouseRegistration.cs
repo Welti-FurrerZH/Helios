@@ -31,6 +31,7 @@ public static class OrderWarehouseRegistration
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddScoped<IOrderWarehouseStore, OrderWarehouseStore>();
+        services.AddScoped<IDeletedWarehouseOrderReader, OrderWarehouseStore>();
 
         return services;
     }

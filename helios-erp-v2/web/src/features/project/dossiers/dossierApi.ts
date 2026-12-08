@@ -513,7 +513,8 @@ export function formatDossierNumber(number: number | null): string {
   if (text.length <= 5) {
     return text
   }
-  return `${text.slice(0, 3)}.${text.slice(3, 5)}.${text.slice(5, 7)}.${text.slice(7)}`
+  // Kürzere Nummern (z. B. siebenstellige interne Dossiers) ohne Punkt am Ende: «202.63.03».
+  return [text.slice(0, 3), text.slice(3, 5), text.slice(5, 7), text.slice(7)].filter((part) => part !== '').join('.')
 }
 
 /** ISO-Datum als «TT.MM.JJJJ». */

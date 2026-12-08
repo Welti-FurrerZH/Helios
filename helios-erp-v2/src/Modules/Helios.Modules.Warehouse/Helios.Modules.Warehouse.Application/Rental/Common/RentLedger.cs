@@ -31,7 +31,17 @@ public sealed record RentLedgerMovement(
 /// <param name="Applied"><c>false</c> mit <paramref name="Rule"/> <c>null</c>: schon gebucht (R-04).</param>
 /// <param name="RentAccountLineIds">Die gebuchten (bzw. schon gebuchten) Positionen.</param>
 /// <param name="Rule">Gesetzt: abgelehnt (warehouse.rent.ledger.*, warehouse.rent.quantity_invalid, warehouse.rent.reference_mismatch); der Rest einer Rücknahme (R-03) und eine Lieferung auf eine geschlossene Position (R-05) lehnen nicht ab.</param>
-public sealed record RentLedgerOutcome(Guid MovementId, bool Applied, IReadOnlyList<Guid> RentAccountLineIds, string? Rule);
+/// <param name="BilledThrough">
+/// Nur bei einer gebuchten Bewegung, deren Valuta vor «fakturiert bis» (R-31) einer gebuchten Position liegt:
+/// dieses Datum (das späteste der betroffenen Positionen). Die Lagerbuchung zeigt damit einen Hinweis; abgelehnt
+/// wird nicht (Vorausfakturierung, C-093). Sonst <c>null</c>.
+/// </param>
+public sealed record RentLedgerOutcome(
+    Guid MovementId,
+    bool Applied,
+    IReadOnlyList<Guid> RentAccountLineIds,
+    string? Rule,
+    DateOnly? BilledThrough = null);
 
 /// <summary>Offene Mietmenge einer Position (LE R-L31, ME R-03).</summary>
 public sealed record OpenRentQuantity(Guid OrderId, Guid TaskId, Guid? PositionId, Guid ItemId, Guid RentAccountLineId, decimal Balance);

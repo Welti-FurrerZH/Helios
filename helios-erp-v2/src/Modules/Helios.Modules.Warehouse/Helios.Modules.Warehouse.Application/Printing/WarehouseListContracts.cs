@@ -41,8 +41,8 @@ public enum WarehouseListKind
 /// <param name="ItemGroupId">Artikelgruppe (Journal; mit Artikel ohne Wirkung wie im Original).</param>
 /// <param name="ItemId">Artikel (Journal; im Kontoblatt Pflicht).</param>
 /// <param name="CustomerId">Kunde (Journal).</param>
-/// <param name="OrderNumber">Auftrags-Nr. (Journal; nur mit Schein-Nr.).</param>
-/// <param name="TaskNumber">Schein-Nr., die Etappe (Journal).</param>
+/// <param name="OrderNumber">Auftrags-Nr. (Journal; ohne Schein-Nr. alle Etappen des Auftrags).</param>
+/// <param name="TaskNumber">Schein-Nr., die Etappe (Journal; nur mit Auftrags-Nr.).</param>
 /// <param name="DepartmentId">Bereich (Journal, Bestelllisten); ohne Administratorrecht immer der eigene. Das Kontoblatt ist firmenweit.</param>
 /// <param name="LocationId">Ort der Etiketten (er und alles darunter).</param>
 public sealed record WarehouseListFilter(

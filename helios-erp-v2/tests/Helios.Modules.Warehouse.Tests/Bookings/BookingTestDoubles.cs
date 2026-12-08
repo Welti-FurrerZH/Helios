@@ -96,6 +96,61 @@ internal sealed class BookingStock : IStockRepository
     }
 }
 
+/// <summary>
+/// Warteschlange des Abgleichs im Speicher, mit denselben Regeln wie <c>StockSyncQueue</c>: nur offene, fällige
+/// Bewegungen (<see cref="StockSyncRules.IsDue"/>), die wenigsten Versuche zuerst, darin die ältesten.
+/// </summary>
+internal sealed class FakeSyncQueue(BookingStock stock) : IStockSyncQueue
+{
+    /// <summary>Was jeder Aufruf geliefert hat.</summary>
+    public List<IReadOnlyList<StockMovement>> Batches { get; } = [];
+
+    public Task<IReadOnlyList<StockMovement>> ListDueAsync(int take, DateTimeOffset now, bool includeWaiting, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(take, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(take, 500);
+        IReadOnlyList<StockMovement> batch = stock.Movements
+            .Where(movement => movement.OrderSync == SyncState.Pending)
+            .Where(movement => includeWaiting || StockSyncRules.IsDue(movement.SyncAttempts, movement.LastSyncAttemptAt, now))
+            .OrderBy(movement => movement.SyncAttempts)
+            .ThenBy(movement => movement.BookedAt)
+            .ThenBy(movement => movement.BookingId)
+            .ThenBy(movement => movement.LineNumber)
+            .Take(take)
+            .ToList();
+        Batches.Add(batch);
+        return Task.FromResult(batch);
+    }
+
+    public Task<SyncBacklog> CountAsync(CancellationToken ct = default)
+    {
+        var open = stock.Movements.Where(movement => movement.OrderSync == SyncState.Pending).ToList();
+        return Task.FromResult(new SyncBacklog(
+            open.Count,
+            open.Count(movement => movement.SyncAttempts > 0 && !StockSyncRules.IsStalled(movement.SyncAttempts)),
+            open.Count(movement => StockSyncRules.IsStalled(movement.SyncAttempts))));
+    }
+
+    public Task<IReadOnlyList<SyncBacklogReason>> ListReasonsAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<SyncBacklogReason>>(stock.Movements
+            .Where(movement => movement.OrderSync == SyncState.Pending && movement.SyncAttempts > 0)
+            .GroupBy(movement => movement.SyncNote)
+            .Select(group => new SyncBacklogReason(group.Key, group.Count(), group.Count(movement => StockSyncRules.IsStalled(movement.SyncAttempts))))
+            .OrderByDescending(reason => reason.Count)
+            .ThenBy(reason => reason.Reason, StringComparer.Ordinal)
+            .Take(BookingLimits.MaxSyncReasons)
+            .ToList());
+
+    /// <summary>So oft wurde sofort gespeichert (nach einem unerwartet gescheiterten Aufruf).</summary>
+    public int Saves { get; private set; }
+
+    public Task SaveAsync(CancellationToken ct = default)
+    {
+        Saves++;
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>Der Auftrag im Speicher (P-L1) mit den Regeln der Angebote LZ, soweit das Lager sie sieht.</summary>
 internal sealed class FakeOrderGateway : IWarehouseOrderGateway
 {
@@ -125,6 +180,12 @@ internal sealed class FakeOrderGateway : IWarehouseOrderGateway
     /// </summary>
     public Func<WarehouseDelivery, IError?> FailOn { get; set; } = _ => null;
 
+    /// <summary>
+    /// Ausnahme, mit der der Aufruf an einer einzelnen Meldung abbricht (ein Fehler im Befehl des Auftrags oder
+    /// in seiner Speicherung); <c>null</c> = keine.
+    /// </summary>
+    public Func<WarehouseDelivery, Exception?> ThrowOn { get; set; } = _ => null;
+
     /// <summary>Wird bei jedem Aufruf der Nachmeldung vor der Antwort gerufen (Speichern der Klammer).</summary>
     public Action? OnRecord { get; set; }
 
@@ -144,6 +205,21 @@ internal sealed class FakeOrderGateway : IWarehouseOrderGateway
 
     public Task<WarehouseTaskRef?> FindTaskAsync(int orderNumber, int taskNumber, CancellationToken cancellationToken) =>
         Task.FromResult(Tasks.FirstOrDefault(task => task.OrderNumber == orderNumber && task.TaskNumber == taskNumber));
+
+    public Task<Guid?> FindOrderAsync(int orderNumber, CancellationToken cancellationToken) =>
+        Task.FromResult(Tasks.Where(task => task.OrderNumber == orderNumber).Select(task => (Guid?)task.OrderId).FirstOrDefault());
+
+    /// <summary>Gelesene Arbeitsschritte (<see cref="GetTaskAsync"/>).</summary>
+    public List<Guid> TaskReads { get; } = [];
+
+    /// <summary>Arbeitsschritte, die es beim Lesen der Etappe nicht mehr gibt (zwischen zwei Aufrufen gelöscht).</summary>
+    public HashSet<Guid> GoneTasks { get; } = [];
+
+    public Task<WarehouseTaskRef?> GetTaskAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        TaskReads.Add(taskId);
+        return Task.FromResult(GoneTasks.Contains(taskId) ? null : Tasks.FirstOrDefault(task => task.TaskId == taskId));
+    }
 
     public Task<Result<IReadOnlyList<WarehousePosition>>> ListReturnPositionsAsync(Guid taskId, CancellationToken cancellationToken)
     {
@@ -171,9 +247,18 @@ internal sealed class FakeOrderGateway : IWarehouseOrderGateway
             return Task.FromResult(Result.Fail<IReadOnlyList<WarehouseDeliveryResult>>(Failure));
         }
 
-        if (deliveries.Select(FailOn).FirstOrDefault(error => error is not null) is { } failure)
+        // Der Befehl des Auftrags geht die Meldungen der Reihe nach durch: Die erste, die scheitert, bestimmt das Ergebnis.
+        foreach (var delivery in deliveries)
         {
-            return Task.FromResult(Result.Fail<IReadOnlyList<WarehouseDeliveryResult>>(failure));
+            if (ThrowOn(delivery) is { } thrown)
+            {
+                throw thrown;
+            }
+
+            if (FailOn(delivery) is { } failure)
+            {
+                return Task.FromResult(Result.Fail<IReadOnlyList<WarehouseDeliveryResult>>(failure));
+            }
         }
 
         OnRecord?.Invoke();
@@ -216,6 +301,9 @@ internal sealed class FakeRentLedger : IRentLedger
     /// <summary>Bewegungen, die das Mietkonto übergeht (R-03: keine offene Menge; <c>Applied = false</c> ohne Regel).</summary>
     public Func<RentLedgerMovement, bool> Skip { get; set; } = _ => false;
 
+    /// <summary>«Fakturiert bis» der gebuchten Position, wenn die Valuta der Bewegung davor liegt; sonst <c>null</c>.</summary>
+    public Func<RentLedgerMovement, DateOnly?> BilledThrough { get; set; } = _ => null;
+
     public Task<IReadOnlyList<OpenRentQuantity>> ListOpenAsync(Guid orderId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<OpenRentQuantity>>(Open.Where(row => row.OrderId == orderId).ToList());
 
@@ -242,7 +330,7 @@ internal sealed class FakeRentLedger : IRentLedger
             }
 
             Recorded.Add(movement);
-            outcomes.Add(new RentLedgerOutcome(movement.MovementId, true, [Guid.NewGuid()], null));
+            outcomes.Add(new RentLedgerOutcome(movement.MovementId, true, [Guid.NewGuid()], null, BilledThrough(movement)));
         }
 
         return Task.FromResult(Result.Ok<IReadOnlyList<RentLedgerOutcome>>(outcomes));

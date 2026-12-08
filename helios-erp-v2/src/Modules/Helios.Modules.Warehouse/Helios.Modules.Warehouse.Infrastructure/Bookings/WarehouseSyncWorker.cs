@@ -1,5 +1,7 @@
+using System.Globalization;
 using Helios.Modules.Warehouse.Application.Bookings;
 using Helios.Modules.Warehouse.Application.Common;
+using Helios.Modules.Warehouse.Domain.Stock;
 using Helios.Shared.Application.Abstractions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,7 +29,11 @@ public enum WarehouseSyncTick
 /// <see cref="IBackgroundRunner"/> mit dem Systembenutzer <c>system:warehouse-sync</c>. Jeder Mandant läuft in
 /// einem eigenen Scope; so meldet der Abgleich nie im Scope der gescheiterten Buchung.
 /// </summary>
-/// <remarks>Ausgeschaltet über <c>Helios:Warehouse:SyncEnabled = false</c>. Ins Protokoll kommen Anzahlen und Fehlercodes, nie Inhalte.</remarks>
+/// <remarks>
+/// Ausgeschaltet über <c>Helios:Warehouse:SyncEnabled = false</c>. Ins Protokoll kommen Anzahlen und Fehlercodes, nie
+/// Inhalte: Stehen gebliebene Bewegungen meldet jeder Lauf als Warnung mit der Anzahl je Grund
+/// (<see cref="GetWarehouseSyncBacklog"/>), einen unerwartet gescheiterten Aufruf mit seinem Code.
+/// </remarks>
 public sealed class WarehouseSyncWorker(
     IBackgroundRunner runner,
     WarehouseSettings settings,
@@ -35,6 +41,9 @@ public sealed class WarehouseSyncWorker(
 {
     /// <summary>Wartezeit nach dem Start des Hosts bis zum ersten Schritt.</summary>
     public static readonly TimeSpan StartDelay = TimeSpan.FromMinutes(1);
+
+    /// <summary>Im Protokoll: Der Grund eines Fehlschlags ist nicht bekannt.</summary>
+    public const string UnknownReason = "nicht bekannt";
 
     /// <summary>Ein Schritt: der Abgleich für alle Mandanten.</summary>
     /// <param name="cancellationToken">Abbruchsignal.</param>
@@ -102,7 +111,8 @@ public sealed class WarehouseSyncWorker(
     private async Task RunForTenantAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         var sender = services.GetRequiredService<ISender>();
-        var result = await sender.Send(new SyncWarehouseMovements(), cancellationToken).ConfigureAwait(false);
+        // Der Dienst hält die Abstände nach Fehlschlägen ein; wartende und stehen gebliebene nimmt nur der Aufruf von Hand.
+        var result = await sender.Send(new SyncWarehouseMovements(IncludeWaiting: false), cancellationToken).ConfigureAwait(false);
         if (result.IsFailed)
         {
             // Nur die Codes: Meldungen können Inhalte tragen.
@@ -119,5 +129,43 @@ public sealed class WarehouseSyncWorker(
                 counts.Rejected,
                 counts.Failed);
         }
+
+        if (counts.Unexpected is { Length: > 0 } unexpected)
+        {
+            // Der Befehl hat die Ausnahme aufgefangen, den Fehlschlag gezählt und nichts mehr gesendet.
+            logger.LogWarning(
+                "Lager-Abgleich: Ein Aufruf an den Auftrag ist unerwartet gescheitert ({Reason}); die betroffenen Bewegungen werden künftig einzeln gemeldet.",
+                unexpected);
+        }
+
+        if (counts.Stalled > 0)
+        {
+            // Stehen gebliebene Bewegungen meldet jeder Lauf, bis jemand sie von Hand erneut meldet oder klärt.
+            logger.LogWarning(
+                "Lager-Abgleich: {Stalled} Bewegungen sind nach {MaxAttempts} gescheiterten Versuchen stehen geblieben und werden nicht mehr von selbst gemeldet. Gründe: {Reasons}.",
+                counts.Stalled,
+                StockSyncRules.MaxAttempts,
+                await StalledReasonsAsync(sender, cancellationToken).ConfigureAwait(false));
+        }
+    }
+
+    /// <summary>
+    /// Die Gründe der stehen gebliebenen Bewegungen mit Anzahl, z. B. «order.warehouse.price_missing (2)»: nur
+    /// Regelnamen und Fehlercodes (<see cref="StockSyncRules.ReasonCode"/>), nie Inhalte.
+    /// </summary>
+    private static async Task<string> StalledReasonsAsync(ISender sender, CancellationToken cancellationToken)
+    {
+        var backlog = await sender.Send(new GetWarehouseSyncBacklog(), cancellationToken).ConfigureAwait(false);
+        if (backlog is not { IsSuccess: true })
+        {
+            return UnknownReason;
+        }
+
+        var reasons = backlog.Value.Reasons
+            .Where(reason => reason.Stalled > 0)
+            .Select(reason => (Code: StockSyncRules.ReasonCode(reason.Reason), reason.Stalled))
+            .Select(reason => string.Create(CultureInfo.InvariantCulture, $"{(reason.Code.Length == 0 ? UnknownReason : reason.Code)} ({reason.Stalled})"))
+            .ToList();
+        return reasons.Count == 0 ? UnknownReason : string.Join(", ", reasons);
     }
 }

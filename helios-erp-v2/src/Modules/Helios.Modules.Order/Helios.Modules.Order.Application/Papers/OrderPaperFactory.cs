@@ -10,7 +10,7 @@ namespace Helios.Modules.Order.Application.Papers;
 
 /// <summary>Ein zusammengestelltes Papier, noch ohne Briefkopf.</summary>
 /// <param name="Document">Das Druckdokument.</param>
-/// <param name="FileName">Vorgeschlagener Dateiname, z. B. «Auftragsschein-300-00001-M1.pdf».</param>
+/// <param name="FileName">Vorgeschlagener Dateiname, z. B. «Auftragsschein-300-00001-A1.pdf» (wie <c>usp_ORDE_LL_InitOrderTaskPDF.sql:116</c>).</param>
 /// <param name="Unresolved">Platzhalter der Texte, die sich nicht ersetzen liessen (sie stehen im PDF, wie sie sind).</param>
 public sealed record OrderPaperDocument(PrintDocument Document, string FileName, IReadOnlyList<string> Unresolved);
 
@@ -71,7 +71,7 @@ public static class OrderPaperFactory
         var title = OrderPaperKinds.Title(source.Kind);
         var number = OrderNumbering.Format(order.Number);
         var task = isTaskPaper ? source.Tasks[0] : null;
-        var reference = task is null ? number : string.Create(CultureInfo.InvariantCulture, $"{number}-M{task.Task.Number}");
+        var reference = task is null ? number : string.Create(CultureInfo.InvariantCulture, $"{number}-A{task.Task.Number}");
         var unresolved = new List<string>();
 
         var blocks = source.Kind switch

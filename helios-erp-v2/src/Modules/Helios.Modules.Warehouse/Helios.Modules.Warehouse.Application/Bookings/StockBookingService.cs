@@ -222,7 +222,13 @@ public sealed class StockBookingService(
                 .ToList();
             foreach (var taskId in taskIds)
             {
-                context.TaskPositions[taskId] = await orders.ListReturnPositionsAsync(taskId, cancellationToken).ConfigureAwait(false);
+                var listed = await orders.ListReturnPositionsAsync(taskId, cancellationToken).ConfigureAwait(false);
+                context.TaskPositions[taskId] = listed;
+                if (listed.IsSuccess && listed.Value.Count == 0)
+                {
+                    // Ohne vorgeschlagene Positionen sagt nur der Arbeitsschritt selbst, zu welchem Auftrag er gehört.
+                    context.Tasks[taskId] = await orders.GetTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
@@ -393,6 +399,7 @@ public sealed class StockBookingService(
         }
 
         IReadOnlyList<WarehousePosition> taskPositions = [];
+        Guid? taskCustomerId = null;
         if (taskId is { } task && context.TaskPositions.TryGetValue(task, out var listed))
         {
             if (listed.IsFailed)
@@ -410,11 +417,39 @@ public sealed class StockBookingService(
             }
 
             taskPositions = listed.Value;
-            orderId ??= taskPositions.FirstOrDefault()?.OrderId;
-            if (taskPositions.Any(row => row.OrderId != orderId))
+            if (taskPositions.Count == 0)
             {
-                add(BookingRuleNames.PositionMismatch, "Auftrag und Arbeitsschritt passen nicht zusammen.");
-                return OrderReference.None;
+                // Arbeitsschritt ohne vorgeschlagene Positionen: Der übergebene Auftrag wird gegen den Arbeitsschritt
+                // geprüft (P-L1); sonst käme eine ungeprüfte Auftrags-Id in Bewegung, Journal und Mietkonto.
+                if (!context.Tasks.TryGetValue(task, out var known) || known is null)
+                {
+                    add(BookingRuleNames.TaskUnknown, "Den Arbeitsschritt gibt es nicht.");
+                    return OrderReference.None;
+                }
+
+                if (known.IsDeleted)
+                {
+                    add(BookingRuleNames.OrderDeleted, "Der Auftrag ist gelöscht.");
+                    return OrderReference.None;
+                }
+
+                orderId ??= known.OrderId;
+                if (orderId != known.OrderId)
+                {
+                    add(BookingRuleNames.PositionMismatch, "Auftrag und Arbeitsschritt passen nicht zusammen.");
+                    return OrderReference.None;
+                }
+
+                taskCustomerId = known.CustomerId;
+            }
+            else
+            {
+                orderId ??= taskPositions[0].OrderId;
+                if (taskPositions.Any(row => row.OrderId != orderId))
+                {
+                    add(BookingRuleNames.PositionMismatch, "Auftrag und Arbeitsschritt passen nicht zusammen.");
+                    return OrderReference.None;
+                }
             }
         }
 
@@ -424,7 +459,9 @@ public sealed class StockBookingService(
             return OrderReference.None;
         }
 
-        var customerId = position?.CustomerId ?? taskPositions.Select(row => row.CustomerId).FirstOrDefault(customer => customer is not null);
+        var customerId = position?.CustomerId
+            ?? taskPositions.Select(row => row.CustomerId).FirstOrDefault(customer => customer is not null)
+            ?? taskCustomerId;
         return new OrderReference(orderId, taskId, positionId, customerId, taskPositions);
     }
 
@@ -612,8 +649,27 @@ public sealed class StockBookingService(
                 $"Zeile {line}: Im Mietkonto ist keine Menge offen; Bestand und Journal sind gebucht, das Mietkonto bleibt unverändert."));
         }
 
+        // Valuta vor «fakturiert bis» der Mietposition: gebucht wird trotzdem (Vorausfakturierung, C-093), aber die
+        // Miete dieser Zeit steht schon auf einer Rechnung. Ohne Hinweis bliebe das bis zur nächsten Rechnung unbemerkt.
+        var valueDates = relevant.ToDictionary(entry => entry.Movement.Id.Value, entry => entry.Movement.ValueDate);
+        foreach (var hint in outcome.Value
+            .Where(answer => answer.Applied && answer.BilledThrough is not null && lines.ContainsKey(answer.MovementId))
+            .Select(answer => (Line: lines[answer.MovementId], ValueDate: valueDates[answer.MovementId], BilledThrough: answer.BilledThrough!.Value))
+            .GroupBy(entry => (entry.Line, entry.ValueDate))
+            .Select(group => (group.Key.Line, group.Key.ValueDate, BilledThrough: group.Max(entry => entry.BilledThrough)))
+            .OrderBy(entry => entry.Line))
+        {
+            warnings.Add(BilledThroughWarning(hint.Line, hint.ValueDate, hint.BilledThrough));
+        }
+
         return Result.Ok(rejected);
     }
+
+    /// <summary>Hinweis zu einer Lieferung oder Rücknahme mit Valuta vor «fakturiert bis» der Mietposition.</summary>
+    internal static string BilledThroughWarning(int line, DateOnly valueDate, DateOnly billedThrough) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"Zeile {line}: Die Valuta {valueDate:dd.MM.yyyy} liegt vor «fakturiert bis» {billedThrough:dd.MM.yyyy} der Mietposition. Die Miete bis zu diesem Datum ist bereits fakturiert; bitte die Rechnung prüfen und wenn nötig berichtigen. Die Buchung ist gespeichert.");
 
     /// <summary>
     /// Was das Mietkonto angeht (R-L28, R-L33; ME R-01): Lieferung auf eine Position der Gruppenart 3 ohne
@@ -744,6 +800,9 @@ public sealed class StockBookingService(
         public Dictionary<Guid, WarehousePosition> Positions { get; } = [];
 
         public Dictionary<Guid, Result<IReadOnlyList<WarehousePosition>>> TaskPositions { get; } = [];
+
+        /// <summary>Arbeitsschritte ohne vorgeschlagene Positionen (<c>null</c> = unbekannt).</summary>
+        public Dictionary<Guid, WarehouseTaskRef?> Tasks { get; } = [];
 
         public Dictionary<Guid, decimal> DeliveredById { get; } = [];
 

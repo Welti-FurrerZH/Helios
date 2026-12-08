@@ -23,8 +23,8 @@ public sealed class BuildWarehouseListValidator : AbstractValidator<BuildWarehou
     /// <summary>Meldung zu einem Zeitraum, der vor seinem Beginn endet.</summary>
     public const string RangeOrderMessage = "«Datum bis» darf nicht vor «Datum von» liegen.";
 
-    /// <summary>Meldung zu Auftrags-Nr. ohne Schein-Nr.</summary>
-    public const string TaskMissingMessage = "Bitte zur Auftrags-Nr. auch die Schein-Nr. angeben.";
+    /// <summary>Meldung zu Schein-Nr. ohne Auftrags-Nr.</summary>
+    public const string OrderMissingMessage = "Bitte zur Schein-Nr. auch die Auftrags-Nr. angeben.";
 
     /// <summary>Mit den Vorgaben (ohne eingetragene Einstellungen).</summary>
     public BuildWarehouseListValidator()
@@ -59,15 +59,12 @@ public sealed class BuildWarehouseListValidator : AbstractValidator<BuildWarehou
             When(query => query.Kind == WarehouseListKind.BinLabels, () =>
                 RuleFor(query => query.Filter.LocationId).NotNull().WithMessage("Bitte im Baum einen Ort wählen."));
 
+            // Lagerjournal: Die Auftrags-Nr. allein zeigt alle Arbeitsschritte des Auftrags (wie im
+            // Original); die Schein-Nr. braucht die Auftrags-Nr.
             When(query => query.Kind == WarehouseListKind.Journal, () =>
-            {
-                RuleFor(query => query.Filter.TaskNumber)
-                    .NotNull().When(query => query.Filter.OrderNumber is not null)
-                    .WithMessage(TaskMissingMessage);
                 RuleFor(query => query.Filter.OrderNumber)
                     .NotNull().When(query => query.Filter.TaskNumber is not null)
-                    .WithMessage("Bitte zur Schein-Nr. auch die Auftrags-Nr. angeben.");
-            });
+                    .WithMessage(OrderMissingMessage));
 
             RuleFor(query => query.Filter.OrderNumber).GreaterThan(0).When(query => query.Filter.OrderNumber is not null)
                 .WithMessage("Die Auftrags-Nr. ist keine Nummer (z. B. 300-00001).");

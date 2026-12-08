@@ -41,8 +41,9 @@ internal sealed class StockBalanceConfiguration : IEntityTypeConfiguration<Stock
     }
 }
 
-// Tabelle warehouse.stock_movements (Entwurf «Lager» 3.3): nur anhängen; nur OrderSync und SyncNote
-// ändern sich. Orte, Auftrag und Inventur ohne Fremdschlüssel (Momentaufnahme mit Pfad).
+// Tabelle warehouse.stock_movements (Entwurf «Lager» 3.3): nur anhängen; nur OrderSync, SyncNote und der
+// Versuchszähler der Nachmeldung (SyncAttempts, LastSyncAttemptAt) ändern sich. Orte, Auftrag und
+// Inventur ohne Fremdschlüssel (Momentaufnahme mit Pfad).
 internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockMovement>
 {
     public const string TableName = "stock_movements";
@@ -81,6 +82,8 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
         builder.Property(movement => movement.Text).IsText(WarehouseValues.MovementTextMaxLength);
         builder.Property(movement => movement.OrderSync).IsRequired();
         builder.Property(movement => movement.SyncNote).IsText(WarehouseValues.SyncNoteMaxLength);
+        builder.Property(movement => movement.SyncAttempts).IsRequired().HasDefaultValue(0);
+        builder.Property(movement => movement.LastSyncAttemptAt);
         builder.Property(movement => movement.LegacyId);
         builder.ConfigureAudit();
 
@@ -110,6 +113,10 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
 
         // Offene Nachmeldungen an den Auftrag (Abgleich).
         builder.HasIndex(movement => new { movement.OrderSync, movement.BookedAt }).HasFilter("order_sync = 1");
+
+        // Warteschlange des Abgleichs: die wenigsten Versuche zuerst, darin die ältesten; dient auch dem
+        // Zählen der stehen gebliebenen Bewegungen (StockSyncQueue).
+        builder.HasIndex(movement => new { movement.OrderSync, movement.SyncAttempts, movement.BookedAt }).HasFilter("order_sync = 1");
 
         // Schlüssel des Altsystems (intJournalID).
         builder.HasIndex(movement => new { movement.TenantId, movement.LegacyId })

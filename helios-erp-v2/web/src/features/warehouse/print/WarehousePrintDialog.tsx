@@ -51,7 +51,7 @@ import {
 // Artikel, ohne Bereich (`dlgWarehouseItemAccount`, firmenweit); Bestelllisten Bereich, Datum
 // (`dlgWarehouseRentitemPerDay`).
 //
-// Abweichungen: Auftrags-Nr. nur mit Schein-Nr.; im Lagerjournal filtert der Bereich die Zeilen
+// Abweichungen: Schein-Nr. nur mit Auftrags-Nr. (die Auftrags-Nr. allein zeigt alle Etappen); im Lagerjournal filtert der Bereich die Zeilen
 // (ohne Administratorrecht stets der eigene); die Artikelgruppe des Kontoblatts grenzt die
 // Artikelsuche nach der Gruppe ein (Original: nach ihrer Gruppenart); das Kontoblatt verlangt einen
 // Artikel; Etiketten aus dem gewählten Ort der Struktur, ohne QR-Code (folgt mit VL-5).
@@ -119,12 +119,14 @@ function requestOf(list: WarehouseListInfo, form: ListForm, options: WarehouseLi
       if (task === null) {
         return 'Die Schein-Nr. ist unlesbar (z. B. 2 oder M2).'
       }
-      if ((order === undefined) !== (task === undefined)) {
-        return order === undefined ? 'Bitte zur Schein-Nr. auch die Auftrags-Nr. angeben.' : 'Bitte zur Auftrags-Nr. auch die Schein-Nr. angeben.'
+      if (order === undefined && task !== undefined) {
+        return 'Bitte zur Schein-Nr. auch die Auftrags-Nr. angeben.'
       }
-      if (order !== undefined && task !== undefined) {
+      if (order !== undefined) {
         filter.orderNumber = order
-        filter.taskNumber = task
+        if (task !== undefined) {
+          filter.taskNumber = task
+        }
       }
       if (form.itemGroupId !== '') {
         filter.itemGroupId = form.itemGroupId
@@ -585,7 +587,7 @@ function OrderFields({ orderText, taskText, onChange }: { orderText: string; tas
   const orderId = useId()
   const taskId = useId()
   return (
-    <Field label="Auftrags-Nr." htmlFor={orderId} hint="Auftrags-Nr. und Schein-Nr. nur zusammen.">
+    <Field label="Auftrags-Nr." htmlFor={orderId} hint="Ohne Schein-Nr. alle Etappen des Auftrags.">
       <div className="flex flex-wrap items-center gap-2">
         <TextInput id={orderId} className="w-32" mono placeholder="300-00001" value={orderText} onChange={(event) => onChange({ orderText: event.target.value })} />
         <label htmlFor={taskId} className="text-sm">

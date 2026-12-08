@@ -22,6 +22,12 @@ public interface IInventoryRunRepository
     void Add(InventoryRun run);
 
     void Update(InventoryRun run);
+
+    /// <summary>
+    /// Markiert den Lauf als geändert, auch wenn nur Zählungen oder Zeilen geändert sind, damit die Versionsmarke
+    /// wechselt (wie <c>IStorageLocationRepository.Touch</c>).
+    /// </summary>
+    void Touch(InventoryRun run) => Update(run);
 }
 
 /// <summary>Nummern des Lagers (Tabelle <c>warehouse.warehouse_counters</c>, Gesamtplan 3.3).</summary>

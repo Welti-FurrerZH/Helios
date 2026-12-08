@@ -577,7 +577,9 @@ Status 21 (`SP/SDsp_WARE_SaveMoveOut.sql:684`). Der Nachbau legt dafür an:
 
 - `IStockBookingService.BookAsync(StockBookingRequest request, StockMovementOrigin origin, Guid? userId, CancellationToken)`
   (Vertrag L1, 8.3; Umsetzung L3): derselbe Buchungsweg wie die Maske, ohne Benutzer der Sitzung;
-- `IInventoryCountWriter.AddAsync(Guid runId, IReadOnlyList<InventoryCountInput> counts, Guid? userId, CancellationToken)` (L5).
+- `IInventoryCountWriter.AddAsync(Guid runId, IReadOnlyList<InventoryCountInput> counts, Guid? userId, CancellationToken)` (L5);
+  gebaut in W4 (LN) als `Task<Result<IReadOnlyList<Guid>>>`: 1 bis 200 Zählungen je Aufruf, alle oder keine, ein Lauf aus
+  dem Altsystem wird abgelehnt (`warehouse.inventory.history_read_only`).
 
 Schnittstelle, Anmeldung der Geräte und Seriennummern folgen als eigenes Paket (Frage 1).
 

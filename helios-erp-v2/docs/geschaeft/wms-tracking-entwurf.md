@@ -5,6 +5,10 @@ im Bereich `Wms` des Moduls `Helios.Modules.Warehouse` (`GP` 1.2, Zeilen 81-84).
 Masken-Exporte, dekompilierter Code, Analysen, Helios-Code und -Entwürfe; keine Datenbank, kein Netzwerk, keine
 Netzlaufwerke. Gebaut wird in den Paketen TRK, TRE, TRA, TRO, TRU und TRB aus Abschnitt 8.
 
+**Nachführung 08.12.2026 (Koordinator):** Die Lager-Welle W4 lief ohne WMS-Pakete (Rückfall nach `GL` 7.1 Begründung 7).
+Die WMS-Wellen heissen deshalb W5, W6, W7 (`GL` 7.6): Wo dieser Entwurf «W4» für WMS-Pakete nennt, gilt W5; «W5» gilt
+als W6, «W6» als W7. Regeln und Signaturen bleiben unverändert.
+
 **Vorrang.** Der Gesamtplan Lager (`GP`) geht vor: ein Modul, ein Schema `warehouse`, ein `WarehouseDbContext`,
 eine Speicherung je Befehl, zwischen den Bereichen keine Ports und kein `ISender`, modulinterne Verträge, die
 verfolgte Entitäten ändern und nicht speichern (`GP` 1.1, 1.2, 3.3). Danach gilt die Gliederung (`GL`). Verbindlich

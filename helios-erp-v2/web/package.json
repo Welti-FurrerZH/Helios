@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:ko": "node --import ./src/features/warehouse/customer-storage/tests/register.mjs --test \"src/features/warehouse/customer-storage/tests/*.test.mjs\""
   },
   "dependencies": {
     "@tanstack/react-query": "^5.107.1",

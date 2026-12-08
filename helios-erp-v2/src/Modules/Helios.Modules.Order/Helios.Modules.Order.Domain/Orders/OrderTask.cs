@@ -243,6 +243,12 @@ public sealed class OrderTask : AuditableEntity<OrderTaskId>
     public void SetDispoLocation(Guid? dispoLocationId) => DispoLocationId = OrderValues.OptionalId(dispoLocationId);
 
     /// <summary>
+    /// Standort des Bereichs; unabhängig vom Status (Entwurf Materialschein L-05: die Ansicht Standort
+    /// der Maske «Materialschein bearbeiten» setzt ihn auch an disponierten Etappen). Leer = kein Standort.
+    /// </summary>
+    public void SetLocation(Guid? locationId) => LocationId = OrderValues.OptionalId(locationId);
+
+    /// <summary>
     /// Setzt die vier Zeiten. Gesetzte Zeiten müssen in der Folge Depot von ≤ Kunde von ≤ Kunde bis ≤
     /// Depot bis stehen (R-30); das Raster von 15 Minuten und das Setzen auf die nächste Grenze
     /// übernimmt vorher <c>TaskTimeWindow.Normalize</c>. Prüft nicht die Bearbeitbarkeit: Auch die

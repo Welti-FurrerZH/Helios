@@ -77,6 +77,15 @@ public sealed class WarehouseBookingsController(ISender sender) : ApiController(
         var result = await Sender.Send(new SyncWarehouseMovements(take), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
+
+    /// <summary>Stand des Abgleichs (Administrator): wartende und stehen gebliebene Nachmeldungen mit Grund.</summary>
+    [HttpGet("sync/backlog", Name = "WarehouseBookings.SyncBacklog")]
+    [ProducesResponseType<SyncBacklog>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> SyncBacklog(CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new GetWarehouseSyncBacklog(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result);
+    }
 }
 
 /// <summary>Körper von «Buchen».</summary>

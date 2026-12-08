@@ -75,6 +75,18 @@ public interface IWarehouseOrderGateway
     /// <summary>Die Etappe zu Auftrags- und Etappennummer; <c>null</c>, wenn es sie nicht gibt.</summary>
     Task<WarehouseTaskRef?> FindTaskAsync(int orderNumber, int taskNumber, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Der Auftrag zu einer Auftragsnummer (Lagerjournal mit Auftrags-Nr. ohne Schein-Nr.); <c>null</c>,
+    /// wenn es ihn nicht gibt. Wie im Original zählt auch ein gelöschter Auftrag.
+    /// </summary>
+    Task<Guid?> FindOrderAsync(int orderNumber, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Die Etappe zu ihrer Id (Buchung auf einen Arbeitsschritt ohne vorgeschlagene Positionen);
+    /// <c>null</c>, wenn es sie nicht gibt.
+    /// </summary>
+    Task<WarehouseTaskRef?> GetTaskAsync(Guid taskId, CancellationToken cancellationToken);
+
     /// <summary>Die Positionen, die eine Rücknahme auf diese Etappe vorschlägt (R-L31).</summary>
     Task<Result<IReadOnlyList<WarehousePosition>>> ListReturnPositionsAsync(Guid taskId, CancellationToken cancellationToken);
 
@@ -107,6 +119,14 @@ public sealed class UnavailableWarehouseOrderGateway : IWarehouseOrderGateway
 
     /// <inheritdoc />
     public Task<WarehouseTaskRef?> FindTaskAsync(int orderNumber, int taskNumber, CancellationToken cancellationToken) =>
+        Task.FromResult<WarehouseTaskRef?>(null);
+
+    /// <inheritdoc />
+    public Task<Guid?> FindOrderAsync(int orderNumber, CancellationToken cancellationToken) =>
+        Task.FromResult<Guid?>(null);
+
+    /// <inheritdoc />
+    public Task<WarehouseTaskRef?> GetTaskAsync(Guid taskId, CancellationToken cancellationToken) =>
         Task.FromResult<WarehouseTaskRef?>(null);
 
     /// <inheritdoc />

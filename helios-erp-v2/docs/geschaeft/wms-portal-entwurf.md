@@ -6,6 +6,10 @@ Dieser Entwurf ist der Bauplan für den Teil «Kundenportal-Schnittstelle»; geb
 (Abschnitt 8). Nur gelesen: Datenbank-Exporte, Masken-Exporte, dekompilierter Code, Analysen und Helios-Code; keine
 Datenbank, kein Netzwerk, keine Netzlaufwerke.
 
+**Nachführung 08.12.2026 (Koordinator):** Die Lager-Welle W4 lief ohne WMS-Pakete (Rückfall nach `GL` 7.1 Begründung 7).
+Die WMS-Wellen heissen deshalb W5, W6, W7 (`GL` 7.6): Wo dieser Entwurf «W4» für WMS-Pakete nennt, gilt W5; «W5» gilt
+als W6, «W6» als W7. Regeln und Signaturen bleiben unverändert.
+
 **Vorrang.** Der Gesamtplan (`GP`) geht vor: ein Modul `Helios.Modules.Warehouse`, ein Schema `warehouse`, ein
 `WarehouseDbContext`, eine Speicherung je Befehl, zwischen den Bereichen keine Ports und kein `ISender` (`GP` 1.1),
 Bereich `Wms` mit `…/Wms/` in jeder Schicht (`GP` 1.2, Zeilen 81-84). Danach gilt die Gliederung (`GL` 4.1: Unterordner

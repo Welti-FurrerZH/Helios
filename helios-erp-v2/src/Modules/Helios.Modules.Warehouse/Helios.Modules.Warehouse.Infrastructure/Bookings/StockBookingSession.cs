@@ -52,6 +52,10 @@ internal sealed class StockBookingSession(WarehouseDbContext context) : IStockBo
                     discarded++;
                     break;
                 case EntityState.Deleted:
+                    // Ein Objekt kann vor dem Löschen geändert worden sein: Ein Bestand wird geleert (Menge 0) und
+                    // dann entfernt. Ohne die gelesenen Werte bliebe die Menge 0 stehen, und die nächste
+                    // Speicherung im selben Scope schriebe sie als Änderung (Bestand weg, ohne Bewegung).
+                    entry.CurrentValues.SetValues(entry.OriginalValues);
                     entry.State = EntityState.Unchanged;
                     discarded++;
                     break;

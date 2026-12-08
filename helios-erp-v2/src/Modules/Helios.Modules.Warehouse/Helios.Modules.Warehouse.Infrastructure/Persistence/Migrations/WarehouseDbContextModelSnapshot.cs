@@ -2013,6 +2013,10 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("kind");
 
+                    b.Property<DateTimeOffset?>("LastSyncAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_sync_attempt_at");
+
                     b.Property<int?>("LegacyId")
                         .HasColumnType("integer")
                         .HasColumnName("legacy_id");
@@ -2050,6 +2054,12 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")
                         .HasColumnName("quantity");
+
+                    b.Property<int>("SyncAttempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sync_attempts");
 
                     b.Property<string>("SyncNote")
                         .IsRequired()
@@ -2115,6 +2125,10 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "ValueDate")
                         .HasDatabaseName("ix_stock_movements_tenant_id_value_date");
+
+                    b.HasIndex("OrderSync", "SyncAttempts", "BookedAt")
+                        .HasDatabaseName("ix_stock_movements_order_sync_sync_attempts_booked_at")
+                        .HasFilter("order_sync = 1");
 
                     b.HasIndex("TenantId", "BookingId", "LineNumber")
                         .IsUnique()

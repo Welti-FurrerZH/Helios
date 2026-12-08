@@ -1,3 +1,4 @@
+using Helios.Modules.Warehouse.Application.Inventory;
 using Helios.Modules.Warehouse.Application.Rental.Accounts;
 using Helios.Modules.Warehouse.Application.Rental.Ledger;
 using Helios.Modules.Warehouse.Infrastructure.Bookings;
@@ -41,6 +42,7 @@ public static class DependencyInjection
 
         // Lager-Welle W3, LB: Buchungsweg (IStockBookingService) und Abgleich mit dem Auftrag (WarehouseSyncWorker).
         services.AddWarehouseBookings();
+        services.AddScoped<IInventoryCountWriter, InventoryCountWriter>();
 
         // Mietkonto (W1, MK, MA, MU): Datenzugriff, Angebote, Nachtläufe, Projektbuchungen.
         services.AddRentalPersistence();

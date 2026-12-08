@@ -93,6 +93,20 @@ internal sealed class InventoryRunRepository(WarehouseDbContext context) : IInve
             Runs.Update(run);
         }
     }
+
+    public void Touch(InventoryRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        var entry = context.Entry(run);
+        if (entry.State == EntityState.Detached)
+        {
+            Runs.Update(run);
+        }
+        else if (entry.State == EntityState.Unchanged)
+        {
+            entry.State = EntityState.Modified;
+        }
+    }
 }
 
 internal sealed class LocationOccupancyRepository(WarehouseDbContext context) : ILocationOccupancyRepository

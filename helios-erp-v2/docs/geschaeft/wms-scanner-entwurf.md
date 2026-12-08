@@ -32,6 +32,23 @@ vorliegen (`WK` 6.6, `IWmsDeviceOrders.GetLinesAsync`). (5) Den Platzcode zerleg
 (`WK` 4.11); `ScanText.TrySplitLocation` ruft ihn. (6) Wellen nach `GL` 7: S2 in W4 nach der Vorarbeit V-P1 von Teil 4,
 S1, S3 bis S6 in W5.
 
+**Nachführung 08.12.2026 (Register C-095; nur Verweise, keine Regel dieses Teils ändert sich).** (a) Die Antworten der
+Gruppe A zu diesem Teil sind wie die Annahme entschieden: Web-App (`GL` F-3 = F-S1), nur Android-Geräte beider
+Hersteller, kein Windows CE, kein RFID (F-4 = F-S2), Personal-Nr. und 6-stellige PIN nur auf eingerichteten Geräten
+(F-5 = F-S3, F-S4), kein Scanner für das Mietmaterial des ERP-Lagers (F-11 = F-S8). (b) Anders als die Annahme
+entschieden (`GL` F-14): Kundenartikel werden auch am Desktop in der Maske «Lager» von Hand ein-, um- und ausgebucht
+(`WK` 4.12, Paket WH; Oberfläche Teil 2, Paket OA). Der Scanner bleibt der Regelweg; beide Wege rufen denselben
+Buchungsdienst `IWmsBookingEngine` (Maske `Origin = 1`, Gerät `Origin = 2`). Für diesen Teil folgt daraus: Eine
+Handbuchung «aus Auftrag» nimmt die Etappe an und schliesst die Richtung ab; die Scanliste derselben Etappe und
+Richtung verwirft S3 dabei über `IWmsTaskReleaseHook` wie bei `CloseWmsTask` (6.1) – nur nach gelungener Buchung: eine
+abgelehnte Handbuchung lässt Sperre, Zeilen und Scanliste unberührt (`WK` 5 «Ablauf einer Handbuchung», Schritt 5d;
+Nachbesserung 08.12.2026). Eine Etappe, die ein anderer Benutzer am Gerät angenommen hat, lehnt die Handbuchung ab
+(`wms.task.locked`). Eine Umlagerung am Desktop ist ein Schritt
+(`WmsBookingKind.Relocate = 8`) und hinterlässt keinen offenen Ausgang (WR-S43 betrifft sie nicht). Die neuen Felder
+`WmsBookingInput.RegisterMissingSerials` und `WmsBookingLineInput.Description` haben Vorgaben; die Aufrufe dieses Teils
+bleiben, wie sie sind (`WK` 8.6). (c) Wellen (`GL` 7.6): Die Lager-Welle W4 läuft ohne WMS-Pakete; S2 baut in W5, S1 und
+S3 bis S6 in W6. Wo dieser Entwurf «W4» bzw. «W5» für seine Pakete nennt, ist W5 bzw. W6 gemeint.
+
 **Kürzel der Fundstellen** (relativ zu `XS Analyzer/`):
 
 | Kürzel | Pfad |
@@ -115,7 +132,8 @@ Produktivumgebung.
   die Kürzel, Tracking-Grundstufen 20/30. Teil 3 ruft nur die Verträge aus 6.1.
 - **Tracking-Seite** (Teil 5): Sie kommt als weitere Seite in dieselbe App (Einsatzstelle 6.2).
 - **Desktop-Masken** (Teil 2), **Kundenportal** (Teil 4).
-- **Abgrenzung zum ERP-Lager:** Die Maske «Lager» des ERP bucht von Hand (C-080, `GP` G-3). Funktionen für das
+- **Abgrenzung zum ERP-Lager:** Die Maske «Lager» des ERP bucht von Hand (C-080, `GP` G-3); seit dem Entscheid vom
+  08.12.2026 bucht sie auch Kundenartikel von Hand, mit Seriennummern über den Buchungsdienst von Teil 1 (`WK` 4.12). Funktionen für das
   ERP-Artikellager (alte Programme `XSStockSD`, `XSStockSDcs`, Prozeduren `SDsp_*`/`SDsp2_*`) baut Teil 3 nur, wenn
   F-11 (`GL` 5) das verlangt, dann über `IStockBookingService` und `IInventoryCountWriter` (6.4). Fine Art
   (`FAWarehouse`) bleibt ausser Umfang; der RFID-Leser `XSCAEN_Reader` nur nach F-4.
@@ -735,7 +753,7 @@ Teil 1/2). Die Sperre darf nicht in `OrderTask.TransferStatus` liegen: dort steh
 | `WmsOrderDirection` | `WmsDirection` (`WK` 8.3) |
 | Feiertage (VF-S10), Rangfolge (VF-S11), eindeutige Seriennummern (VF-S16), offene Umlagerungs-Ausgänge je Benutzer (WR-S43) | `WK` WR-52 (Feiertage weiter nicht beachtet), WR-51 (Stand < 25 immer geprüft), WR-20 (eindeutig je Herkunft), `ListOpenRelocations` (WB; fehlt der Filter nach Benutzer, nennt S4 ihn im Bericht) |
 | Sperre aufheben in der Desktop-Maske | S5 «Offene Scanlisten» → `IWmsDeviceOrders.ReleaseAsync(…, isAdministrator: true)` mit `warehouse.wms.scannersetup.delete` (`WK` 4.9, F-S9) |
-| neu | S3 setzt `IWmsTaskReleaseHook` um: Teil 1 löst die Sperre von aussen (Desktop, `CloseWmsTask`), S3 verwirft die Scanliste der Etappe und Richtung in derselben Speicherung |
+| neu | S3 setzt `IWmsTaskReleaseHook` um: Teil 1 löst die Sperre von aussen (Desktop, `CloseWmsTask`; seit 08.12.2026 auch die Handbuchung «aus Auftrag», `BookWmsDesk`, `WK` WR-93, nur nach gelungener Buchung), S3 verwirft die Scanliste der Etappe und Richtung in derselben Speicherung |
 
 ### 6.2 Was Teil 3 anbietet (modulintern und Oberfläche)
 
@@ -780,7 +798,7 @@ Ohne F-11 ruft Teil 3 keinen Vertrag des Lagers direkt. Verlangt F-11 Scannerbuc
 // LE 8.3 (Vertrag LK, Umsetzung LB), aufgerufen mit Origin = Scanner, SkipScopeCheck = true (LE 8.4 L3)
 Task<Result<StockBookingResult>> IStockBookingService.BookAsync(StockBookingRequest request, StockMovementOrigin origin, Guid? userId, CancellationToken ct);
 // LE 6.6 (LN)
-Task IInventoryCountWriter.AddAsync(Guid runId, IReadOnlyList<InventoryCountInput> counts, Guid? userId, CancellationToken ct);
+Task<Result<IReadOnlyList<Guid>>> IInventoryCountWriter.AddAsync(Guid runId, IReadOnlyList<InventoryCountInput> counts, Guid? userId, CancellationToken ct); // gebaut W4: 1 bis 200 je Aufruf, alle oder keine, Lauf aus dem Altsystem abgelehnt
 ```
 
 Die Mietkonto-Buchung läuft dann in derselben Speicherung über `IRentLedger` (`GP` 3.3); die Seriennummern des

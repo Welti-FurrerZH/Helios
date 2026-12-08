@@ -13,6 +13,8 @@ using Helios.Modules.Order.Application.Orders;
 using Helios.Modules.Order.Application.Papers;
 using Helios.Modules.Order.Application.Tasks;
 using Helios.Modules.Order.Infrastructure.Persistence.Orders;
+using Helios.Modules.Order.Infrastructure.Persistence.PaperLists;
+using Helios.Modules.Order.Application.PaperLists;
 using Helios.Shared.Domain.Abstractions;
 using Helios.Shared.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -66,6 +68,8 @@ public static class DependencyInjection
         // Lager-Welle W2 (LZ): Zulieferungen an Lager und Kundenlager.
         services.AddOrderWarehouse();
         services.AddOrderCustomerStorage();
+        services.AddOrderPaperListReader();
+        services.AddOrderPaperLists();
         return services;
     }
 }

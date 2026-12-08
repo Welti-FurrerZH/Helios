@@ -281,7 +281,7 @@ Welle 8 baut die Schnittstelle zum Tablet-System im neuen Modul `Helios.Modules.
 - Achtung Übernahme: Ein erneutes `order-positions` oder `order-task-reports` setzt freigegebene Positionen bzw. Rückmeldungen wieder auf 35; danach `order-links` und `order-report-links` erneut laufen lassen.
 - Exportskript: `--db` ohne `--only` wird abgelehnt (WMS-Exporte überschrieben sonst ERP-Exporte).
 - Offen (nicht in einem Paket): Markierung der Rechnungszeile aus den Metadaten einer Meldung (`lib/api.ts` verwirft `lineSequences`/`orderPositionIds`), Zeilensperre für das Fenster «Abschliessen, Speichern, dritte Rechnung», Band auf Seite 2, Dokumentablage, «Debitor» bei 1280 px, Bankfilter nach Währung, Feld zu C-068. Frage an den Auftraggeber: Gibt eine Storno-Gutschrift die Mietperioden frei?
-- WMS (XS:Lager) ist erhoben und geplant: `wms-gliederung.md` (§7 Bauwellen verzahnt ab W4, §8 36 Fragen) und fünf Teilentwürfe `wms-kern-`, `wms-masken-`, `wms-scanner-`, `wms-portal-`, `wms-tracking-entwurf.md`. Vor W4: V-P1 und VW-1 (Gliederung §7).
+- WMS (XS:Lager) ist erhoben und geplant: `wms-gliederung.md` (§7 Bauwellen, Stand 08.12.2026 in §7.6: WMS-Wellen W5 bis W7 nach der Lager-Welle W4; §8 Fragen und Entscheide) und fünf Teilentwürfe `wms-kern-`, `wms-masken-`, `wms-scanner-`, `wms-portal-`, `wms-tracking-entwurf.md`. V-P1 und VW-1 erledigt (08.12.2026).
 
 ## Lager-Wellen W1 bis W4: Lager, Mietkonto, Kundenlager, Materialschein (Gesamtplan, geplant 26.11.2026)
 
@@ -443,6 +443,51 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
 - Offen beim Auftraggeber: C-092 – genügt «unveränderte Abschrift» als Merkmal eines Stornos, oder braucht es ein
   Kennzeichen «Storno»; VF – soll die Bestätigung der Vorausfakturierung im Rechnungsjournal stehen (heute nur im
   Protokoll); PE – mehrdeutige Perioden (1'492 + 241) über gleichwertige Zeilen paaren; Serien Januar 2026.
+
+### Stand nach Lager-Welle W4 (08.12.2026)
+
+- Gebaut, je Paket nachgeprüft und nachgebessert, zusammengeführt: KO Kundenlager-Oberfläche (Masken «Kundenlager»,
+  «Güter», «Kunden-Güter Buchungen korrigieren», `web/src/features/warehouse/customer-storage/`), LN Lager-Inventur
+  (`api/v1/warehouse/inventories`, Maske «Lager Inventur»), PL Materialschein-Listen und Druckaufträge
+  (`api/v1/order/paper-lists`), PO Materialschein-Oberfläche (vier Masken in `web/src/features/order/papers/`), NZ
+  Nachzug zu W3 (Bereichsfilter des Lagerjournals über die Pfade, Auftrags-Nr. allein, Versuchszähler des Abgleichs,
+  Valuta-Hinweis, Prüfung der Auftrags-Id gegen den Arbeitsschritt), WD WMS-Entwürfe nach den Entscheiden vom
+  08.12.2026 (F-14 Handbuchung am Desktop mit Seriennummern als Paket WH, Q-WK-2 zwei benannte Palettenzahlen; neue
+  Wellen W5 bis W7, `wms-gliederung.md` 7.6). Register A-133 bis A-137, A-124 und A-125 nachgeführt.
+- Vom Koordinator eingetragen: Rechte-Präfixe der acht Masken in `MenuCatalog.cs`; acht Masken in `screens.tsx`;
+  `IInventoryCountWriter` in `Warehouse.Infrastructure/DependencyInjection.cs`; `AddOrderPaperListReader`,
+  `AddOrderPaperLists` in `Order.Infrastructure/DependencyInjection.cs`; drei Adapter und `OrderPaperConfiguration`
+  in `IntegrationRegistration.cs`; `Helios:Order:Papers` in `appsettings.json`; Druckdialog des Lagers nimmt die
+  Auftrags-Nr. allein an; Route `GET api/v1/warehouse/bookings/sync/backlog`; `IDeletedWarehouseOrderReader` im
+  Auftragsmodul (gelöschter Auftrag über die Nummer, mit SQL-Test); `DiscardUnsavedChanges` setzt auch gelöschte
+  Einträge auf die gelesenen Werte zurück (Lager und Auftrag); `IInventoryRunRepository.Touch`; das Mietkonto liest
+  ein offenes «Kundenlager» nach Aktionen neu; der einzelne Auftragsschein heisst «-A<Etappe>» wie im Original;
+  `formatDossierNumber` ohne Punkt am Ende; Skript `npm run test:ko` (Testläufer von Node, keine neuen Pakete).
+- Migration `WarehouseStockSyncAttempts`: `warehouse.stock_movements.sync_attempts integer NOT NULL DEFAULT 0`,
+  `last_sync_attempt_at timestamptz NULL`, Index `ix_stock_movements_order_sync_sync_attempts_booked_at`
+  (order_sync, sync_attempts, booked_at) WHERE order_sync = 1. In die Entwicklungsdatenbank eingespielt.
+- Tests: 10'455 grün (ganze Lösung), `scripts/test-postgres.ps1` grün für Rechnung (1) und Lager (4 neue Fälle der
+  Inventur: Suche mit `%`, `_`, `\`, Hochkomma, Mandant, Blättern; echte Repositories), 33 Tests der Oberfläche
+  Kundenlager grün, Typprüfung grün.
+- Browser (08.12.2026, 1280 px und 760 px): Lager Inventur (übernommener Lauf «Altsystem: nur Ansicht», Journal 630
+  Zählungen auf 7 Seiten), Kundenlager mit Auftrag 304-00726 (1'268 Güter), Güter (1'358 Güter, 28 Seiten), Korrektur
+  (Güter und Journal), Materialschein bearbeiten (Ansicht Standort, 188 Bestellungen, Server rund 0,1 s), Materialschein
+  drucken (Vorschau ohne Vermerk, PDF «Lieferschein-300-09271-M4.pdf»), Materialschein (leer) drucken, Auftragsscheine
+  drucken (106 Zeilen, PDF «Auftragsschein-301-34166-A4.pdf»). Gefunden und behoben: Dateiname «-M» des einzelnen
+  Auftragsscheins, Punkt am Ende einer siebenstelligen Dossier-Nr.
+- Offen (keinem Paket zugeteilt): geblätterter Leser für die Zählungen eines Inventurlaufs (`ListCountsAsync`, Index
+  `(run_id, counted_at, id)`; heute lädt jeder Aufruf den ganzen Lauf); Logo des Drucklayouts auf Druckgrösse
+  begrenzen (ab etwa 3 Mio. Bildpunkten dauern 100 Papiere über 30 s; bei der Generalprobe das echte Logo messen);
+  Zwischenspeicher für Layout, Bereich und Währung im Sammeldruck (`OrderPaperBuilder`); Pfad-Indizes
+  `(tenant_id, from_path text_pattern_ops)` und `(tenant_id, to_path text_pattern_ops)` nur, wenn der Bereichsfilter
+  des Lagerjournals bei der Generalprobe zu langsam ist; der alte Index `(order_sync, booked_at)` und
+  `ListPendingSyncAsync` können später entfallen; Kundenlager mit über 1'000 Gütern rendert im Browser einige
+  Sekunden (alle Güter des Auftrags in einer Tabelle); Tests für die Verdrahtung der Oberfläche bräuchten einen
+  Testläufer für Komponenten (neues Paket, nur mit Freigabe); die 2 Altköpfe im Status 21 bleiben.
+- Für das WMS (W5) entschieden: Der vorgeschaltete Schritt `BookStockWmsItemGuard` (und `BookInventoryWmsItemGuard`
+  für VW-5) als geschlossen typisierter `IPipelineBehavior<…>` ist zulässig; WH meldet ihn in `AddWmsDeskBookings()`
+  ausdrücklich an und prüft mit einem Test, dass er vor dem Handler läuft. Die Inventur bucht Kundenartikel des WMS
+  mit Seriennummern erst mit WH nicht mehr (VW-5); bis dahin gibt es keine solchen Artikel in Helios.
 
 ## Muster für Ports, Ersatz-Umsetzung und Adapter (gebaut, verbindlich)
 

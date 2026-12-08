@@ -24,8 +24,14 @@ namespace Helios.Modules.Order.Infrastructure.Persistence.Warehouse;
 /// <c>task_id</c>, höchstens die verlangte Zahl Zeilen.</item>
 /// </list>
 /// </remarks>
-internal sealed class OrderWarehouseStore(OrderDbContext context) : IOrderWarehouseStore
+internal sealed class OrderWarehouseStore(OrderDbContext context) : IOrderWarehouseStore, IDeletedWarehouseOrderReader
 {
+    public async Task<WarehouseOrderDto?> FindDeletedOrderAsync(int orderNumber, CancellationToken cancellationToken = default)
+    {
+        var row = await DeletedOrderQuery(orderNumber).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return row is null ? null : new WarehouseOrderDto(row.Id.Value, row.Number, true);
+    }
+
     public async Task<PagedResult<WarehouseIssueTaskDto>> ListIssueTasksAsync(
         WarehouseIssueTaskFilter filter,
         int page,
@@ -131,6 +137,8 @@ internal sealed class OrderWarehouseStore(OrderDbContext context) : IOrderWareho
                     discarded++;
                     break;
                 case EntityState.Deleted:
+                    // Vor dem Löschen geänderte Werte zurücksetzen, sonst schriebe die nächste Speicherung sie.
+                    entry.CurrentValues.SetValues(entry.OriginalValues);
                     entry.State = EntityState.Unchanged;
                     discarded++;
                     break;
@@ -294,6 +302,25 @@ internal sealed class OrderWarehouseStore(OrderDbContext context) : IOrderWareho
                 IsOrderDeleted = order.IsDeleted,
             };
     }
+
+    /// <summary>
+    /// Gelöschter Auftrag zur Nummer, auch ohne verbliebene Etappe (Lagerjournal mit Auftrags-Nr. allein, wie
+    /// <c>SELECT TOP 1 intOrderID FROM tblOrder WHERE intOrderNo = …</c>): über (<c>tenant_id, number</c>) unter
+    /// gelöschten, der zuletzt gelöschte zuerst, höchstens eine Zeile.
+    /// </summary>
+    internal IQueryable<DeletedOrderRow> DeletedOrderQuery(int orderNumber)
+    {
+        var tenantId = context.CurrentTenantId;
+        return context.Set<OrderEntry>().IgnoreQueryFilters().AsNoTracking()
+            .Where(order => order.TenantId == tenantId && order.IsDeleted && order.Number == orderNumber)
+            .OrderByDescending(order => order.DeletedAt)
+            .ThenBy(order => order.Id)
+            .Select(order => new DeletedOrderRow(order.Id, order.Number))
+            .Take(1);
+    }
+
+    /// <summary>Zeile der Suche nach einem gelöschten Auftrag.</summary>
+    internal sealed record DeletedOrderRow(OrderEntryId Id, int Number);
 
     /// <summary>Nicht gelöschte Etappe zur Id mit ihrem Auftrag, auch einem gelöschten.</summary>
     internal IQueryable<TaskRow> TaskByIdQuery(Guid taskId)

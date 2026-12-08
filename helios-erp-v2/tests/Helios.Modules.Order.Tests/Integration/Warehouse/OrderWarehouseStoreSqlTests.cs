@@ -162,6 +162,18 @@ public sealed class OrderWarehouseStoreSqlTests
     }
 
     [Fact]
+    public void Geloeschter_Auftrag_zur_Nummer_ueber_Mandant_und_Nummer_hoechstens_eine_Zeile()
+    {
+        using var context = OrderModelTests.CreateContext(Tenant);
+
+        var sql = Store(context).DeletedOrderQuery(15_000_123).ToQueryString();
+
+        MainWhere(sql).Should().Contain("tenant_id = @").And.Contain("is_deleted").And.MatchRegex(@"\.number = @");
+        sql.Should().Contain("LIMIT");
+        sql.Should().Contain("deleted_at DESC");
+    }
+
+    [Fact]
     public void Erfasste_Bewegungen_ueber_den_eindeutigen_Index()
     {
         using var context = OrderModelTests.CreateContext(Tenant);

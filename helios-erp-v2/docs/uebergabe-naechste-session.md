@@ -1,10 +1,62 @@
-# Übergabe für die nächste Session (Stand 08.12.2026, abends)
+# Übergabe für die nächste Session (Stand 08.12.2026, nach Lager-Welle W4)
 
 Kurzfassung für den Neustart. Die Einzelheiten stehen im Bauauftrag (`docs/geschaeft/_auftrag-bau.md`,
-Abschnitte «Stand nach Lager-Welle W1», «W2» und «W3 und den Mietkorrekturen»), im Register
-(`docs/abweichungen-vom-original.md`, A-109 bis A-132, C-078 bis C-095) und in den Entwürfen.
+Abschnitte «Stand nach Lager-Welle W1» bis «Stand nach Lager-Welle W4»), im Register
+(`docs/abweichungen-vom-original.md`, A-109 bis A-137, C-078 bis C-095), in der WMS-Gliederung
+(`docs/geschaeft/wms-gliederung.md`, besonders 7.3 und 7.6) und in den Entwürfen.
 
-## Stand 08.12.2026, abends (gilt vor allem Folgenden)
+## Stand 08.12.2026, nach Lager-Welle W4 (gilt vor allem Folgenden)
+
+- **Lager-Welle W4** fertig: KO (Kundenlager, Güter, Korrektur der Güterbuchungen), LN (Lager-Inventur), PL und PO
+  (Materialschein-Listen, Materialschein bearbeiten und drucken, leerer Materialschein, Auftragsscheine), NZ (Nachzug
+  W3) und WD (WMS-Entwürfe nach den Entscheiden vom 08.12.2026). Je Paket nachgeprüft und nachgebessert,
+  zusammengeführt. Migration `WarehouseStockSyncAttempts` (in der Entwicklungsdatenbank). 10'455 Tests grün,
+  Postgres-Tests grün, Typprüfung grün, im Browser bei 1280 und 760 px geprüft. Register A-133 bis A-137.
+  Einzelheiten und offene Kleinigkeiten: Bauauftrag «Stand nach Lager-Welle W4».
+- **Damit sind die Lager-Wellen W1 bis W4 abgeschlossen.** Als Nächstes kommt das **WMS** als Bereich `Wms` im
+  Lagermodul (Entscheid des Auftraggebers: Pause nach W4, WMS in der nächsten Session).
+
+### Start der nächsten Session: WMS-Welle W5
+
+1. **Vorarbeit des Koordinators (vor dem Start der Welle, wms-gliederung 7.3 «Vor W5»):**
+   - **VW-6**: Maske der Rechte `WmsDeskBooking` mit Präfix `warehouse.wms.deskbookings` in `MenuCatalog.cs`
+     (`PermissionPrefixes`) und unter `screens` in `menu.json`, ohne Menüknoten. Noch nicht eingetragen.
+   - **VW-1** am gebauten LB bestätigen; Verweise des Testprojekts prüfen (`GP` G-W24).
+   - **VW-5** ist auf der Seite von LN erfüllt (`InventoryCorrectionInput` öffentlich mit `ItemId`, Meldungen je Zeile);
+     den Schritt `BookInventoryWmsItemGuard` baut WH.
+   - **Entschieden** (Bauauftrag W4, letzter Punkt): Die vorgeschalteten Schritte `BookStockWmsItemGuard` und
+     `BookInventoryWmsItemGuard` als geschlossen typisierte `IPipelineBehavior<…>` sind zulässig; WH meldet sie in
+     `AddWmsDeskBookings()` an und prüft mit einem Test, dass sie vor dem Handler laufen.
+   - Für WH im Brief nennen: `HasSerialNumbers` in `WmsItemSummary`, Buchungsart `AlignStock = 9`, Einstellung
+     `Helios:Warehouse:Wms:JournalPalletsRelocationAtBothBins` (Vorgabe `false`).
+2. **Welle starten** mit `scripts/workflows/wms-welle.js` (Bauen, Nachprüfen, Nachbessern je Paket), Argumente:
+   `wave: 'W5'`, Pakete (wms-gliederung 7.6):
+   - Teil 1 Kern: **WK, WS, WL, WB, WA, WH, WU** (`part: 1`)
+   - Teil 5 Tracking: **TRK** (`part: 5`)
+   - Teil 2 Masken: **OX** (`part: 2`)
+   - Teil 3 Scanner: **S2** (`part: 3`)
+   Die Konstante `SP` im Skript zeigt auf den Notizordner dieser Session; für eine neue Session anpassen.
+3. **Zusammenführen** in der Reihenfolge WK, WB, WA, WS, WL, WH, WU, danach TRK, OX, S2. Koordinatorzeilen nach
+   wms-gliederung 7.3 «Nach W5»: Migrationen `WarehouseWms` (mit `wms_tracking_entries` von TRK),
+   `OrderWarehouseRequests` (WA) und `DeviceSignIn` (S2, `SystemAdminDbContext`); `AddWms…`-Registrierungen
+   (`AddWmsDeskBookings()` nach Buchungen und Inventur); `AddWarehouseWmsIntegration()` am Ende von
+   `AddHeliosWarehouseIntegration`; `AddOrderWms()`; `ISpreadsheetWriter` (OX); elf Übernahmebefehle in
+   `tools/Helios.LegacyImport/Program.cs` (WU); `appsettings.json` `Helios:Warehouse:Wms` und `Helios:Auth`; Maske
+   `SignInDevices` (S2) in Masken-Katalog, Menü und `screens.tsx`.
+4. Danach W6 (OD, OL, OM, OA, OW, S1 bis S6, WP1 bis WP4, WP6) und W7 (TRE, TRA, TRO, TRU, WP5); TRB unabhängig
+   vor dem Stichtag.
+
+### Weiterhin offen
+
+- **Fragen an den Auftraggeber**: Q-WK-7, Q-WK-8, F-WM-4 (WMS); C-092 (genügt «unveränderte Abschrift» als Merkmal
+  eines Stornos); C-093 (Bestätigung der Vorausfakturierung im Rechnungsjournal); mehrdeutige verwaiste Perioden
+  (1'492 + 241); Serien Januar 2026; 77 Lücken in Mietperioden an 45 Positionen (Bauauftrag W3); WMS-Fragen der Gruppen B (vor dem Stichtag) und C (Abnahme).
+- **Generalprobe der Übernahme** steht aus (gemischter Stand der Entwicklungsdatenbank, siehe unten); dabei auch
+  Logo, Bereichsfilter des Lagerjournals und Inventur-Zählungen messen (Bauauftrag W4, «Offen»).
+- **Nachtläufe Mietkonto** bleiben aus, bis der Auftraggeber freigibt.
+- Den Bericht `output/analysis/mietperioden/bericht-mietperioden.md` (nicht im Git) mit den neuen Zahlen nachführen.
+
+## Stand 08.12.2026, abends vor W4 (überholt, siehe oben)
 
 - **Lager-Welle W3** (LB, LD, KV, KS, KG, PZ) fertig: gebaut, je Paket nachgeprüft und nachgebessert,
   zusammengeführt. Migration `WarehouseRentFixedPriceAndGoodsSearch`. 10'031 Tests grün, Typprüfung grün.

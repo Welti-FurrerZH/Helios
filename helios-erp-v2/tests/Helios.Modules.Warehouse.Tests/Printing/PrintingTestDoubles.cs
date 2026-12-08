@@ -252,6 +252,14 @@ internal sealed class PrintJournal : IStockJournalReader
             throw new BusinessRuleViolationException(WarehouseRuleNames.ListRangeInvalid, "Ohne Artikel oder Auftrag braucht das Journal einen Zeitraum.");
         }
 
+        // Wie StockJournalReader.PlaceCondition: Orte ODER Namen der Lagerhäuser im gespeicherten Pfad.
+        var names = (filter.WarehouseNames ?? []).Where(name => !string.IsNullOrEmpty(name)).Distinct(StringComparer.Ordinal).ToList();
+        if (names.Count > StockMovementFilter.MaxWarehouseNames)
+        {
+            throw new ArgumentException($"Höchstens {StockMovementFilter.MaxWarehouseNames} Namen von Lagerhäusern je Abfrage.", nameof(filter));
+        }
+
+        var hasLocations = filter.LocationIds is { Count: > 0 };
         var matches = Movements
             .Where(movement => filter.ValueFrom is not { } valueFrom || movement.ValueDate >= valueFrom)
             .Where(movement => filter.ValueTo is not { } valueTo || movement.ValueDate <= valueTo)
@@ -260,9 +268,11 @@ internal sealed class PrintJournal : IStockJournalReader
             .Where(movement => filter.CustomerId is not { } customer || movement.CustomerId == customer)
             .Where(movement => filter.OrderId is not { } order || movement.OrderId == order)
             .Where(movement => filter.TaskId is not { } task || movement.TaskId == task)
-            .Where(movement => filter.LocationIds is not { Count: > 0 } ids
-                || (movement.FromLocationId is { } source && ids.Contains(source))
-                || (movement.ToLocationId is { } target && ids.Contains(target)))
+            .Where(movement => (!hasLocations && names.Count == 0)
+                || (hasLocations
+                    && ((movement.FromLocationId is { } source && filter.LocationIds!.Contains(source))
+                        || (movement.ToLocationId is { } target && filter.LocationIds!.Contains(target))))
+                || names.Exists(name => StockMovementFilter.IsUnder(movement.FromPath, name) || StockMovementFilter.IsUnder(movement.ToPath, name)))
             .OrderBy(movement => movement.ValueDate)
             .ThenBy(movement => movement.BookedAt)
             .ThenBy(movement => movement.LineNumber)
@@ -392,9 +402,11 @@ internal sealed class PrintOrders : IWarehouseOrderGateway
 
     public int MaxPositionsPerCall { get; private set; }
 
+    /// <summary>Eine Etappe; Etappen mit derselben Auftragsnummer gehören zum selben Auftrag.</summary>
     public WarehouseTaskRef AddTask(int orderNumber, int taskNumber)
     {
-        var task = new WarehouseTaskRef(Guid.NewGuid(), Guid.NewGuid(), orderNumber, taskNumber, false, null, PrintingFixture.DepartmentA, false);
+        var orderId = Tasks.FirstOrDefault(known => known.OrderNumber == orderNumber)?.OrderId ?? Guid.NewGuid();
+        var task = new WarehouseTaskRef(Guid.NewGuid(), orderId, orderNumber, taskNumber, false, null, PrintingFixture.DepartmentA, false);
         Tasks.Add(task);
         return task;
     }
@@ -414,6 +426,12 @@ internal sealed class PrintOrders : IWarehouseOrderGateway
 
     public Task<WarehouseTaskRef?> FindTaskAsync(int orderNumber, int taskNumber, CancellationToken cancellationToken) =>
         Task.FromResult(Tasks.FirstOrDefault(task => task.OrderNumber == orderNumber && task.TaskNumber == taskNumber));
+
+    public Task<Guid?> FindOrderAsync(int orderNumber, CancellationToken cancellationToken) =>
+        Task.FromResult(Tasks.Where(task => task.OrderNumber == orderNumber).Select(task => (Guid?)task.OrderId).FirstOrDefault());
+
+    public Task<WarehouseTaskRef?> GetTaskAsync(Guid taskId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Der Druck liest keine Etappe über ihre Id.");
 
     public Task<Result<IReadOnlyList<WarehousePosition>>> ListReturnPositionsAsync(Guid taskId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();

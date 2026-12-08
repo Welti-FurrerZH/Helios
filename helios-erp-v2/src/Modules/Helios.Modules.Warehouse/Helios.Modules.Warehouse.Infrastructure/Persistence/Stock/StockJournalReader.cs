@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Helios.Modules.Warehouse.Application.Common;
 using Helios.Modules.Warehouse.Domain.Rules;
 using Helios.Modules.Warehouse.Domain.Stock;
@@ -101,7 +102,10 @@ internal sealed class StockJournalReader(WarehouseDbContext context, WarehouseSe
             $"Ohne Artikel oder Auftrag braucht das Journal einen Zeitraum (Valuta von und bis) von höchstens {maxRangeDays} Tagen.");
     }
 
-    /// <summary>Filter des Journals (Valuta über Index <c>(tenant_id, value_date)</c>, Orte über die Ortsindizes).</summary>
+    /// <summary>
+    /// Filter des Journals (Valuta über Index <c>(tenant_id, value_date)</c>, Orte über die Ortsindizes,
+    /// Namen der Lagerhäuser als Filter auf dem Pfad, <see cref="PlaceCondition"/>).
+    /// </summary>
     internal static IQueryable<StockMovement> ApplyFilter(IQueryable<StockMovement> query, StockMovementFilter filter)
     {
         if (filter.ValueFrom is { } from)
@@ -139,6 +143,21 @@ internal sealed class StockJournalReader(WarehouseDbContext context, WarehouseSe
             query = query.Where(movement => movement.TaskId == taskId);
         }
 
+        var place = PlaceCondition(filter);
+        return place is null ? query : query.Where(place);
+    }
+
+    /// <summary>
+    /// Bedingung des Orts: Quelle oder Ziel ist einer der Orte, ODER (Namen der Lagerhäuser) der
+    /// gespeicherte Pfad der Quelle oder des Ziels ist der Name oder beginnt mit «Name/». Die Namen
+    /// holen die 253'486 übernommenen Bewegungen ohne Ort in den Bereich. Für den Pfad gibt es keinen
+    /// Index: Die Bedingung wirkt als Filter innerhalb der Zeilen, die Valuta, Artikel oder Auftrag
+    /// eingrenzen (<see cref="EnsureBounded"/>). Ohne Orte und ohne Namen keine Bedingung.
+    /// </summary>
+    internal static Expression<Func<StockMovement, bool>>? PlaceCondition(StockMovementFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        Expression<Func<StockMovement, bool>>? condition = null;
         if (filter.LocationIds is { Count: > 0 } locationIds)
         {
             if (locationIds.Count > StockModelBuilding.MaxIdsPerQuery)
@@ -147,12 +166,34 @@ internal sealed class StockJournalReader(WarehouseDbContext context, WarehouseSe
             }
 
             var wanted = locationIds.Distinct().ToArray();
-            query = query.Where(movement =>
+            condition = movement =>
                 (movement.FromLocationId != null && wanted.Contains(movement.FromLocationId.Value))
-                || (movement.ToLocationId != null && wanted.Contains(movement.ToLocationId.Value)));
+                || (movement.ToLocationId != null && wanted.Contains(movement.ToLocationId.Value));
         }
 
-        return query;
+        var names = (filter.WarehouseNames ?? [])
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (names.Count > StockMovementFilter.MaxWarehouseNames)
+        {
+            throw new ArgumentException($"Höchstens {StockMovementFilter.MaxWarehouseNames} Namen von Lagerhäusern je Abfrage.", nameof(filter));
+        }
+
+        foreach (var name in names)
+        {
+            // Je Name eigene Variablen: Sie werden zu Parametern der Abfrage (F-L21).
+            var exact = name;
+            var prefix = name + StockMovementFilter.PathSeparator;
+            Expression<Func<StockMovement, bool>> under = movement =>
+                movement.FromPath == exact
+                || movement.FromPath.StartsWith(prefix)
+                || movement.ToPath == exact
+                || movement.ToPath.StartsWith(prefix);
+            condition = condition is null ? under : Either(condition, under);
+        }
+
+        return condition;
     }
 
     /// <summary>Eine Seite nach Valuta, Buchungszeit, Zeile.</summary>
@@ -209,6 +250,16 @@ internal sealed class StockJournalReader(WarehouseDbContext context, WarehouseSe
             .Select(row => new KeyValuePair<Guid, decimal>(row.ItemId, row.Total));
     }
 
+    /// <summary>Verbindet zwei Bedingungen mit ODER über denselben Parameter.</summary>
+    internal static Expression<Func<StockMovement, bool>> Either(
+        Expression<Func<StockMovement, bool>> left,
+        Expression<Func<StockMovement, bool>> right)
+    {
+        var parameter = left.Parameters[0];
+        var body = new ParameterSwap(right.Parameters[0], parameter).Visit(right.Body);
+        return Expression.Lambda<Func<StockMovement, bool>>(Expression.OrElse(left.Body, body), parameter);
+    }
+
     private static void Merge(Dictionary<Guid, decimal> target, IEnumerable<KeyValuePair<Guid, decimal>> rows)
     {
         foreach (var (itemId, total) in rows)
@@ -225,5 +276,10 @@ internal sealed class StockJournalReader(WarehouseDbContext context, WarehouseSe
                 WarehouseRuleNames.ListTooManyRows,
                 $"Nach dem Stichtag liegen mehr als {MaxDeltaRows} Bewegungen. Bitte einen späteren Stichtag oder weniger Artikel wählen.");
         }
+    }
+
+    private sealed class ParameterSwap(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
     }
 }
