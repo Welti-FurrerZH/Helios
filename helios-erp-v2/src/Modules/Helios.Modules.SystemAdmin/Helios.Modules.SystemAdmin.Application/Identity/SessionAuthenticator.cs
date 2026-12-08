@@ -1,5 +1,6 @@
 using Helios.Modules.SystemAdmin.Application.Navigation;
 using Helios.Modules.SystemAdmin.Domain.Identity;
+using Helios.Shared.Application.Security;
 using Helios.Shared.Domain.Abstractions;
 using Helios.Shared.Domain.Primitives;
 

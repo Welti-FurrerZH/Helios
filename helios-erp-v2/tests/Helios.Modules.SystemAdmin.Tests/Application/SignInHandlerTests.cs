@@ -5,6 +5,7 @@ using Helios.Modules.SystemAdmin.Application;
 using Helios.Modules.SystemAdmin.Application.Identity;
 using Helios.Modules.SystemAdmin.Domain.Identity;
 using Helios.Shared.Application.Errors;
+using Helios.Shared.Application.Security;
 
 namespace Helios.Modules.SystemAdmin.Tests.Application;
 

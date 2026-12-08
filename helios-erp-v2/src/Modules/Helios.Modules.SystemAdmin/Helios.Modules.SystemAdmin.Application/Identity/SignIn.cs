@@ -3,6 +3,7 @@ using FluentValidation;
 using Helios.Modules.SystemAdmin.Domain.Identity;
 using Helios.Shared.Application.Errors;
 using Helios.Shared.Application.Messaging;
+using Helios.Shared.Application.Security;
 using Helios.Shared.Domain.Abstractions;
 using Helios.Shared.Domain.Exceptions;
 using Helios.Shared.Domain.Primitives;

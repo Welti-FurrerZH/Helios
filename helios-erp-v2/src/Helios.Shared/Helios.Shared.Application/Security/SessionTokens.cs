@@ -2,11 +2,12 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Helios.Modules.SystemAdmin.Application.Identity;
+namespace Helios.Shared.Application.Security;
 
 /// <summary>
 /// Sitzungs-Token: 256 zufällige Bits, die nur der Browser kennt. In der Datenbank steht
 /// der SHA-256-Hash. Weil das Token selbst zufällig und lang ist, genügt ein schneller Hash.
+/// Dieselbe Form benutzen die Sitzungen der Mitarbeitenden, der Handgeräte und des Kundenportals.
 /// </summary>
 public static class SessionTokens
 {

@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using Helios.Modules.SystemAdmin.Application.Identity;
+using Helios.Shared.Application.Security;
 
-namespace Helios.Modules.SystemAdmin.Infrastructure.Security;
+namespace Helios.Shared.Infrastructure.Security;
 
 /// <summary>
 /// Einweg-Hash für Passwörter mit PBKDF2 (HMAC-SHA256), ausschliesslich mit Mitteln der

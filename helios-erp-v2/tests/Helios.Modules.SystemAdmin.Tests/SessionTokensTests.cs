@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Helios.Modules.SystemAdmin.Application.Identity;
 using Helios.Modules.SystemAdmin.Domain.Identity;
+using Helios.Shared.Application.Security;
 
 namespace Helios.Modules.SystemAdmin.Tests;
 

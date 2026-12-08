@@ -1,6 +1,7 @@
 using Helios.Modules.SystemAdmin.Application.Identity;
 using Helios.Modules.SystemAdmin.Domain.Departments;
 using Helios.Modules.SystemAdmin.Domain.Identity;
+using Helios.Shared.Application.Security;
 using Helios.Shared.Domain.Abstractions;
 using Helios.Shared.Domain.Primitives;
 
