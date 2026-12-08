@@ -57,6 +57,39 @@ public sealed class RentAccountPrintTests
     }
 
     [Fact]
+    public void Journal_im_Druck_folgt_Datum_und_Zeit_der_Bewegung_nicht_der_Valuta_R71()
+    {
+        var line = RentSamples.Line();
+        line.Deliver(RentJournalEntryId.New(), 5m, new DateOnly(2026, 11, 3), "Lieferung", RentEntrySource.Manual, null, null, Morning);
+        line.Deliver(RentJournalEntryId.New(), 3m, new DateOnly(2026, 11, 4), "Lieferung", RentEntrySource.Manual, null, null, Morning.AddDays(1));
+        // Heute gebuchte Rücknahme mit zurückdatierter Valuta: im Original nach den älteren Lieferungen (ORDER BY dtmMoveDate, dtmMoveTime).
+        line.Return(RentJournalEntryId.New(), 4m, new DateOnly(2026, 11, 1), "Rücknahme", RentEntrySource.Manual, null, Morning.AddDays(2));
+
+        var rows = RentAccountPrintComposer.MergeJournal(line.Entries);
+
+        rows.Select(row => (row.Label, row.Quantity, row.RunningBalance)).Should().Equal(
+            (RentAccountPrintComposer.DeliveryLabel, 5m, 5m),
+            (RentAccountPrintComposer.DeliveryLabel, 3m, 8m),
+            (RentAccountPrintComposer.ReturnLabel, 4m, 4m));
+        rows[^1].ValueDate.Should().Be(new DateOnly(2026, 11, 1));
+        rows[^1].Minute.Should().Be(new DateTime(2026, 11, 5, 10, 15, 0));
+    }
+
+    [Fact]
+    public async Task Spalten_Datum_und_Zeit_zeigen_die_Bewegung_die_abweichende_Valuta_steht_beim_Text_R71()
+    {
+        var line = _kit.Line(delivered: 6m);
+        line.Return(RentJournalEntryId.New(), 2m, new DateOnly(2026, 11, 1), "Rücknahme", RentEntrySource.Manual, null, Morning.AddDays(2));
+
+        await Handler(RentAccountTestKit.User(RentalPermissions.View)).Handle(new GetRentAccountPdf([RentAccountTestKit.KeyOf(line)], false), CancellationToken.None);
+
+        var journal = _rendered!.Blocks.OfType<PrintTable>().ElementAt(1).Rows.Where(row => row.Cells[0].Length == 0).ToList();
+        journal.Select(row => (row.Cells[1], row.Cells[2], row.Cells[3], row.Cells[6])).Should().Equal(
+            ("05.03.2026", "10:00", "\x2013 Lieferung \x00B7 Valuta 03.11.2026", "6"),
+            ("05.11.2026", "10:15", "\x2013 Rücknahme \x00B7 Valuta 01.11.2026", "4"));
+    }
+
+    [Fact]
     public void Laufender_Saldo_ist_die_Summe_mit_Vorzeichen_auch_nach_Saldo_null_F07()
     {
         var line = RentSamples.Line();
@@ -118,7 +151,9 @@ public sealed class RentAccountPrintTests
         detail.Rows[0].Style.Should().Be(PrintRowStyle.GroupHeader);
         detail.Rows[0].Cells[0].Should().Be("300-00001");
         detail.Rows.Select(row => row.Cells[0]).Should().ContainInOrder("300-00001-M1", "300-00001-M2");
-        detail.Rows.Should().Contain(row => row.Cells[3] == "\x2013 Rücknahme" && row.Cells[5] == "1" && row.Cells[6] == "5");
+        // Datum und Zeit der Bewegung (05.03.2026, 10:00 Schweizer Zeit); die abweichende Valuta steht beim Text.
+        detail.Rows.Should().Contain(row =>
+            row.Cells[1] == "05.03.2026" && row.Cells[2] == "10:00" && row.Cells[3] == "\x2013 Rücknahme \x00B7 Valuta 10.11.2026" && row.Cells[5] == "1" && row.Cells[6] == "5");
         detail.Rows[^1].Style.Should().Be(PrintRowStyle.Subtotal);
         detail.Rows[^1].Cells.Skip(4).Should().Equal("10", "1", "9");
     }

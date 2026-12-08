@@ -20,7 +20,11 @@ namespace Helios.LegacyImport;
 /// <item>Mehrere Zeilen je Ort und Artikel werden summiert; «Bestand seit» = frühestes <c>dtmCreatedDate</c>.</item>
 /// <item>(Gesamtplan G-W05) Der Vergleich je Artikel liest <c>tblItem.json</c> der Übernahme <c>items</c>
 /// (<c>decQtyTotal</c>); fehlt die Datei, entfällt nur der Vergleich.</item>
-/// <item>Wiederholbar: besteht für Ort und Artikel schon eine Bestandszeile, bleibt sie, wie sie ist.</item>
+/// <item>Wiederholbar: besteht für Ort und Artikel schon eine Bestandszeile, bleibt sie, wie sie ist. Nur vor der
+/// Einführung: Bestehen schon Bewegungen aus Helios (Herkunft nicht «Übernahme»), bricht der Befehl ab, weil eine
+/// in Helios ausgebuchte Bestandszeile gelöscht ist (Menge 0, Entwurf Lager 3.2) und sonst neu entstünde.</item>
+/// <item>Gültige Zeilen, die keinen Ort im neuen System finden (Ort fehlt, gelöscht, unter einem gelöschten Ort,
+/// keine Art mit Bestand) oder deren Artikel fehlt, nennt der Bericht mit der Menge je Artikel und Grund.</item>
 /// </list>
 /// </remarks>
 public static class WarehouseStockImport
@@ -75,6 +79,7 @@ public static class WarehouseStockImport
             Items = await WarehouseImportLookups.ItemsAsync(services.GetRequiredService<ItemDbContext>(), tenantId, cancellationToken),
             Locations = await WarehouseImportLookups.LocationIndexAsync(warehouse, tenantId, cancellationToken),
             ExistingBalances = await WarehouseImportLookups.BalanceKeysAsync(warehouse, tenantId, cancellationToken),
+            HasOwnMovements = await WarehouseImportLookups.HasOwnMovementsAsync(warehouse, tenantId, cancellationToken),
             Persist = async (balances, token) =>
             {
                 warehouse.AddRange(balances);
@@ -102,11 +107,37 @@ internal sealed class WarehouseStockImportFlow
 
     public const string LocationNotStock = "Bestand an Lagerhaus, Stockwerk oder Gestell; nicht übernommen";
 
-    public const string LocationDeleted = "Ort im neuen System gelöscht (auch unter gelöschtem Ort, im Original unsichtbar); nicht übernommen";
+    public const string LocationDeleted = "Ort im neuen System gelöscht (Zuordnung oder Stammzeile gelöscht); nicht übernommen";
+
+    public const string LocationUnderDeleted =
+        "Ort gelöscht, übergeordneter Ort ebenfalls gelöscht (im Original verfügbar nur mit nicht gelöschter Freigabe am übergeordneten Ort, udf_ITEM_GetItemStockQty); nicht übernommen";
 
     public const string ItemDeviation = "Summe der Bestandszeilen weicht von tblItem.decQtyTotal ab (nur Vergleich; der gespeicherte Zähler entfällt, W-L08)";
 
+    public const string OwnMovementsExist =
+        "Im neuen System bestehen schon Lagerbewegungen aus Helios (Maske, Scanner oder Inventur). warehouse-stock läuft nur vor der Einführung: " +
+        "eine in Helios ausgebuchte Bestandszeile ist gelöscht (Menge 0) und entstünde sonst mit der alten Menge neu.";
+
+    /// <summary>Gründe der Mengenliste «Bestand nicht übernommen» (Bericht je Artikel).</summary>
+    public const string DiscardLocationMissing = "Ort fehlt";
+
+    public const string DiscardLocationNotStock = "Lagerhaus, Stockwerk oder Gestell";
+
+    public const string DiscardLocationDeleted = "Ort gelöscht";
+
+    public const string DiscardLocationUnderDeleted = "Ort unter gelöschtem Ort";
+
+    public const string DiscardItemMissing = "Artikel fehlt";
+
+    public const string DiscardSumInvalid = "Summe ausserhalb der zulässigen Menge";
+
     private const string Column = LegacyWarehouseDetailRow.IdColumn;
+
+    private static readonly string[] _discardOrder =
+        [DiscardLocationMissing, DiscardLocationNotStock, DiscardLocationDeleted, DiscardLocationUnderDeleted, DiscardItemMissing, DiscardSumInvalid];
+
+    // Grund → intItemID → Menge der gültigen, aber nicht übernommenen Zeilen.
+    private readonly Dictionary<string, SortedDictionary<int, decimal>> _discarded = new(StringComparer.Ordinal);
 
     public required OrderImportRun Run { get; init; }
 
@@ -118,6 +149,9 @@ internal sealed class WarehouseStockImportFlow
     /// <summary>(Ort, Artikel) der Bestandszeilen vor dem Lauf.</summary>
     public required IReadOnlySet<(StorageLocationId LocationId, Guid ItemId)> ExistingBalances { get; init; }
 
+    /// <summary>Im neuen System bestehen schon Bewegungen mit einer anderen Herkunft als «Übernahme».</summary>
+    public bool HasOwnMovements { get; init; }
+
     /// <summary>Fügt die neuen Bestandszeilen hinzu und speichert (nicht im Probelauf).</summary>
     public required Func<IReadOnlyList<StockBalance>, CancellationToken, Task> Persist { get; init; }
 
@@ -128,6 +162,11 @@ internal sealed class WarehouseStockImportFlow
 
     public async Task RunAsync(string detailPath, string? itemPath, CancellationToken cancellationToken)
     {
+        if (HasOwnMovements)
+        {
+            throw new InvalidDataException(OwnMovementsExist);
+        }
+
         var exported = await OrderRowReader.ReadAllAsync(detailPath, LegacyWarehouseDetailRow.Parse, cancellationToken);
         Report.Count("tblWarehouseDetail: Exportzeilen (mit Zuordnung Typ 7)", exported.Count);
         var details = Distinct(exported);
@@ -162,7 +201,11 @@ internal sealed class WarehouseStockImportFlow
             if (!WarehouseValues.IsPositiveQuantity(quantity))
             {
                 Report.NotImported += rows.Count;
-                rows.ForEach(row => Run.Findings.Add("Summe je Ort und Artikel ausserhalb der zulässigen Menge; nicht übernommen", Column, row.Id));
+                rows.ForEach(row =>
+                {
+                    Run.Findings.Add("Summe je Ort und Artikel ausserhalb der zulässigen Menge; nicht übernommen", Column, row.Id);
+                    Discard(DiscardSumInvalid, row);
+                });
                 continue;
             }
 
@@ -192,9 +235,12 @@ internal sealed class WarehouseStockImportFlow
         }
 
         Report.Count("Bestandszeilen angelegt", Created.Count);
+        var discardedSum = _discarded.Values.Sum(items => items.Values.Sum());
         Report.Issues.Add(string.Create(
             CultureInfo.InvariantCulture,
-            $"Menge gesamt: gültige Zeilen im Export {WarehouseLegacyValues.Amount(legacySums.Values.Sum())}, übernommen {WarehouseLegacyValues.Amount(importedSum)}."));
+            $"Menge gesamt: gültige Zeilen im Export {WarehouseLegacyValues.Amount(legacySums.Values.Sum())}, übernommen {WarehouseLegacyValues.Amount(importedSum)}, " +
+            $"nicht übernommen {WarehouseLegacyValues.Amount(discardedSum)}."));
+        ReportDiscarded();
         await CompareAsync(itemPath, legacySums, cancellationToken);
 
         if (!Run.DryRun && Created.Count > 0)
@@ -295,6 +341,7 @@ internal sealed class WarehouseStockImportFlow
         {
             Report.NotImported++;
             Run.Findings.Add(LocationMissing, Column, row.Id);
+            Discard(DiscardLocationMissing, row);
             return null;
         }
 
@@ -302,13 +349,18 @@ internal sealed class WarehouseStockImportFlow
         {
             Report.NotImported++;
             Run.Findings.Add(LocationNotStock, Column, row.Id);
+            Discard(DiscardLocationNotStock, row);
             return null;
         }
 
         if (location.IsDeleted)
         {
+            // Fach unter einem gelöschten Gestell: im neuen System mitgelöscht (warehouse-locations), im Original
+            // verfügbar und als Quelle angeboten (usp_WARE_GetWarehouseMappingParentElement prüft nur die eigene Zuordnung).
+            var underDeleted = Locations.IsUnderDeletedLocation(location.Id);
             Report.NotImported++;
-            Run.Findings.Add(LocationDeleted, Column, row.Id);
+            Run.Findings.Add(underDeleted ? LocationUnderDeleted : LocationDeleted, Column, row.Id);
+            Discard(underDeleted ? DiscardLocationUnderDeleted : DiscardLocationDeleted, row);
             return null;
         }
 
@@ -316,10 +368,48 @@ internal sealed class WarehouseStockImportFlow
         {
             Report.Failed++;
             Run.Findings.Missing("intItemID", "Artikel", OrderImportRun.NotTaken, row.ItemId, Column, row.Id);
+            Discard(DiscardItemMissing, row);
             return null;
         }
 
         return (location.Id, itemId);
+    }
+
+    /// <summary>Merkt die Menge einer gültigen, aber nicht übernommenen Zeile je Grund und Artikel.</summary>
+    private void Discard(string reason, LegacyWarehouseDetailRow row)
+    {
+        if (!_discarded.TryGetValue(reason, out var items))
+        {
+            items = [];
+            _discarded[reason] = items;
+        }
+
+        items[row.ItemId] = items.GetValueOrDefault(row.ItemId) + row.Quantity;
+    }
+
+    /// <summary>
+    /// Je Grund eine Zeile: Anzahl Artikel, Menge und die Menge je <c>intItemID</c> (höchstens
+    /// <see cref="OrderFindings.MaxIdsPerIssue"/> Artikel, danach die Anzahl der übrigen).
+    /// </summary>
+    private void ReportDiscarded()
+    {
+        foreach (var reason in _discardOrder)
+        {
+            if (!_discarded.TryGetValue(reason, out var items))
+            {
+                continue;
+            }
+
+            var shown = string.Join(
+                ", ",
+                items.Take(OrderFindings.MaxIdsPerIssue).Select(item => string.Create(CultureInfo.InvariantCulture, $"{item.Key}: {WarehouseLegacyValues.Amount(item.Value)}")));
+            var more = items.Count > OrderFindings.MaxIdsPerIssue
+                ? string.Create(CultureInfo.InvariantCulture, $" … und {items.Count - OrderFindings.MaxIdsPerIssue} weitere")
+                : string.Empty;
+            Report.Issues.Add(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Bestand nicht übernommen, {reason}: {items.Count} Artikel, Menge {WarehouseLegacyValues.Amount(items.Values.Sum())} (intItemID: Menge – {shown}{more})."));
+        }
     }
 
     /// <summary>Vergleich je Artikel mit <c>tblItem.decQtyTotal</c> (Entwurf Lager 7: nur Zählung der Abweichungen).</summary>

@@ -76,6 +76,19 @@ public sealed class StructureQueryTests
     }
 
     [Fact]
+    public async Task Tree_reads_only_the_ids_of_locations_with_stock_and_no_tracked_balances()
+    {
+        var fixture = new StructureFixture();
+        var chain = fixture.Chain("Lager Nord", DepartmentA);
+        fixture.Stock.Put(chain.Bin, Guid.NewGuid(), 4m);
+
+        var nodes = (await fixture.Tree(fixture.Editor(DepartmentA))).Value;
+
+        nodes.Where(node => node.HasContent).Select(node => node.Id).Should().Equal(chain.Bin.Id.Value);
+        fixture.Stock.TrackedReads.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Tree_requires_the_view_permission()
     {
         var fixture = new StructureFixture();
@@ -246,6 +259,37 @@ public sealed class StructureQueryTests
             ("C-1", "Lager Nord/EG/R1/F1/C-1", true, true),
             ("C-2", string.Empty, false, true),
             ("C-3", "C-3", true, false));
+    }
+
+    [Fact]
+    public async Task Containers_mark_the_rows_outside_the_scope_so_that_they_cannot_be_opened_R_L05()
+    {
+        var fixture = new StructureFixture();
+        var own = fixture.Chain("Lager Nord", DepartmentA);
+        var other = fixture.Chain("Lager Süd", DepartmentB);
+        var mine = fixture.Child(own.Bin, StorageLocationKind.Container, "eigen", number: "C-1");
+        var foreign = fixture.Child(other.Bin, StorageLocationKind.Container, "fremd", number: "C-2");
+        var free = fixture.Child(null, StorageLocationKind.Container, "frei", number: "C-3");
+
+        // Ein Benutzer nur mit dem Leserecht: «ändern» ist überall aus, sichtbar trotzdem unterschieden.
+        var reader = fixture.With(WarehousePermissions.StockView);
+        var page = (await fixture.Containers(reader, StorageLocationKind.Container)).Value;
+
+        page.Items.Select(row => (row.Number, row.IsVisible, row.CanEdit)).Should().Equal(
+            ("C-1", true, false),
+            ("C-2", false, false),
+            ("C-3", true, false));
+
+        // Was die Liste als nicht sichtbar meldet, verweigern Inhalt und Eigenschaften; das übrige nicht.
+        (await fixture.Content(reader, foreign)).Errors.Should().ContainSingle()
+            .Which.Message.Should().Be(WarehouseErrors.NotVisible().Message);
+        (await fixture.Detail(reader, foreign)).IsFailed.Should().BeTrue();
+        (await fixture.Content(reader, mine)).IsSuccess.Should().BeTrue();
+        (await fixture.Detail(reader, free)).IsSuccess.Should().BeTrue();
+
+        // Der Administrator sieht alles.
+        (await fixture.Containers(fixture.Administrator(), StorageLocationKind.Container)).Value.Items
+            .Should().OnlyContain(row => row.IsVisible && row.CanEdit);
     }
 
     [Fact]

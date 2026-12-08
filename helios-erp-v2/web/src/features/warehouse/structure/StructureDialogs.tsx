@@ -15,7 +15,15 @@ import {
 } from '../../../components/ui'
 import { ApiError } from '../../../lib/api'
 import { departmentsApi } from '../../systemadmin/departments/departmentsApi'
-import { type LocationDetail, type LocationNode, locationLimits, structureApi } from './structureApi'
+import {
+  departmentOptionLabel,
+  departmentOptionsParams,
+  departmentOptionsQueryKey,
+  type LocationDetail,
+  type LocationNode,
+  locationLimits,
+  structureApi,
+} from './structureApi'
 import { type LocationIndex, moveTargets, pathOf } from './warehouseTree'
 import { isMovableKind, locationKindNames } from './warehouseTypes'
 
@@ -175,8 +183,8 @@ export interface SharesDialogProps {
 export function SharesDialog({ detail, onClose, onDone }: SharesDialogProps) {
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(detail.shares.map((share) => share.departmentId)))
   const departments = useQuery({
-    queryKey: ['systemadmin', 'departments', 'options', {}],
-    queryFn: () => departmentsApi.options(),
+    queryKey: departmentOptionsQueryKey,
+    queryFn: () => departmentsApi.options(departmentOptionsParams),
   })
   const save = useMutation({
     mutationFn: () => structureApi.setShares(detail.id, detail.version, [...chosen]),
@@ -193,7 +201,9 @@ export function SharesDialog({ detail, onClose, onDone }: SharesDialogProps) {
       }
       return next
     })
-  const list = (departments.data ?? []).filter((department) => !department.isDeleted || chosen.has(department.id))
+  // Gelöschte Bereiche nur, wenn sie beim Öffnen zugeordnet waren: Nach dem Abwählen lässt sich das Häkchen wieder setzen.
+  const initial = new Set(detail.shares.map((share) => share.departmentId))
+  const list = (departments.data ?? []).filter((department) => !department.isDeleted || initial.has(department.id))
 
   return (
     <Dialog title={`Bereiche zuordnen – ${detail.label}`} dismissible={!save.isPending} onClose={onClose}>
@@ -209,7 +219,7 @@ export function SharesDialog({ detail, onClose, onDone }: SharesDialogProps) {
           {list.map((department) => (
             <Checkbox
               key={department.id}
-              label={`${department.name}${department.isDeleted ? ' (gelöscht)' : ''}`}
+              label={departmentOptionLabel(department)}
               checked={chosen.has(department.id)}
               disabled={save.isPending}
               onChange={(checked) => toggle(department.id, checked)}

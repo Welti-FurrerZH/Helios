@@ -45,6 +45,30 @@ public sealed class RentTransferQueryTests
     }
 
     [Fact]
+    public async Task Kunden_zeigen_wie_im_Original_die_Kundenadresse_und_sind_danach_suchbar()
+    {
+        var kit = new RentTransferKit();
+        var twin = Guid.NewGuid();
+        var withAddress = Guid.NewGuid();
+        var twinAddress = Guid.NewGuid();
+        kit.Customers[withAddress] = new WarehouseCustomer(withAddress, 501, "Meier Hans", twinAddress, true, false);
+        kit.Customers[twin] = new WarehouseCustomer(twin, 502, "Meier Hans", Guid.NewGuid(), true, false);
+        kit.Addresses[twinAddress] = new WarehouseAddress(twinAddress, "Meier Hans Bahnhofstrasse 1 8001 Zürich", "de");
+        kit.Store.ListCustomersAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<RentTransferCustomerCount>>(
+        [
+            new(withAddress, 1), new(twin, 2),
+        ]));
+        var handler = new ListRentTransferCustomersHandler(kit.Store, kit.Names, kit.User);
+
+        var all = await handler.Handle(new ListRentTransferCustomers(null, 1, 50), CancellationToken.None);
+        var byStreet = await handler.Handle(new ListRentTransferCustomers("bahnhof", 1, 50), CancellationToken.None);
+
+        all.Value.Items.Select(row => row.Name).Should().Equal("Meier Hans", "Meier Hans Bahnhofstrasse 1 8001 Zürich");
+        byStreet.Value.Items.Should().ContainSingle().Which.CustomerId.Should().Be(withAddress);
+        await kit.Names.Received(2).GetAddressesAsync(Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Quell_Dossiers_nach_Nummer_absteigend_mit_Sachbearbeiter_und_Kunde()
     {
         var kit = new RentTransferKit();

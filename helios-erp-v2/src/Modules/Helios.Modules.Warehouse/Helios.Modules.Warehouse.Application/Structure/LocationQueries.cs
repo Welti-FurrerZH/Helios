@@ -45,10 +45,12 @@ public sealed class GetLocationTreeHandler(
         var visible = StructureTree.Ordered(tree).Where(node => scope.CanSee(tree, node.Id)).ToList();
         var ids = visible.Select(node => node.Id).ToList();
 
-        var stocked = (await StructureSupport.StockAtAsync(stock, ids, cancellationToken).ConfigureAwait(false))
-            .Where(balance => balance.Quantity != 0m)
-            .Select(balance => balance.LocationId)
-            .ToHashSet();
+        var stocked = new HashSet<StorageLocationId>();
+        foreach (var chunk in ids.Chunk(StructureSupport.ChunkSize))
+        {
+            stocked.UnionWith(await stock.LocationsWithStockAsync(chunk, cancellationToken).ConfigureAwait(false));
+        }
+
         var occupied = await StructureSupport.OccupiedAsync(occupancies, ids, cancellationToken).ConfigureAwait(false);
 
         IReadOnlyList<LocationNodeDto> nodes = visible
@@ -282,7 +284,7 @@ public sealed class GetLocationHandler(
 
 /// <summary>
 /// Reiter «Container» bzw. «Palettenplatz/Liftvan»: alle Container bzw. Liftvans für alle (wie das
-/// Original); den Pfad nur, wenn der Ort im Sichtbereich liegt (R-L05).
+/// Original); Pfad, Auswahl und Eigenschaften nur, wenn der Ort im Sichtbereich liegt (R-L05).
 /// </summary>
 /// <param name="Kind">5 Container oder 6 Liftvan.</param>
 /// <param name="Search">Teiltext in Nummer oder Name.</param>
@@ -351,6 +353,7 @@ public sealed class ListContainersHandler(
                     item.BreadthM,
                     item.HeightM,
                     visible ? tree.PathOf(item.Id) : string.Empty,
+                    visible,
                     canEdit && visible,
                     item.Version);
             })

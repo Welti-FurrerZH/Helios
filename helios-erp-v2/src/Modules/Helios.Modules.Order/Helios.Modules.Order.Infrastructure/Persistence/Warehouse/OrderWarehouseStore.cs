@@ -114,6 +114,32 @@ internal sealed class OrderWarehouseStore(OrderDbContext context) : IOrderWareho
         await context.Set<OrderWarehouseDelivery>().AddAsync(delivery, cancellationToken).ConfigureAwait(false);
     }
 
+    public int DiscardUnsavedChanges()
+    {
+        var discarded = 0;
+        foreach (var entry in context.ChangeTracker.Entries().ToList())
+        {
+            switch (entry.State)
+            {
+                case EntityState.Added:
+                    entry.State = EntityState.Detached;
+                    discarded++;
+                    break;
+                case EntityState.Modified:
+                    entry.CurrentValues.SetValues(entry.OriginalValues);
+                    entry.State = EntityState.Unchanged;
+                    discarded++;
+                    break;
+                case EntityState.Deleted:
+                    entry.State = EntityState.Unchanged;
+                    discarded++;
+                    break;
+            }
+        }
+
+        return discarded;
+    }
+
     public async Task<IReadOnlyList<WarehouseDemandRowDto>> ListDemandAsync(WarehouseDemandFilter filter, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filter);

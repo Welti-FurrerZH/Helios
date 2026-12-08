@@ -329,6 +329,54 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
   mindestens einer fakturierbaren Position (für die Etappe eines Transfers liefert nur die Serie die Perioden);
   Storno-Frage (A-108).
 
+### Stand nach Lager-Welle W2 (08.12.2026)
+
+- Gebaut, je Paket nachgeprüft und nachgebessert, zusammengeführt: KK Kundenlager-Kern, LZ Zulieferungen Auftrag und
+  Artikel, LS Lagerstruktur (Maske «Lager»), LU Lager-Übernahme, MM Maske Mietkonto, MT Transfer Mietartikel.
+  Register A-115 bis A-120.
+- Vom Koordinator nachgezogen (fremde Dateien): `IStorageLocationRepository.Touch` (Freigaben ändern schreibt den Ort),
+  `IStockRepository.LocationsWithStockAsync` (Baum liest nur Ids, ohne Verfolgung), `GoodsMovementResult.RentAccountLineId`
+  (Transfer eines Altguts lagert auf der Mietposition des bisherigen Kunden aus), `RentAccountLine.FollowMovedPosition`
+  (auch geschlossene Mietpositionen folgen der umgezogenen Auftragsposition, R-66 wie im Original), Indizes.
+- Migrationen `WarehouseCustomerStorage` (`customer_goods`, `customer_goods_journal`, `customer_storage_positions`;
+  Indizes `ix_rent_account_lines_department`, `ix_rent_account_lines_scheduling_department`,
+  `ix_stock_movements_tenant_id_own`) und `OrderWarehouse` (`order_warehouse_deliveries`;
+  `ix_orders_tenant_id_number_deleted`, `ix_order_positions_ready_for_warehouse`, `ix_order_positions_warehouse_rent`).
+- Registrierung: im Lager `AddCustomerStorageFoundation`, `IRentAccountReadStore`, `AddRentalTransfers`; im Auftrag
+  `AddOrderWarehouse`, `AddOrderCustomerStorage`. Menü-Präfixe `warehouse.stock`, `warehouse.rentaccounts` (dazu
+  `.manage` über das Recht «Löschen»), `warehouse.renttransfer`; Masken in `screens.tsx`; vier Übernahmebefehle in
+  `Program.cs`. Artikelsuche mit `categoryId`.
+- Tests: 9'331 grün (ganze Lösung), Typprüfung der Oberfläche grün.
+- Browser (08.12.2026): «Lager», «Mietartikelverwaltung (Mietkonto)» und «Transfer Mietartikel» laden ohne Fehler,
+  Suche und Laden eines Mietkontos geprüft. Gefunden und behoben: Ein Klick auf einen Ort unterhalb eines Lagerhauses
+  wählte ihn nicht. Der gemeinsame Zieh-Helfer (`disposition/timeline/pointerDrag.ts`) band den Zeiger schon beim
+  Drücken, und Chrome lenkt den Klick dann an die Zeile um. Der Zeiger wird jetzt erst beim Ziehen gebunden; das gilt
+  auch für die Zeilen der Disposition.
+- Übernahme in die Entwicklungsdatenbank (08.12.2026), Reihenfolge `warehouse-locations` → `warehouse-stock` →
+  `warehouse-movements --from-year 2020` → `warehouse-inventories`:
+  - `warehouse-locations`: 1'791 Quellzeilen; 1'773 Orte (17 Lagerhäuser, 40 Stockwerke, 113 Gestelle, 754 Fächer,
+    44 Container, 2 Liftvans; 1 als gelöscht), 803 Freigaben; 17 gelöschte Freigaben und 1 Zuordnung ohne Stammzeile
+    nicht übernommen.
+  - `warehouse-stock`: 873 Zeilen; 618 Bestände angelegt, 204 gelöscht, 8 mit Menge 0. Menge 68'647'670.14 von
+    68'699'077.14 übernommen. Nicht übernommen 51'407: «Ort fehlt» 4 Artikel mit 10'045 (davon Artikel 103: 9'860),
+    «Artikel fehlt» 41'362 (Artikel 0 und 8 Artikel, die es auch im Altsystem nicht mehr gibt); 27 Zeilen ohne
+    Zuordnung, 5 an einem nicht übernommenen Ort. 255 Artikel weichen von `tblItem.decQtyTotal` ab (nur Vergleich,
+    W-L08).
+  - `warehouse-movements`: 1'959'839 Journalzeilen; 706'566 ab 2020 übernommen, 1'237'935 vor 2020 bleiben im
+    Altsystem, 14'192 gelöscht, 1'146 ohne Artikel. 253'486 Bewegungen stehen an einem nicht übernommenen Fach (ohne
+    Ort, Pfad soweit bekannt), 36'335 an einer nicht übernommenen Auftragsposition (1'924 Schlüssel), 115 mit negativer
+    Menge unverändert. VL-3 zur Abnahme: 3'255 Positionen Verkauf und Miete ohne Lagermiete im Status 15 oder 20 an
+    Etappen der letzten 90 Tage.
+  - `warehouse-inventories`: 6 Läufe (2012–2019) mit 2'970 Zählungen; Zähler auf 7. Alle Zählungen verweisen auf zwei
+    Zuordnungen (123, 231), die es im Altsystem nicht mehr gibt; sie sind ohne Ort übernommen (Historie, C-088).
+- Für W3: KG verarbeitet den Rückgabewert von `EnsureDeletable` und `TransferTo` (Auslagerung samt Mietposition); KS
+  ruft `AddQuantity` und `Book` mit dem heutigen Datum; KV übernimmt die Güter vor dem Journal (Fremdschlüssel) und
+  füllt `CustomerGoodImportData` und `GoodsJournalImportData`; wer `IOccupancyWriter.ReplaceAsync` aufruft, übergibt
+  alten und neuen Ort im selben Befehl; LB und LD wiederholen nicht im selben Scope; KS und KV übergeben Dossier-Ids
+  (höchstens 200); die Textsuche R-KL-34 hat keinen Index (Sache von KS/KG, z. B. `pg_trgm`). Die Einfügestellen für
+  LB und LD in `WarehousePage.tsx` setzt der Koordinator.
+- Bewusst nicht geändert: Die Suche des Administrators ohne Kriterium im Mietkonto bleibt gesperrt (MM, Punkt 4).
+
 ## Muster für Ports, Ersatz-Umsetzung und Adapter (gebaut, verbindlich)
 
 Vorlage im Code: `src/Helios.Api/Integration/IntegrationRegistration.cs`,

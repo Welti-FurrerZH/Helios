@@ -23,6 +23,344 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.CustomerStorage.CustomerGood", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("FineArtDetails")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("fine_art_details");
+
+                    b.Property<bool>("IsCrate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_crate");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<int?>("LabelNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("label_number");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("integer")
+                        .HasColumnName("legacy_id");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<decimal>("NetWeight")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("net_weight");
+
+                    b.Property<string>("Owner")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("owner");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Remarks")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("remarks");
+
+                    b.Property<Guid?>("RentAccountLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rent_account_line_id");
+
+                    b.Property<decimal>("ReturnedQuantity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("returned_quantity");
+
+                    b.Property<DateOnly?>("StoredSince")
+                        .HasColumnType("date")
+                        .HasColumnName("stored_since");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("UniqueNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("unique_number");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_goods");
+
+                    b.HasIndex("TenantId", "LegacyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_customer_goods_tenant_id_legacy_id")
+                        .HasFilter("legacy_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "UniqueNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_customer_goods_tenant_id_unique_number");
+
+                    b.HasIndex("TenantId", "CustomerId", "LabelNumber")
+                        .HasDatabaseName("ix_customer_goods_tenant_id_customer_id_label_number");
+
+                    b.HasIndex(new[] { "LocationId" }, "ix_customer_goods_location")
+                        .HasDatabaseName("ix_customer_goods_location")
+                        .HasFilter("location_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "RentAccountLineId" }, "ix_customer_goods_rent_account_line")
+                        .HasDatabaseName("ix_customer_goods_rent_account_line")
+                        .HasFilter("rent_account_line_id IS NOT NULL");
+
+                    b.ToTable("customer_goods", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.CustomerStorage.CustomerStoragePosition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("line_id");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("PositionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("position_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_storage_positions");
+
+                    b.HasIndex("LineId")
+                        .HasDatabaseName("ix_customer_storage_positions_line_id");
+
+                    b.HasIndex("TenantId", "OrderId")
+                        .HasDatabaseName("ix_customer_storage_positions_tenant_id_order_id");
+
+                    b.HasIndex(new[] { "TenantId", "PositionId" }, "ux_customer_storage_positions_position")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_storage_positions_position")
+                        .HasFilter("is_deleted = false");
+
+                    b.ToTable("customer_storage_positions", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.CustomerStorage.GoodsJournalEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("FineArtDetails")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("fine_art_details");
+
+                    b.Property<Guid?>("FromLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_location_id");
+
+                    b.Property<Guid>("GoodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("good_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("integer")
+                        .HasColumnName("legacy_id");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<DateTimeOffset>("MovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("moved_at");
+
+                    b.Property<int>("Movement")
+                        .HasColumnType("integer")
+                        .HasColumnName("movement");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.Property<Guid?>("ToLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_location_id");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateOnly>("ValueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("value_date");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_goods_journal");
+
+                    b.HasIndex("TenantId", "LegacyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_customer_goods_journal_tenant_id_legacy_id")
+                        .HasFilter("legacy_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "GoodId", "MovedAt" }, "ix_customer_goods_journal_good_moved_at")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_customer_goods_journal_good_moved_at");
+
+                    b.HasIndex(new[] { "OrderId" }, "ix_customer_goods_journal_order")
+                        .HasDatabaseName("ix_customer_goods_journal_order")
+                        .HasFilter("order_id IS NOT NULL");
+
+                    b.ToTable("customer_goods_journal", "warehouse");
+                });
+
             modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Inventory.InventoryCount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -925,6 +1263,9 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_rent_account_lines_auto_close")
                         .HasFilter("position_id IS NOT NULL AND item_group_type_number = 3 AND is_warehouse_rent = false AND has_serial_numbers = false AND quantity > returned_quantity");
 
+                    b.HasIndex(new[] { "TenantId", "DepartmentId" }, "ix_rent_account_lines_department")
+                        .HasDatabaseName("ix_rent_account_lines_department");
+
                     b.HasIndex(new[] { "TenantId", "Id" }, "ix_rent_account_lines_history")
                         .HasDatabaseName("ix_rent_account_lines_history")
                         .HasFilter("is_closed = false AND position_id IS NOT NULL AND item_group_type_number = 3 AND is_warehouse_rent = false AND quantity > returned_quantity");
@@ -937,6 +1278,10 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_rent_account_lines_open_order_date")
                         .HasFilter("is_closed = false");
+
+                    b.HasIndex(new[] { "TenantId", "SchedulingDepartmentId" }, "ix_rent_account_lines_scheduling_department")
+                        .HasDatabaseName("ix_rent_account_lines_scheduling_department")
+                        .HasFilter("scheduling_department_id IS NOT NULL");
 
                     b.HasIndex(new[] { "TenantId", "AccountId" }, "ix_rent_account_lines_unsettled_account")
                         .HasDatabaseName("ix_rent_account_lines_unsettled_account")
@@ -1760,6 +2105,10 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
 
                     NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "ItemId", "ValueDate"), new[] { "Kind", "Quantity" });
 
+                    b.HasIndex(new[] { "TenantId" }, "ix_stock_movements_tenant_id_own")
+                        .HasDatabaseName("ix_stock_movements_tenant_id_own")
+                        .HasFilter("origin <> 9");
+
                     b.ToTable("stock_movements", "warehouse", t =>
                         {
                             t.HasCheckConstraint("ck_stock_movements_kind", "kind IN (1, 2, 3)");
@@ -1787,6 +2136,16 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                         .HasName("pk_warehouse_counters");
 
                     b.ToTable("warehouse_counters", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.CustomerStorage.GoodsJournalEntry", b =>
+                {
+                    b.HasOne("Helios.Modules.Warehouse.Domain.CustomerStorage.CustomerGood", null)
+                        .WithMany()
+                        .HasForeignKey("GoodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_goods_journal_customer_goods_good_id");
                 });
 
             modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Inventory.InventoryCount", b =>

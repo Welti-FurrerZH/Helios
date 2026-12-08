@@ -147,6 +147,61 @@ public sealed class RentTransferResumeTests
     }
 
     [Fact]
+    public async Task Ist_von_den_geplanten_Positionen_keine_mehr_offen_besteht_der_neue_Auftrag_aber_wird_der_Schritt_nachgeholt()
+    {
+        // 2a lief (neuer Auftrag gespeichert), die Speicherung danach scheiterte; inzwischen ist die Position geschlossen.
+        var kit = new RentTransferKit();
+        var line = kit.Line(OrderA, TaskA, Guid.NewGuid());
+        kit.OrdersOfDossier[SourceId] = [OrderA];
+        var transfer = await PlanAsync(kit);
+        var step = transfer.Steps.Single();
+        await kit.Orders.TransferOrderAsync(new RentOrderTransferRequest(step.NewOrderId, OrderA, TargetId, step.PositionIds), CancellationToken.None);
+        line.Close(RentCloseReason.Manual, Now);
+
+        var result = await kit.ResumeHandler().Handle(new ResumeRentTransfer(transfer.Id.Value), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(string.Join(" ", result.Errors.Select(e => e.Message)));
+        result.Value.State.Should().Be(RentTransferState.Completed, "sonst bliebe der neue Auftrag ohne Plan und jeder neue «Transfer» endete wieder hier");
+        result.Value.Steps.Single().State.Should().Be(RentTransferStepState.Done);
+        result.Value.MovedCount.Should().Be(0);
+        kit.TransferRequests.Should().HaveCount(2).And.OnlyContain(request => request.NewOrderId == step.NewOrderId);
+        await kit.DossierDirectory.Received(1).EnsureOrderLinkAsync(TargetId, step.NewOrderId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+        line.OrderId.Should().Be(step.NewOrderId, "eine geschlossene Position folgt ihrer umgezogenen Auftragsposition (R-66)");
+        line.IsClosed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Alle_Positionen_einer_umgezogenen_Auftragsposition_folgen_ihr_auch_ohne_Plan_auch_geschlossene()
+    {
+        // R-66 wie im Original (usp_CUST_RENT_TransferRentAccount2NewProject.sql:548-562): Eine nach dem Plan geöffnete
+        // Position auf derselben Auftragsposition (R-05) zieht mit; eine geschlossene folgt ebenfalls, bleibt geschlossen
+        // und zählt nicht als umgezogen.
+        var kit = new RentTransferKit();
+        var position = Guid.NewGuid();
+        var planned = kit.Line(OrderA, TaskA, position);
+        kit.OrdersOfDossier[SourceId] = [OrderA];
+        var closed = kit.Line(OrderA, TaskA, position, delivered: 2m);
+        closed.Close(RentCloseReason.Manual, Now);
+        var transfer = await PlanAsync(kit);
+        var unplanned = kit.Line(OrderA, TaskA, position, delivered: 1m);
+        var step = transfer.Steps.Single();
+
+        var result = await kit.ResumeHandler().Handle(new ResumeRentTransfer(transfer.Id.Value), CancellationToken.None);
+
+        step.LineIds.Should().Equal(planned.Id);
+        result.Value.State.Should().Be(RentTransferState.Completed);
+        result.Value.MovedCount.Should().Be(2);
+        planned.OrderId.Should().Be(step.NewOrderId);
+        unplanned.OrderId.Should().Be(step.NewOrderId);
+        unplanned.PositionId.Should().Be(planned.PositionId);
+        unplanned.TransferredFromOrderId.Should().Be(OrderA);
+        closed.OrderId.Should().Be(step.NewOrderId);
+        closed.PositionId.Should().Be(planned.PositionId);
+        closed.TransferredFromOrderId.Should().Be(OrderA);
+        closed.IsClosed.Should().BeTrue("Zustand, Grund und Journal bleiben");
+    }
+
+    [Fact]
     public async Task Ein_abgeschlossener_Transfer_bleibt_wie_er_ist()
     {
         var kit = new RentTransferKit();
@@ -194,6 +249,20 @@ public sealed class RentTransferResumeTests
         var result = await kit.ResumeHandler().Handle(new ResumeRentTransfer(Guid.NewGuid()), CancellationToken.None);
 
         result.Errors.Should().ContainSingle().Which.Should().BeOfType<ForbiddenError>();
+    }
+
+    [Fact]
+    public async Task Ohne_Recht_zum_Ansehen_wird_Fortsetzen_abgelehnt()
+    {
+        var kit = new RentTransferKit();
+        kit.Line(OrderA, TaskA, Guid.NewGuid());
+        var transfer = await PlanAsync(kit);
+        kit.User = RentTestUsers.SignedIn(RentalPermissions.TransferEdit, RentalPermissions.OrderEdit, RentalPermissions.DossierEdit);
+
+        var result = await kit.ResumeHandler().Handle(new ResumeRentTransfer(transfer.Id.Value), CancellationToken.None);
+
+        result.Errors.Should().ContainSingle().Which.Should().BeOfType<ForbiddenError>();
+        kit.TransferRequests.Should().BeEmpty();
     }
 
     private static async Task<RentTransfer> PlanAsync(RentTransferKit kit)

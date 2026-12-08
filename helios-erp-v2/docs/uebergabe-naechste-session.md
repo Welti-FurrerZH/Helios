@@ -1,10 +1,30 @@
-# Übergabe für die nächste Session (Stand 02.12.2026)
+# Übergabe für die nächste Session (Stand 08.12.2026)
 
-Kurzfassung für den Neustart nach der Pause. Die Einzelheiten stehen im Bauauftrag
-(`docs/geschaeft/_auftrag-bau.md`, Abschnitt «Stand nach Welle 7 und Welle 8»), im Register
-(`docs/abweichungen-vom-original.md`, A-096 bis A-108, C-078 bis C-089) und in den Entwürfen.
+Kurzfassung für den Neustart. Die Einzelheiten stehen im Bauauftrag (`docs/geschaeft/_auftrag-bau.md`,
+Abschnitte «Stand nach Lager-Welle W1» und «Stand nach Lager-Welle W2»), im Register
+(`docs/abweichungen-vom-original.md`, A-109 bis A-120, C-078 bis C-089) und in den Entwürfen.
 
-## Stand 02.12.2026: Pause wegen Wochenlimit (gilt vor allem Folgenden)
+## Stand 08.12.2026 (gilt vor allem Folgenden)
+
+- **Lager-Welle W2** (KK, LZ, LS, LU, MM, MT) fertig: aus dem unterbrochenen Stand fortgesetzt, je Paket
+  nachgeprüft und nachgebessert, zusammengeführt, 9'331 Tests grün, Migrationen `WarehouseCustomerStorage` und
+  `OrderWarehouse`. Lagerdaten übernommen (Orte, Bestand, Journal ab 2020, Inventuren; Zahlen im Bauauftrag).
+  Masken «Lager», «Mietartikelverwaltung (Mietkonto)» und «Transfer Mietartikel» im Browser geprüft; dabei den
+  Klick im Lagerbaum behoben (Zieh-Helfer bindet den Zeiger erst beim Ziehen). Register A-115 bis A-120.
+- **Mietperioden**: Die Ursachenauswertung ist fertig (`output/analysis/mietperioden/bericht-mietperioden.md`, nicht
+  im Git). Dem Auftraggeber vorzulegen: C-078 beibehalten (bereinigt etwa +0.9 %), dazu sieben Einzelentscheide
+  (Lieferung und Rücknahme am selben Tag, Vorausfakturierung, Pauschalen, Serienläufe Januar 2026, negative Salden,
+  Mindestmenge, lange Vorausrechnungen). Vor dem ersten Versand die Übernahmefehler A–D beheben (Perioden ohne
+  Datum, «fakturiert bis» mitten in der Zelle, Entwürfe in «fakturiert bis», Periodenzahl aus dem Faktor), danach
+  Export, Übernahme und Periodenprüfung neu.
+- **Als Nächstes**: Entscheid zu den Mietperioden, dann Lager-Welle W3 (LB, LD, KV, KS, KG, PZ; Zusammenführen LB,
+  LD, KS, KG, KV, PZ, danach die Einfügestellen in `WarehousePage.tsx`) und W4 nach Gesamtplan 4.5, mit
+  `scripts/workflows/lager-welle.js`. Hinweise an W3 im Bauauftrag («Für W3»).
+- Der Zweig `wip/lager-w2` ist durch `main` überholt; löschen nur nach Rückfrage.
+- **Nachtläufe Mietkonto**: «automatisch schliessen» und «Mietverlauf» bleiben aus, bis der Auftraggeber freigibt.
+- **Offene Fragen**: A-108 (Storno-Gutschrift und Mietperioden), C-013, WMS-Fragen der Gruppe A.
+
+## Stand 02.12.2026: Pause wegen Wochenlimit (überholt, siehe oben)
 
 - **Lager-Welle W1** fertig, zusammengeführt und gepusht (`8055112`), 8'934 Tests grün, Migration
   `WarehouseFoundation`. Mietkonto übernommen; Zahlen im Bauauftrag, Abschnitt «Stand nach Lager-Welle W1».

@@ -66,8 +66,11 @@ public sealed class CustomerStorageRulesTests
     }
 
     [Fact]
-    public void Loeschen_Transfer_und_Mengenaenderung_nur_nicht_an_Lager_F_KL_15_F_KL_21()
+    public void Loeschen_und_Transfer_nur_ohne_Bestand_Mengenaenderung_nur_nicht_an_Lager_F_KL_15_F_KL_21()
     {
+        var storedWithoutBalance = Stored with { ReturnedQuantity = 10m };
+        var storedNegative = Stored with { Quantity = 1m, ReturnedQuantity = 3m };
+
         GoodsRules.CanDelete(NotStored).Should().BeTrue();
         GoodsRules.CanTransfer(NotStored).Should().BeTrue();
         GoodsRules.CanChangeQuantity(NotStored).Should().BeTrue();
@@ -75,6 +78,13 @@ public sealed class CustomerStorageRulesTests
         GoodsRules.CanDelete(Stored).Should().BeFalse();
         GoodsRules.CanTransfer(Stored).Should().BeFalse();
         GoodsRules.CanChangeQuantity(Stored).Should().BeFalse("die Menge eines Guts an Lager ändert sich nur über Buchungen");
+
+        // R-KL-32, R-KL-33: massgebend ist der Saldo (Original decSaldo, MG:230, MG:339), nicht der Lagerort.
+        GoodsRules.CanDelete(storedWithoutBalance).Should().BeTrue();
+        GoodsRules.CanTransfer(storedWithoutBalance).Should().BeTrue();
+        GoodsRules.CanDelete(storedNegative).Should().BeTrue();
+        GoodsRules.CanTransfer(storedNegative).Should().BeTrue();
+        GoodsRules.CanChangeQuantity(storedWithoutBalance).Should().BeFalse("an Lager bleibt die Menge gesperrt");
 
         GoodsRules.IsWholeQuantity(3m).Should().BeTrue();
         GoodsRules.IsWholeQuantity(3.10m).Should().BeFalse();
@@ -171,6 +181,33 @@ public sealed class CustomerStorageRulesTests
         LabelNumbers.Normalize(null).Should().BeNull();
         LabelNumbers.Normalize(0).Should().BeNull();
         LabelNumbers.Normalize(17).Should().Be(17);
+    }
+
+    [Fact]
+    public void Etiketten_Nr_Block_des_Zaehlers_bleibt_im_Bereich_berichtigt_F_KL_14()
+    {
+        // Das Original vergibt Objekt-Nummern mit MAX + 1 auch im Kistenbereich (usp_CUST_NewCustRentGoods.sql:40-47).
+        var objectAtCrateStart = () => LabelNumbers.Block(600_000, 1, false);
+        var objectBlockAcrossLimit = () => LabelNumbers.Block(599_998, 3, false);
+        var objectBelowRange = () => LabelNumbers.Block(0, 1, false);
+        var crateInObjectRange = () => LabelNumbers.Block(599_999, 1, true);
+        var crateBeyondInt = () => LabelNumbers.Block(int.MaxValue, 2, true);
+        var withoutCount = () => LabelNumbers.Block(1, 0, false);
+
+        LabelNumbers.Block(599_999, 1, false).Should().Equal(599_999);
+        LabelNumbers.Block(599_997, 3, false).Should().Equal(599_997, 599_998, 599_999);
+        LabelNumbers.Block(1, 2, false).Should().Equal(1, 2);
+        LabelNumbers.Block(600_000, 2, true).Should().Equal(600_000, 600_001);
+        LabelNumbers.Block(int.MaxValue, 1, true).Should().Equal(int.MaxValue);
+        objectAtCrateStart.Should().Throw<BusinessRuleViolationException>()
+            .Which.Should().Match<BusinessRuleViolationException>(error =>
+                error.Rule == CustomerStorageRuleNames.LabelRangeExhausted
+                && error.Message.Contains("599999", StringComparison.Ordinal));
+        objectBlockAcrossLimit.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.LabelRangeExhausted);
+        objectBelowRange.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.LabelRangeExhausted);
+        crateInObjectRange.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.LabelRangeExhausted);
+        crateBeyondInt.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.LabelRangeExhausted);
+        withoutCount.Should().Throw<ArgumentOutOfRangeException>();
     }
 
     [Fact]

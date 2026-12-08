@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Helios.Modules.Order.Application.Integration.Warehouse;
+using Helios.Modules.Order.Domain.Calculation;
 using Helios.Modules.Order.Domain.Orders;
 using Helios.Modules.Order.Domain.Warehouse;
 using Helios.Modules.Order.Infrastructure.Persistence;
@@ -184,6 +185,35 @@ public sealed class OrderWarehouseStoreSqlTests
         sql.Should().Contain("is_warehouse_rent");
         sql.Should().Contain("LIMIT @");
         sql.Should().MatchRegex(@"ORDER BY \w+\.number, \w+\.number, \w+\.item_number");
+    }
+
+    [Fact]
+    public async Task Verwerfen_loest_neue_Zeilen_und_setzt_geaenderte_auf_den_gelesenen_Stand()
+    {
+        using var context = OrderModelTests.CreateContext(Tenant);
+        var store = Store(context);
+        var position = OrderPosition.Create(
+            OrderPositionId.New(),
+            OrderEntryId.New(),
+            OrderTaskId.New(),
+            1,
+            new OrderPositionItem(Guid.NewGuid(), "V-1", "Artikel V-1", 1, 1, false, true, false, null),
+            new OrderPositionData { Quantity = 4m, UnitPrice = 10m, UnitPriceForeign = 10m });
+        context.Attach(position);
+        var status = position.Status;
+        position.SetDeliveredQuantity(3m);
+        position.RaiseStatus(OrderStatusRules.WarehouseIssued);
+        var delivery = OrderWarehouseDelivery.Record(OrderWarehouseDeliveryId.New(), Guid.NewGuid(), position.Id, 3m, DateTimeOffset.UtcNow);
+        await store.AddDeliveryAsync(delivery);
+
+        var discarded = store.DiscardUnsavedChanges();
+
+        discarded.Should().Be(2);
+        context.Entry(delivery).State.Should().Be(EntityState.Detached);
+        context.Entry(position).State.Should().Be(EntityState.Unchanged);
+        position.DeliveredQuantity.Should().Be(0m);
+        position.Status.Should().Be(status);
+        context.ChangeTracker.HasChanges().Should().BeFalse("die Klammer des Aufrufers speichert danach nichts vom gescheiterten Befehl");
     }
 
     [Fact]

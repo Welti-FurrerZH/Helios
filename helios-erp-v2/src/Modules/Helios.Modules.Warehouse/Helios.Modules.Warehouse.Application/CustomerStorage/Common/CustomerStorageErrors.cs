@@ -58,7 +58,7 @@ public static class CustomerStorageErrors
 
     /// <summary>R-KL-32, R-KL-33: «Eintrag ist gesperrt!».</summary>
     public static BusinessRuleError GoodLocked(string caption) =>
-        Rule(CustomerStorageRuleNames.GoodLocked, $"Eintrag ist gesperrt! Das Gut ist an Lager ({caption}).");
+        Rule(CustomerStorageRuleNames.GoodLocked, $"Eintrag ist gesperrt! Das Gut hat Bestand an Lager ({caption}).");
 
     /// <summary>A-KL-16: Die Etiketten-Nr. ist beim Kunden schon vergeben.</summary>
     public static BusinessRuleError LabelInUse(int labelNumber) =>

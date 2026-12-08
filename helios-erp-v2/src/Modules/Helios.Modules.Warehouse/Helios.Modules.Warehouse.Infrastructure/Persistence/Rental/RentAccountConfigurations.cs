@@ -129,6 +129,10 @@ internal sealed class RentAccountLineConfiguration : IEntityTypeConfiguration<Re
         builder.HasIndex(line => new { line.TenantId, line.OrderId });
         builder.HasIndex(line => new { line.TenantId, line.TaskId, line.ItemId });
         builder.HasIndex(line => new { line.TenantId, line.ItemId });
+        // Maske Mietkonto (W2, MM): Suche nach Bereich bzw. Dispositionsbereich (R-21) mit Saldo-Status 2 oder 3.
+        builder.HasIndex(line => new { line.TenantId, line.DepartmentId }, "ix_rent_account_lines_department");
+        builder.HasIndex(line => new { line.TenantId, line.SchedulingDepartmentId }, "ix_rent_account_lines_scheduling_department")
+            .HasFilter("scheduling_department_id IS NOT NULL");
         builder.HasIndex(line => new { line.TenantId, line.DossierNumber });
         builder.HasIndex(line => new { line.TenantId, line.OrderNumber });
         builder.HasIndex(line => new { line.TenantId, line.OrderDate }, OpenByOrderDateIndexName)

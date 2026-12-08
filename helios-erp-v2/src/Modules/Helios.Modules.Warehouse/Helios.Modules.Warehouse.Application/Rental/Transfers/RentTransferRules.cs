@@ -7,13 +7,17 @@ using Helios.Modules.Warehouse.Domain.Rental;
 using Helios.Modules.Warehouse.Domain.Rental.Rules;
 using Helios.Shared.Application.Business;
 using Helios.Shared.Application.Errors;
+using Helios.Shared.Domain.Abstractions;
 
 namespace Helios.Modules.Warehouse.Application.Rental.Transfers;
 
 /// <summary>Regeln, Grenzen, Meldungen und Abbildungen des Transfers (Entwurf Mietkonto 4.11; Paket MT).</summary>
 public static class RentTransferRules
 {
-    /// <summary>Für die Quelle läuft schon ein Transfer mit erledigten Schritten nach einem anderen Ziel.</summary>
+    /// <summary>
+    /// Für die Quelle ist ein Transfer nach einem anderen Ziel nicht abgeschlossen: Sein neuer Auftrag besteht
+    /// ohne umgehängte Mietpositionen, oder er ist «in Arbeit» (<see cref="RunningGrace"/>).
+    /// </summary>
     public const string UnfinishedRule = "warehouse.rent.transfer_unfinished";
 
     /// <summary>Ein Quellauftrag hat mehr offene Mietpositionen, als ein Schritt umziehen kann.</summary>
@@ -33,6 +37,16 @@ public static class RentTransferRules
 
     /// <summary>Kurzname von <see cref="IWarehouseNames"/> in <c>IntegrationErrors.Unavailable</c> (Gesamtplan).</summary>
     public const string NamesPort = "warehouse_names";
+
+    /// <summary>
+    /// Ein Transfer im Zustand «Pending», der seit höchstens so langer Zeit geändert wurde, gilt als «in Arbeit»:
+    /// Ein Aufruf von «Fortsetzen» kann gerade laufen (je Schritt einige Sekunden). Er wird weder ersetzt noch
+    /// übergangen, damit ein laufender Schritt seinen neuen Auftrag nicht ohne Plan anlegt. Älter: ein liegen
+    /// gebliebener Plan, der mit dem heutigen Stand neu geplant wird.
+    /// </summary>
+    public static readonly TimeSpan RunningGrace = TimeSpan.FromMinutes(5);
+
+    private const int OrderBlockSize = 100_000;
 
     private static readonly CultureInfo _swiss = CultureInfo.GetCultureInfo("de-CH");
 
@@ -71,6 +85,34 @@ public static class RentTransferRules
         return $"{Slice(0, 3)}.{Slice(3, 5)}.{Slice(5, 7)}.{Slice(7, text.Length)}";
     }
 
+    /// <summary>Auftragsnummer wie in der Oberfläche: 30000001 → «300-00001»; leer ohne Nummer.</summary>
+    public static string OrderNumber(int number) =>
+        number <= 0
+            ? string.Empty
+            : string.Create(CultureInfo.InvariantCulture, $"{number / OrderBlockSize}-{number % OrderBlockSize:00000}");
+
+    /// <summary>
+    /// Ist ein Transfer «in Arbeit» (<see cref="RunningGrace"/>)? Nur der Zustand «Pending» zählt; ein
+    /// unterbrochener oder abgeschlossener Transfer läuft nicht.
+    /// </summary>
+    /// <param name="transfer">Der Transfer.</param>
+    /// <param name="now">Jetzt (UTC).</param>
+    public static bool IsRunning(RentTransfer transfer, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(transfer);
+        return transfer.State == RentTransferState.Pending && now - (transfer.ModifiedAt ?? transfer.CreatedAt) < RunningGrace;
+    }
+
+    /// <summary>
+    /// Name in der Kundenliste wie im Original (<c>usp_CUST_GetCustomerListWithRentItem</c>: Name, Vorname,
+    /// Strasse, PLZ und Ort der Kundenadresse); ohne Adresse der Name des Kunden.
+    /// </summary>
+    public static string CustomerLine(WarehouseCustomer customer, WarehouseAddress? address)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        return address is not null && !string.IsNullOrWhiteSpace(address.Line) ? address.Line.Trim() : customer.Name;
+    }
+
     /// <summary>R-68: Meldung am Ende.</summary>
     public static string CompletedMessage(int movedCount, long? sourceNumber, long? targetNumber) =>
         $"{movedCount} Artikel wurden von Dossier: {DossierNumber(sourceNumber)} nach Dossier: {DossierNumber(targetNumber)} transferiert.";
@@ -91,7 +133,7 @@ public static class RentTransferRules
     public static BusinessRuleError TooManyPositions(int orderNumber, int count) =>
         RentalErrors.Rule(
             TooManyPositionsRule,
-            $"Auftrag {orderNumber} hat {count} offene Mietpositionen; ein Transfer zieht je Auftrag höchstens {MaxPositionsPerOrder} um.");
+            $"Auftrag {OrderNumber(orderNumber)} hat {count} offene Mietpositionen; ein Transfer zieht je Auftrag höchstens {MaxPositionsPerOrder} um.");
 
     /// <summary>Ein Schritt ohne offene Position (inzwischen zurückgenommen oder geschlossen).</summary>
     public static BusinessRuleError NothingLeft(int sequence, int stepCount) =>
@@ -109,6 +151,18 @@ public static class RentTransferRules
         ArgumentNullException.ThrowIfNull(dossier);
         return dossier.IsLocked || !dossier.IsOpen || !dossier.IsActive || dossier.IsDeleted;
     }
+
+    /// <summary>
+    /// Rechte für Plan und «Fortsetzen» (3.8): Ausführen und Ansehen der Maske (beide Befehle liefern den Stand
+    /// des Transfers), dazu Auftrag und Dossier ändern. Meldet das erste fehlende Recht.
+    /// </summary>
+    internal static Result EnsureRunPermissions(ICurrentUser currentUser) =>
+        RentalPermissions.EnsurePermissions(
+            currentUser,
+            RentalPermissions.TransferView,
+            RentalPermissions.TransferEdit,
+            RentalPermissions.OrderEdit,
+            RentalPermissions.DossierEdit);
 
     /// <summary>Fehler des ersten nicht angeschlossenen Ports, sonst Erfolg (<c>null</c>: Port wird nicht gebraucht).</summary>
     internal static Result EnsurePorts(IWarehouseNames names, IRentOrderDirectory? orders, IRentDossierDirectory? dossiers)

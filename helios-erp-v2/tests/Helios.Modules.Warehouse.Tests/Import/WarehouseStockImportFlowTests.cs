@@ -80,7 +80,65 @@ public sealed class WarehouseStockImportFlowTests : IDisposable
         report.Counts["Vergleich: Artikel mit Summe ≠ decQtyTotal"].Should().Be(1, "Artikel 51: 2 statt 5");
         report.Issues.Should().Contain(issue => issue.Contains(WarehouseStockImportFlow.ItemDeviation, StringComparison.Ordinal) && issue.Contains("intItemID: 51", StringComparison.Ordinal));
         report.Issues.Should().Contain(issue => issue.Contains("fehlt in tblItem.json", StringComparison.Ordinal) && issue.Contains("intItemID: 77", StringComparison.Ordinal));
-        report.Issues.Should().Contain("Menge gesamt: gültige Zeilen im Export 12.50, übernommen 7.50.");
+        report.Issues.Should().Contain("Menge gesamt: gültige Zeilen im Export 12.50, übernommen 7.50, nicht übernommen 5.00.");
+    }
+
+    [Fact]
+    public async Task Nicht_uebernommener_Bestand_steht_mit_Menge_je_Artikel_und_Grund_im_Bericht()
+    {
+        var (_, report) = await RunAsync([]);
+
+        report.Issues.Should().Contain("Bestand nicht übernommen, Lagerhaus, Stockwerk oder Gestell: 1 Artikel, Menge 3.00 (intItemID: Menge – 50: 3.00).");
+        report.Issues.Should().Contain("Bestand nicht übernommen, Ort gelöscht: 1 Artikel, Menge 1.00 (intItemID: Menge – 50: 1.00).");
+        report.Issues.Should().Contain("Bestand nicht übernommen, Artikel fehlt: 1 Artikel, Menge 1.00 (intItemID: Menge – 77: 1.00).");
+        report.Issues.Should().NotContain(issue => issue.StartsWith("Bestand nicht übernommen, Ort fehlt", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Bestand_an_einem_mitgeloeschten_Fach_wird_mit_Menge_je_Artikel_gemeldet()
+    {
+        // Gestell 921 gelöscht, Fach 931 darunter nur mitgelöscht; Container 941 lebendig «nicht im Lager».
+        var locations = new WarehouseLocationIndex(
+        [
+            Entry(910, null, StorageLocationKind.Floor, "EG", 110, 10),
+            Entry(921, 910, StorageLocationKind.Rack, "R9", 121, 21, deleted: true),
+            Entry(931, 921, StorageLocationKind.Bin, "F31", 131, 31, deleted: true),
+            Entry(941, null, StorageLocationKind.Container, "C-41", 141, 41),
+            Entry(935, 910, StorageLocationKind.Bin, "F35", 135, 35, deleted: true),
+        ]);
+
+        var (flow, report) = await RunAsync(
+            [],
+            details:
+            [
+                Detail(1, 50, 2m, parent: 131),
+                Detail(2, 51, 1m, parent: 131),
+                Detail(3, 50, 0.5m, parent: 131),
+                Detail(4, 52, 4m, parent: 141),
+                Detail(5, 52, 1m, parent: 135),
+                Detail(6, 50, 3m, parent: 999),
+            ],
+            locations: locations);
+
+        flow.Created.Should().ContainSingle().Which.LocationId.Should().Be(new StorageLocationId(Id(941)), "der Bestand im lebendigen Container wird übernommen");
+        report.NotImported.Should().Be(5);
+        report.Issues.Should().Contain(issue =>
+            issue.Contains(WarehouseStockImportFlow.LocationUnderDeleted, StringComparison.Ordinal) && issue.EndsWith("(intDetailID: 1, 2, 3).", StringComparison.Ordinal));
+        report.Issues.Should().Contain(issue =>
+            issue.Contains(WarehouseStockImportFlow.LocationDeleted, StringComparison.Ordinal) && issue.EndsWith("(intDetailID: 5).", StringComparison.Ordinal));
+        report.Issues.Should().Contain("Bestand nicht übernommen, Ort unter gelöschtem Ort: 2 Artikel, Menge 3.50 (intItemID: Menge – 50: 2.50, 51: 1.00).");
+        report.Issues.Should().Contain("Bestand nicht übernommen, Ort gelöscht: 1 Artikel, Menge 1.00 (intItemID: Menge – 52: 1.00).");
+        report.Issues.Should().Contain("Bestand nicht übernommen, Ort fehlt: 1 Artikel, Menge 3.00 (intItemID: Menge – 50: 3.00).");
+        report.Issues.Should().Contain("Menge gesamt: gültige Zeilen im Export 11.50, übernommen 4.00, nicht übernommen 7.50.");
+    }
+
+    [Fact]
+    public async Task Nach_Lagerbuchungen_in_Helios_bricht_der_Befehl_vor_dem_Speichern_ab()
+    {
+        var act = () => RunAsync([], hasOwnMovements: true);
+
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*nur vor der Einführung*");
+        _saves.Should().Be(0);
     }
 
     [Fact]
@@ -111,10 +169,14 @@ public sealed class WarehouseStockImportFlowTests : IDisposable
 
     private async Task<(WarehouseStockImportFlow Flow, OrderImportReport Report)> RunAsync(
         IEnumerable<(StorageLocationId, Guid)> existing,
-        bool withItems = true)
+        bool withItems = true,
+        IEnumerable<Dictionary<string, object?>>? details = null,
+        WarehouseLocationIndex? locations = null,
+        bool hasOwnMovements = false)
     {
-        var details = _files.Write(
+        var detailPath = _files.Write(
             "tblWarehouseDetail.json",
+            details ??
             [
                 Detail(1, 50, 5m, parent: 130, created: "2021-01-05T08:00:00"),
                 Detail(2, 50, 0.5m, parent: 130, created: "2020-03-01T08:00:00"),
@@ -138,8 +200,9 @@ public sealed class WarehouseStockImportFlowTests : IDisposable
         {
             Run = run,
             Items = new Dictionary<int, Guid> { [50] = _item50, [51] = _item51, [52] = _item52 },
-            Locations = _locations,
+            Locations = locations ?? _locations,
             ExistingBalances = existing.ToHashSet(),
+            HasOwnMovements = hasOwnMovements,
             Persist = (_, _) =>
             {
                 _saves++;
@@ -147,7 +210,7 @@ public sealed class WarehouseStockImportFlowTests : IDisposable
             },
         };
 
-        await flow.RunAsync(details, items, CancellationToken.None);
+        await flow.RunAsync(detailPath, items, CancellationToken.None);
         return (flow, report);
     }
 

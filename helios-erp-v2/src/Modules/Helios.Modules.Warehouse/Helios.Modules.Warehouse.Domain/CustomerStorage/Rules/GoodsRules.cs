@@ -99,6 +99,7 @@ public static class GoodsRules
 
     /// <summary>
     /// «Einlagerung» am Gut (R-KL-27): nur an Lager (A-KL-22), Menge grösser als 0; Journal Typ 1 nach dem Lagerort.
+    /// Die leere Ersteinlagerung setzt <see cref="CustomerGood.AddQuantity"/>.
     /// </summary>
     public static GoodsChange AddQuantity(GoodState state, decimal quantity)
     {
@@ -150,18 +151,26 @@ public static class GoodsRules
             new GoodsMovementResult(GoodsMovement.Remove, Math.Max(0m, state.Balance), state.LocationId, null, true));
     }
 
-    /// <summary>R-KL-32: Löschen nur ohne Bestand, d. h. nicht an Lager («Eintrag ist gesperrt!»).</summary>
+    /// <summary>
+    /// R-KL-32: Löschen nur ohne Bestand (<see cref="GoodState.Balance"/> ≤ 0, Original <c>decSaldo &gt; 0</c> sperrt,
+    /// <c>MG:339</c>), sonst «Eintrag ist gesperrt!». Ein Gut an Lager ohne Bestand (Altdaten) verlässt vorher den
+    /// Lagerort (<see cref="RemoveAll"/>).
+    /// </summary>
     public static bool CanDelete(GoodState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return !state.IsStored;
+        return state.Balance <= 0m;
     }
 
-    /// <summary>R-KL-33: Transfer zu einem anderen Kunden nur ohne Bestand, d. h. nicht an Lager (F-KL-21).</summary>
+    /// <summary>
+    /// R-KL-33: Transfer zu einem anderen Kunden nur ohne Bestand (<see cref="GoodState.Balance"/> ≤ 0; Original
+    /// <c>decSaldo = 0</c>, <c>MG:230</c>), gesperrte Güter werden gemeldet (F-KL-21). Ein Gut an Lager ohne Bestand
+    /// verlässt vorher den Lagerort, sonst ergäbe die Rücknahme 0 beim neuen Kunden einen Bestand.
+    /// </summary>
     public static bool CanTransfer(GoodState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return !state.IsStored;
+        return state.Balance <= 0m;
     }
 
     /// <summary>R-KL-31: Die Menge ändert sich im Stamm nur, solange das Gut nicht an Lager ist (berichtigt F-KL-15).</summary>

@@ -347,8 +347,26 @@ public sealed class GetWarehousePositionsHandler(IOrderWarehouseStore store, ICu
 /// (Preisliste des Auftrags, sonst des Kunden, sonst Standardpreisliste; Stichtag Auftragsdatum) und
 /// Status 21; das Ergebnis nennt dann die neue Position. Danach rechnet der Auftrag neu. Ist der
 /// Artikelkatalog nicht angeschlossen, wird ein Aufruf mit Ersatz ganz abgelehnt.
-/// Gleichzeitige Aufrufe mit derselben Bewegung scheitern am eindeutigen Index
-/// (<c>tenant_id</c>, <c>movement_id</c>); die Wiederholung meldet sie dann als schon erfasst.
+/// <para>
+/// Zwei Schritte: Zuerst prüft der Befehl alle Bewegungen und liest alles, was er braucht (Positionen,
+/// Etappen, Aufträge, Momentaufnahmen, Preise, Reihenfolgen); scheitert dabei ein Port, etwa die
+/// Preisfindung, ist noch nichts geändert. Erst danach ändert er. Scheitert er danach (Regel des Modells,
+/// Fehler), verwirft er alle noch nicht gespeicherten Änderungen des Auftrags
+/// (<see cref="IOrderWarehouseStore.DiscardUnsavedChanges"/>): Das Lager ruft ihn über ISender aus einer
+/// Lagerbuchung, die auch bei einer gescheiterten Nachmeldung gespeichert wird (Entwurf Lager 5,
+/// Schritt c); ihre Klammer speicherte sonst einen Teilstand des Auftrags mit.
+/// </para>
+/// <para>
+/// Eine Rücknahme, von der nach R-L33 nichts abzuziehen ist (gelieferte Menge 0), gilt als angewendet
+/// (<c>Applied = true</c>) und wird mit der wirksamen Menge 0 festgehalten: So zieht eine spätere
+/// Wiederholung derselben Bewegung auch nach einer neuen Lieferung nichts ab.
+/// </para>
+/// <para>
+/// Gleichzeitige Aufrufe mit derselben Bewegung scheitern beim Speichern am eindeutigen Index
+/// (<c>tenant_id</c>, <c>movement_id</c>). Das Lager wiederholt dann nicht im selben Scope: Die Bewegung
+/// bleibt mit <c>OrderSync = 1</c> stehen, der Abgleich meldet sie in einem eigenen Scope erneut, und der
+/// Auftrag nennt sie dort schon erfasst.
+/// </para>
 /// </remarks>
 /// <param name="Deliveries">1 bis 200 Bewegungen.</param>
 public sealed record RecordWarehouseDeliveries(IReadOnlyList<WarehouseDeliveryInput> Deliveries)
@@ -368,6 +386,7 @@ public sealed class RecordWarehouseDeliveriesValidator : AbstractValidator<Recor
             delivery.RuleFor(row => row.PositionId).NotEmpty();
             delivery.RuleFor(row => row.QuantityDelta)
                 .NotEqual(0m)
+                .WithMessage(OrderWarehouseRules.ZeroQuantityMessage)
                 .Must(OrderTaskRules.IsQuantity)
                 .WithMessage(OrderTaskRules.NumberMessage);
             delivery.RuleFor(row => row.SubstituteItemId)
@@ -403,6 +422,22 @@ public sealed class RecordWarehouseDeliveriesHandler(
     private readonly Dictionary<OrderEntryId, List<OrderPosition>> _recalculate = [];
     private readonly List<OrderTaskId> _changedTasks = [];
 
+    /// <summary>Art einer geprüften Änderung.</summary>
+    private enum ChangeKind
+    {
+        /// <summary>Lieferung an die Position (R-L28).</summary>
+        Deliver,
+
+        /// <summary>Rücknahme (R-L33).</summary>
+        Return,
+
+        /// <summary>Ersatz ohne bisherige Lieferung: Die Position ersetzt ihren Artikel (R-L30).</summary>
+        ReplaceItem,
+
+        /// <summary>Ersatz nach einer Lieferung: neue Position als Kopie (R-L30).</summary>
+        Copy,
+    }
+
     public async Task<Result<IReadOnlyList<WarehouseDeliveryResultDto>>> Handle(RecordWarehouseDeliveries command, CancellationToken cancellationToken)
     {
         var signedIn = OrderSupport.EnsureSignedIn(currentUser);
@@ -429,30 +464,30 @@ public sealed class RecordWarehouseDeliveriesHandler(
             return Result.Fail<IReadOnlyList<WarehouseDeliveryResultDto>>(IntegrationErrors.Unavailable(OrderWarehouseRules.ItemCatalogPort));
         }
 
-        // (c) Eigene Änderungen, je Bewegung.
+        // (b) Prüfen und alles lesen, was die Änderungen brauchen; hier wird noch nichts geändert.
+        IReadOnlyList<PlannedDelivery> plan;
         try
         {
-            var results = new List<WarehouseDeliveryResultDto>(command.Deliveries.Count);
-            foreach (var delivery in command.Deliveries)
+            var planned = await PlanAsync(command.Deliveries, recorded, stored, cancellationToken);
+            if (planned.IsFailed)
             {
-                if (recorded.TryGetValue(delivery.MovementId, out var earlier))
-                {
-                    results.Add(new WarehouseDeliveryResultDto(delivery.MovementId, earlier, false, null));
-                    continue;
-                }
+                return Result.Fail<IReadOnlyList<WarehouseDeliveryResultDto>>(planned.Errors);
+            }
 
-                var outcome = await ApplyAsync(delivery, stored, cancellationToken);
-                if (outcome.IsFailed)
-                {
-                    return Result.Fail<IReadOnlyList<WarehouseDeliveryResultDto>>(outcome.Errors);
-                }
+            plan = planned.Value;
+        }
+        catch (DomainException exception)
+        {
+            return Result.Fail<IReadOnlyList<WarehouseDeliveryResultDto>>(BusinessRuleError.FromException(exception));
+        }
 
-                if (outcome.Value.Applied)
-                {
-                    recorded[delivery.MovementId] = outcome.Value.PositionId;
-                }
-
-                results.Add(outcome.Value);
+        // (c) Eigene Änderungen. Scheitern sie, bleibt nichts davon verfolgt (siehe Befehl).
+        try
+        {
+            var results = new List<WarehouseDeliveryResultDto>(plan.Count);
+            foreach (var step in plan)
+            {
+                results.Add(step.Change is { } change ? await ApplyAsync(step.Delivery, change, cancellationToken) : step.Result!);
             }
 
             foreach (var (orderId, added) in _recalculate)
@@ -469,9 +504,24 @@ public sealed class RecordWarehouseDeliveriesHandler(
         }
         catch (DomainException exception)
         {
+            store.DiscardUnsavedChanges();
             return Result.Fail<IReadOnlyList<WarehouseDeliveryResultDto>>(BusinessRuleError.FromException(exception));
         }
+        catch
+        {
+            store.DiscardUnsavedChanges();
+            throw;
+        }
     }
+
+    /// <summary>
+    /// R-L33: Die gelieferte Menge sinkt um den Betrag der Rücknahme, nicht unter 0; eine schon negative
+    /// Menge (Altdaten) bleibt.
+    /// </summary>
+    /// <param name="delivered">Gelieferte Menge vorher.</param>
+    /// <param name="delta">Die negative Menge der Rücknahme.</param>
+    internal static decimal ReturnedQuantity(decimal delivered, decimal delta) =>
+        Math.Max(Math.Min(delivered, 0m), delivered + delta);
 
     /// <summary>Jeder Aufruf beginnt mit leeren Zwischenspeichern (die Klasse ist ohnehin je Anfrage neu).</summary>
     private void Reset()
@@ -484,10 +534,49 @@ public sealed class RecordWarehouseDeliveriesHandler(
         _changedTasks.Clear();
     }
 
-    /// <summary>Wendet eine Bewegung an oder nennt den Grund der Ablehnung.</summary>
-    private async Task<Result<WarehouseDeliveryResultDto>> ApplyAsync(
+    /// <summary>
+    /// Schritt (b): prüft die Bewegungen der Reihe nach und liest alles, was ihre Änderungen brauchen. Den
+    /// Stand jeder Position (gelieferte Menge, Artikel) führt er dabei so nach, wie die vorangehenden
+    /// Bewegungen desselben Aufrufs ihn ändern werden; geändert wird nichts.
+    /// </summary>
+    private async Task<Result<IReadOnlyList<PlannedDelivery>>> PlanAsync(
+        IReadOnlyList<WarehouseDeliveryInput> deliveries,
+        Dictionary<Guid, Guid> recorded,
+        IReadOnlyDictionary<Guid, WarehousePositionDto> stored,
+        CancellationToken cancellationToken)
+    {
+        var plan = new List<PlannedDelivery>(deliveries.Count);
+        var states = new Dictionary<OrderPositionId, PlannedState>();
+        foreach (var delivery in deliveries)
+        {
+            if (recorded.TryGetValue(delivery.MovementId, out var earlier))
+            {
+                plan.Add(new PlannedDelivery(delivery, new WarehouseDeliveryResultDto(delivery.MovementId, earlier, false, null), null));
+                continue;
+            }
+
+            var step = await PlanOneAsync(delivery, stored, states, cancellationToken);
+            if (step.IsFailed)
+            {
+                return Result.Fail<IReadOnlyList<PlannedDelivery>>(step.Errors);
+            }
+
+            if (step.Value.Change is { } change)
+            {
+                recorded[delivery.MovementId] = change.TargetId.Value;
+            }
+
+            plan.Add(step.Value);
+        }
+
+        return Result.Ok<IReadOnlyList<PlannedDelivery>>(plan);
+    }
+
+    /// <summary>Prüft eine Bewegung: die geplante Änderung oder der Grund der Ablehnung.</summary>
+    private async Task<Result<PlannedDelivery>> PlanOneAsync(
         WarehouseDeliveryInput delivery,
         IReadOnlyDictionary<Guid, WarehousePositionDto> stored,
+        Dictionary<OrderPositionId, PlannedState> states,
         CancellationToken cancellationToken)
     {
         if (!stored.TryGetValue(delivery.PositionId, out var row))
@@ -508,129 +597,127 @@ public sealed class RecordWarehouseDeliveriesHandler(
             return Rejected(delivery, OrderWarehouseRules.PositionClosed);
         }
 
+        if (!states.TryGetValue(position.Id, out var state))
+        {
+            state = new PlannedState(position.DeliveredQuantity, position.ItemId);
+        }
+
+        if (delivery.QuantityDelta < 0m)
+        {
+            states[position.Id] = state with { Delivered = ReturnedQuantity(state.Delivered, delivery.QuantityDelta) };
+            return Planned(delivery, new PlannedChange(ChangeKind.Return, position, task, order));
+        }
+
+        if (delivery.SubstituteItemId is not { } substituteId || substituteId == state.ItemId)
+        {
+            states[position.Id] = state with { Delivered = state.Delivered + delivery.QuantityDelta };
+            return Planned(delivery, new PlannedChange(ChangeKind.Deliver, position, task, order));
+        }
+
+        var snapshot = await catalog.GetAsync(substituteId, order.Language, cancellationToken);
+        if (snapshot is null)
+        {
+            return Rejected(delivery, OrderWarehouseRules.SubstituteUnknown);
+        }
+
+        var item = snapshot.ToPositionItem();
+        if (PriceLineKinds.FromItemGroup(item.GroupTypeNumber, item.IsWarehouseRent) != position.Kind)
+        {
+            return Rejected(delivery, OrderWarehouseRules.SubstituteKindMismatch);
+        }
+
+        if (state.Delivered == 0m)
+        {
+            states[position.Id] = new PlannedState(delivery.QuantityDelta, substituteId);
+            return Planned(delivery, new PlannedChange(ChangeKind.ReplaceItem, position, task, order, item));
+        }
+
+        // Kopie: Preis und Reihenfolge jetzt lesen; die Quelle bleibt, wie sie ist.
+        var price = await UnitPriceAsync(item.ItemId, order, cancellationToken);
+        if (price.IsFailed)
+        {
+            return Result.Fail<PlannedDelivery>(price.Errors);
+        }
+
+        var sequence = await NextSequenceAsync(task.Id, cancellationToken);
+        return Planned(delivery, new PlannedChange(ChangeKind.Copy, position, task, order, item, OrderPositionId.New(), sequence, price.Value));
+    }
+
+    /// <summary>Schritt (c): wendet eine geprüfte Bewegung an und hält sie fest.</summary>
+    private async Task<WarehouseDeliveryResultDto> ApplyAsync(WarehouseDeliveryInput delivery, PlannedChange change, CancellationToken cancellationToken)
+    {
+        var position = change.Position;
         var target = position;
-        var sourceChanged = true;
-        decimal effective;
-        if (delivery.QuantityDelta > 0m)
+        var quantity = delivery.QuantityDelta;
+        decimal effective = quantity;
+        switch (change.Kind)
         {
-            if (delivery.SubstituteItemId is { } substituteId && substituteId != position.ItemId)
+            case ChangeKind.Return:
             {
-                var substituted = await SubstituteAsync(delivery, substituteId, position, task, order, cancellationToken);
-                if (substituted.IsFailed)
-                {
-                    return Result.Fail<WarehouseDeliveryResultDto>(substituted.Errors);
-                }
-
-                if (substituted.Value.Rule is { } rule)
-                {
-                    return Rejected(delivery, rule);
-                }
-
-                target = substituted.Value.Target!;
-                sourceChanged = ReferenceEquals(target, position);
-            }
-            else
-            {
-                Deliver(position, delivery.QuantityDelta);
+                var before = position.DeliveredQuantity;
+                var after = ReturnedQuantity(before, quantity);
+                position.SetDeliveredQuantity(after);
+                positions.Update(position);
+                effective = after - before;
+                break;
             }
 
-            task.RaiseStatus(OrderStatusRules.WarehouseIssued);
-            tasks.Update(task);
-            effective = delivery.QuantityDelta;
-        }
-        else
-        {
-            var before = position.DeliveredQuantity;
-            var after = ReturnedQuantity(before, delivery.QuantityDelta);
-            position.SetDeliveredQuantity(after);
-            effective = after - before;
+            case ChangeKind.ReplaceItem:
+                position.ReplaceItem(change.Item!);
+                Deliver(position, quantity);
+                positions.Update(position);
+                MarkForRecalculation(change.Order, added: null);
+                break;
+
+            case ChangeKind.Copy:
+            {
+                var unitPrice = change.CopyUnitPrice;
+                target = OrderPosition.Create(
+                    change.CopyId,
+                    change.Order.Id,
+                    change.Task.Id,
+                    change.CopySequence,
+                    change.Item!,
+                    position.ToData() with
+                    {
+                        Quantity = quantity,
+                        UnitPrice = unitPrice,
+                        UnitPriceForeign = OrderPricingMapping.ForeignUnitPrice(unitPrice, OrderPricingTerms.Of(change.Order)),
+                    });
+                Deliver(target, quantity);
+                await positions.AddAsync(target, cancellationToken);
+                MarkForRecalculation(change.Order, target);
+                break;
+            }
+
+            default:
+                Deliver(position, quantity);
+                positions.Update(position);
+                break;
         }
 
-        if (sourceChanged)
+        if (change.Kind != ChangeKind.Return)
         {
-            positions.Update(position);
+            change.Task.RaiseStatus(OrderStatusRules.WarehouseIssued);
+            tasks.Update(change.Task);
         }
 
-        if (!_changedTasks.Contains(task.Id))
+        if (!_changedTasks.Contains(change.Task.Id))
         {
-            _changedTasks.Add(task.Id);
+            _changedTasks.Add(change.Task.Id);
         }
 
         await store.AddDeliveryAsync(
             OrderWarehouseDelivery.Record(OrderWarehouseDeliveryId.New(), delivery.MovementId, target.Id, effective, clock.UtcNow),
             cancellationToken);
-        return Result.Ok(new WarehouseDeliveryResultDto(delivery.MovementId, target.Id.Value, true, null));
+        return new WarehouseDeliveryResultDto(delivery.MovementId, target.Id.Value, true, null);
     }
-
-    /// <summary>
-    /// R-L33: Die gelieferte Menge sinkt um den Betrag der Rücknahme, nicht unter 0; eine schon negative
-    /// Menge (Altdaten) bleibt.
-    /// </summary>
-    /// <param name="delivered">Gelieferte Menge vorher.</param>
-    /// <param name="delta">Die negative Menge der Rücknahme.</param>
-    internal static decimal ReturnedQuantity(decimal delivered, decimal delta) =>
-        Math.Max(Math.Min(delivered, 0m), delivered + delta);
 
     /// <summary>R-L28: gelieferte Menge + Menge, Status auf 21 angehoben (berichtigt F-L04: nie gesenkt).</summary>
     private static void Deliver(OrderPosition position, decimal quantity)
     {
         position.SetDeliveredQuantity(position.DeliveredQuantity + quantity);
         position.RaiseStatus(OrderStatusRules.WarehouseIssued);
-    }
-
-    /// <summary>R-L30: Ersatzartikel; liefert die Position, an der die Lieferung wirkte, oder den Grund der Ablehnung.</summary>
-    private async Task<Result<SubstituteOutcome>> SubstituteAsync(
-        WarehouseDeliveryInput delivery,
-        Guid substituteId,
-        OrderPosition position,
-        OrderTask task,
-        OrderEntry order,
-        CancellationToken cancellationToken)
-    {
-        var snapshot = await catalog.GetAsync(substituteId, order.Language, cancellationToken);
-        if (snapshot is null)
-        {
-            return Result.Ok(new SubstituteOutcome(null, OrderWarehouseRules.SubstituteUnknown));
-        }
-
-        var item = snapshot.ToPositionItem();
-        if (PriceLineKinds.FromItemGroup(item.GroupTypeNumber, item.IsWarehouseRent) != position.Kind)
-        {
-            return Result.Ok(new SubstituteOutcome(null, OrderWarehouseRules.SubstituteKindMismatch));
-        }
-
-        if (position.DeliveredQuantity == 0m)
-        {
-            position.ReplaceItem(item);
-            Deliver(position, delivery.QuantityDelta);
-            MarkForRecalculation(order, added: null);
-            return Result.Ok(new SubstituteOutcome(position, null));
-        }
-
-        var price = await UnitPriceAsync(item.ItemId, order, cancellationToken);
-        if (price.IsFailed)
-        {
-            return Result.Fail<SubstituteOutcome>(price.Errors);
-        }
-
-        var unitPrice = price.Value;
-        var copy = OrderPosition.Create(
-            OrderPositionId.New(),
-            order.Id,
-            task.Id,
-            await NextSequenceAsync(task.Id, cancellationToken),
-            item,
-            position.ToData() with
-            {
-                Quantity = delivery.QuantityDelta,
-                UnitPrice = unitPrice,
-                UnitPriceForeign = OrderPricingMapping.ForeignUnitPrice(unitPrice, OrderPricingTerms.Of(order)),
-            });
-        Deliver(copy, delivery.QuantityDelta);
-        await positions.AddAsync(copy, cancellationToken);
-        _positions[copy.Id] = copy;
-        MarkForRecalculation(order, copy);
-        return Result.Ok(new SubstituteOutcome(copy, null));
     }
 
     /// <summary>
@@ -728,11 +815,42 @@ public sealed class RecordWarehouseDeliveriesHandler(
         return order;
     }
 
-    private static Result<WarehouseDeliveryResultDto> Rejected(WarehouseDeliveryInput delivery, string rule) =>
-        Result.Ok(new WarehouseDeliveryResultDto(delivery.MovementId, delivery.PositionId, false, rule));
+    private static Result<PlannedDelivery> Rejected(WarehouseDeliveryInput delivery, string rule) =>
+        Result.Ok(new PlannedDelivery(delivery, new WarehouseDeliveryResultDto(delivery.MovementId, delivery.PositionId, false, rule), null));
 
-    /// <summary>Ergebnis eines Ersatzes: die Position, an der die Lieferung wirkte, oder der Grund der Ablehnung.</summary>
-    private sealed record SubstituteOutcome(OrderPosition? Target, string? Rule);
+    private static Result<PlannedDelivery> Planned(WarehouseDeliveryInput delivery, PlannedChange change) =>
+        Result.Ok(new PlannedDelivery(delivery, null, change));
+
+    /// <summary>Stand einer Position nach den vorangehenden Bewegungen desselben Aufrufs (Schritt b).</summary>
+    /// <param name="Delivered">Gelieferte Menge.</param>
+    /// <param name="ItemId">Artikel (nach einem Ersatz ohne Lieferung der Ersatz).</param>
+    private readonly record struct PlannedState(decimal Delivered, Guid ItemId);
+
+    /// <summary>Eine geprüfte Bewegung: schon das Ergebnis (erfasst oder abgelehnt) oder die Änderung.</summary>
+    private sealed record PlannedDelivery(WarehouseDeliveryInput Delivery, WarehouseDeliveryResultDto? Result, PlannedChange? Change);
+
+    /// <summary>Eine geprüfte Änderung mit allem, was sie braucht.</summary>
+    /// <param name="Kind">Art der Änderung.</param>
+    /// <param name="Position">Die gemeldete Position.</param>
+    /// <param name="Task">Ihre Etappe.</param>
+    /// <param name="Order">Ihr Auftrag.</param>
+    /// <param name="Item">Momentaufnahme des Ersatzartikels (Ersatz und Kopie).</param>
+    /// <param name="CopyId">Id der neuen Position (Kopie).</param>
+    /// <param name="CopySequence">Reihenfolge der neuen Position (Kopie).</param>
+    /// <param name="CopyUnitPrice">Preis der neuen Position nach AE R-27 (Kopie).</param>
+    private sealed record PlannedChange(
+        ChangeKind Kind,
+        OrderPosition Position,
+        OrderTask Task,
+        OrderEntry Order,
+        OrderPositionItem? Item = null,
+        OrderPositionId CopyId = default,
+        int CopySequence = 0,
+        decimal CopyUnitPrice = 0m)
+    {
+        /// <summary>Die Position, an der die Bewegung wirkt.</summary>
+        public OrderPositionId TargetId => Kind == ChangeKind.Copy ? CopyId : Position.Id;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -832,6 +950,9 @@ public static class OrderWarehouseRules
 
     /// <summary>Meldung einer ungültigen Suche der Liste R-L27.</summary>
     public const string SearchMessage = "Bitte eine Auftragsnummer eingeben, z. B. 150-00123 oder 150-00123-M2.";
+
+    /// <summary>Meldung einer Bewegung mit der Menge 0.</summary>
+    public const string ZeroQuantityMessage = "Die Menge der Bewegung darf nicht 0 sein (über 0 Lieferung, unter 0 Rücknahme).";
 }
 
 /// <summary>

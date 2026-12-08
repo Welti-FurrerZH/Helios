@@ -33,7 +33,8 @@ export interface LocationTreePaneProps {
   canDropOn: (targetId: string) => boolean
   /** `null`: Ziehen gesperrt (ohne Recht). */
   onDragLocation: ((event: ReactPointerEvent<Element>, node: LocationNode) => void) | null
-  onDragContent: (event: ReactPointerEvent<Element>, row: ContentRow) => void
+  /** Bestand ziehen (Umlagern, Reiter «Artikel-Lagerung»); `null`: gesperrt (ohne Recht), wie in der Inhaltsliste. */
+  onDragContent: ((event: ReactPointerEvent<Element>, row: ContentRow) => void) | null
 }
 
 export function LocationTreePane(props: LocationTreePaneProps) {
@@ -143,7 +144,7 @@ function ContentBranch(props: LocationTreePaneProps & { locationId: string; leve
       {rows.map((row) => (
         <div
           key={row.id}
-          onPointerDown={row.rowKind === 'stock' ? (event) => props.onDragContent(event, row) : undefined}
+          onPointerDown={props.onDragContent && row.rowKind === 'stock' ? (event) => props.onDragContent?.(event, row) : undefined}
         >
           <TreeItem
             level={level}

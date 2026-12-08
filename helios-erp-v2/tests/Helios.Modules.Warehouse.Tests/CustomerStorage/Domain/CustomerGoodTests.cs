@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Helios.Modules.Warehouse.Domain.CustomerStorage;
+using Helios.Modules.Warehouse.Domain.CustomerStorage.Rules;
 using Helios.Modules.Warehouse.Domain.Locations;
 using Helios.Modules.Warehouse.Domain.Rental;
 using Helios.Shared.Domain.Exceptions;
@@ -178,15 +179,34 @@ public sealed class CustomerGoodTests
     [Fact]
     public void Einlagerung_am_Gut_nur_an_Lager_berichtigt_A_KL_22()
     {
-        var notStored = () => NewGood().AddQuantity(1m);
+        var notStored = () => NewGood().AddQuantity(1m, Day);
         var good = StoredGood(quantity: 3m);
 
-        var movement = good.AddQuantity(2m);
+        var movement = good.AddQuantity(2m, Day.AddDays(3));
 
         notStored.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.GoodNotStored);
         movement.Should().Be(new GoodsMovementResult(GoodsMovement.StoreIn, 2m, null, LocationA, false));
         good.Quantity.Should().Be(5m);
         good.Balance.Should().Be(5m);
+        good.StoredSince.Should().Be(Day, "eine gesetzte Ersteinlagerung bleibt");
+    }
+
+    [Fact]
+    public void Einlagerung_am_Gut_setzt_eine_leere_Ersteinlagerung_der_Altdaten_auf_heute()
+    {
+        // usp_CUST_SaveCustRentGoods.sql:245: Typ 1 setzt dtmDateEntered = GETDATE(), wenn es 01.01.1900 ist.
+        var added = LegacyStoredGood(quantity: 3m, returned: 0m);
+        var booked = LegacyStoredGood(quantity: 3m, returned: 0m);
+        var removed = LegacyStoredGood(quantity: 3m, returned: 0m);
+
+        added.AddQuantity(2m, Day);
+        booked.Book(GoodsBookingKind.StoreIn, 1m, Day.AddDays(1));
+        removed.Book(GoodsBookingKind.Remove, 1m, Day);
+
+        added.StoredSince.Should().Be(Day);
+        booked.StoredSince.Should().Be(Day.AddDays(1));
+        removed.StoredSince.Should().BeNull("die Auslagerung setzt keine Ersteinlagerung");
+        added.Quantity.Should().Be(5m);
     }
 
     [Fact]
@@ -265,9 +285,9 @@ public sealed class CustomerGoodTests
     {
         var good = StoredGood(quantity: 5m);
 
-        var half = () => good.Book(GoodsBookingKind.StoreIn, 1.5m);
-        var storeIn = good.Book(GoodsBookingKind.StoreIn, 2m);
-        var remove = good.Book(GoodsBookingKind.Remove, 7m);
+        var half = () => good.Book(GoodsBookingKind.StoreIn, 1.5m, Day);
+        var storeIn = good.Book(GoodsBookingKind.StoreIn, 2m, Day);
+        var remove = good.Book(GoodsBookingKind.Remove, 7m, Day);
 
         half.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.QuantityNotWhole);
         storeIn.Movement.Should().Be(GoodsMovement.StoreIn);
@@ -289,7 +309,7 @@ public sealed class CustomerGoodTests
         locked.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.GoodLocked);
         same.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.TransferSameCustomer);
         empty.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(CustomerStorageRuleNames.CustomerRequired);
-        free.TransferTo(OtherCustomerId);
+        free.TransferTo(OtherCustomerId).Should().Be(GoodsRules.NoMovement, "ein Gut nicht an Lager bewegt sich nicht");
         free.CustomerId.Should().Be(OtherCustomerId);
         free.RentAccountLineId.Should().BeNull();
         free.ReturnedQuantity.Should().Be(0m);
@@ -297,7 +317,28 @@ public sealed class CustomerGoodTests
     }
 
     [Fact]
-    public void Loeschen_ist_an_Lager_gesperrt_R_KL_32()
+    public void Transfer_eines_Altguts_an_Lager_ohne_Bestand_lagert_es_zuerst_mit_Menge_0_aus()
+    {
+        // Original (MG:230): Saldo 0 → Kunde neu, Rücknahme 0, der Ort bleibt; beim neuen Kunden entstünde Bestand 5.
+        var good = LegacyStoredGood(quantity: 5m, returned: 5m);
+
+        var release = good.TransferTo(OtherCustomerId);
+        var entry = GoodsJournalEntry.Record(good, null, release, "Auslagerung: Sofa", Day, Now, UserId);
+
+        release.Should().Be(new GoodsMovementResult(GoodsMovement.Remove, 0m, LocationB, null, true) { CustomerId = CustomerId, RentAccountLineId = Line });
+        good.CustomerId.Should().Be(OtherCustomerId);
+        good.IsStored.Should().BeFalse();
+        good.Balance.Should().Be(0m, "der Transfer erzeugt keinen Bestand");
+        good.ReturnedQuantity.Should().Be(0m);
+        good.RentAccountLineId.Should().BeNull();
+        good.Quantity.Should().Be(5m, "die Menge bleibt");
+        entry.CustomerId.Should().Be(CustomerId, "die Auslagerung gehört noch dem bisherigen Kunden");
+        entry.Quantity.Should().Be(0m);
+        entry.FromLocationId.Should().Be(LocationB);
+    }
+
+    [Fact]
+    public void Loeschen_ist_mit_Bestand_gesperrt_R_KL_32()
     {
         var stored = StoredGood();
 
@@ -309,7 +350,26 @@ public sealed class CustomerGoodTests
                 && error.Message.Contains("Eintrag ist gesperrt!", StringComparison.Ordinal)
                 && error.Message.Contains("Etikett 12", StringComparison.Ordinal)
                 && error.Message.Contains("Sofa", StringComparison.Ordinal));
-        NewGood().Invoking(good => good.EnsureDeletable()).Should().NotThrow();
+        stored.IsStored.Should().BeTrue();
+        NewGood().EnsureDeletable().Should().Be(GoodsRules.NoMovement);
+    }
+
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(0, 0)]
+    [InlineData(1, 3)]
+    public void Loeschen_eines_Altguts_an_Lager_ohne_Bestand_lagert_es_zuerst_mit_Menge_0_aus(int quantity, int returned)
+    {
+        // Original (MG:339): gesperrt nur bei Saldo > 0; auch mit Menge 0 eingelagerte Altgüter lassen sich löschen.
+        var good = LegacyStoredGood(quantity, returned);
+
+        var release = good.EnsureDeletable();
+
+        release.Should().Be(new GoodsMovementResult(GoodsMovement.Remove, 0m, LocationB, null, true));
+        release.CustomerId.Should().BeNull("der Kunde bleibt der des Guts");
+        good.IsStored.Should().BeFalse("sonst bliebe der Ort belegt");
+        good.ReturnedQuantity.Should().Be(0m);
+        good.CustomerId.Should().Be(CustomerId);
     }
 
     [Fact]

@@ -47,10 +47,15 @@ export function beginPointerDrag(start: PointerStart, handlers: PointerDragHandl
   let dragging = false
   let done = false
 
-  try {
-    target.setPointerCapture(pointerId)
-  } catch {
-    // Ohne Bindung an die Quelle laufen die Ereignisse weiter über das Fenster.
+  // Den Zeiger erst binden, wenn wirklich gezogen wird: Ein gebundener Zeiger lenkt im Browser auch
+  // den folgenden Klick auf die Quelle um. Hängt die Quelle um ein anklickbares Element (Zeile im
+  // Lagerbaum, Liste), käme ein einfacher Klick sonst nie bei diesem an.
+  const capture = () => {
+    try {
+      target.setPointerCapture(pointerId)
+    } catch {
+      // Ohne Bindung an die Quelle laufen die Ereignisse weiter über das Fenster.
+    }
   }
 
   const finish = () => {
@@ -59,10 +64,12 @@ export function beginPointerDrag(start: PointerStart, handlers: PointerDragHandl
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onCancel)
     window.removeEventListener('keydown', onKeyDown, true)
-    try {
-      target.releasePointerCapture(pointerId)
-    } catch {
-      // Die Quelle ist nicht mehr eingehängt oder hält den Zeiger nicht mehr.
+    if (dragging) {
+      try {
+        target.releasePointerCapture(pointerId)
+      } catch {
+        // Die Quelle ist nicht mehr eingehängt oder hält den Zeiger nicht mehr.
+      }
     }
   }
 
@@ -77,6 +84,7 @@ export function beginPointerDrag(start: PointerStart, handlers: PointerDragHandl
         return
       }
       dragging = true
+      capture()
       handlers.onStart?.(event)
     }
     handlers.onMove(dx, dy, event)

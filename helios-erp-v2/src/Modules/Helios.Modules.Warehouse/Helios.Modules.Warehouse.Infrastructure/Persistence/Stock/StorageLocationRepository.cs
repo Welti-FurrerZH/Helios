@@ -128,6 +128,20 @@ internal sealed class StorageLocationRepository(WarehouseDbContext context) : IS
         }
     }
 
+    public void Touch(StorageLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        var entry = context.Entry(location);
+        if (entry.State == EntityState.Detached)
+        {
+            Locations.Update(location);
+        }
+        else if (entry.State == EntityState.Unchanged)
+        {
+            entry.State = EntityState.Modified;
+        }
+    }
+
     public void Remove(StorageLocation location)
     {
         ArgumentNullException.ThrowIfNull(location);

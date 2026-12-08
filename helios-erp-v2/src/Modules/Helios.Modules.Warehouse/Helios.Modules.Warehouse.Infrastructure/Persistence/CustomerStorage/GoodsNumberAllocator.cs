@@ -51,17 +51,9 @@ internal sealed class GoodsNumberAllocator(WarehouseDbContext context, Warehouse
 
         var key = WarehouseCounterKeys.GoodsLabel(customerId, isCrate);
         var first = await store.ReserveAsync(key, Math.Max(from - 1, highest), count, ct).ConfigureAwait(false);
-        var last = first + count - 1;
-        if (first < from || last > to)
-        {
-            throw new BusinessRuleViolationException(
-                CustomerStorageRuleNames.LabelRangeExhausted,
-                isCrate
-                    ? "Die Etiketten-Nr. der Kisten dieses Kunden sind aufgebraucht."
-                    : $"Die Etiketten-Nr. der Objekte dieses Kunden reichen nur bis {to}; bitte Kisten verwenden oder Nummern von Hand vergeben.");
-        }
 
-        return Enumerable.Range((int)first, count).ToList();
+        // Bereichsprüfung (Kistenbereich ab 600'000) als reine, getestete Funktion.
+        return LabelNumbers.Block(first, count, isCrate);
     }
 
     /// <summary>«Nr.» aller Güter des Mandanten, auch gelöschter.</summary>

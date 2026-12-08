@@ -354,7 +354,7 @@ export function WarehousePage({ active, onDirtyChange }: ScreenProps) {
               drag={drag}
               canDropOn={dropAllowed}
               onDragLocation={canEdit ? dragLocation : null}
-              onDragContent={dragContent}
+              onDragContent={canEdit ? dragContent : null}
             />
           </SidePane>
         )}

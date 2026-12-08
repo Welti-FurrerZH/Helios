@@ -22,7 +22,7 @@ internal sealed class OrderCustomerStorageStore(OrderDbContext context) : IOrder
     private const string EscapeCharacter = "\\";
 
     public async Task<PagedResult<StorageRentOrderDto>> SearchOrdersAsync(
-        StorageRentOrderCriteria criteria,
+        StorageRentOrderFilter criteria,
         int page,
         int pageSize,
         CancellationToken cancellationToken = default)
@@ -85,7 +85,7 @@ internal sealed class OrderCustomerStorageStore(OrderDbContext context) : IOrder
     // ---- Abfragen (auch für die Prüfung der erzeugten Anweisung) ---------------------------------
 
     /// <summary>Kundenlager-Aufträge nach den Einschränkungen, nach Auftragsdatum absteigend und Nummer.</summary>
-    internal IQueryable<OrderEntry> SearchQuery(StorageRentOrderCriteria criteria)
+    internal IQueryable<OrderEntry> SearchQuery(StorageRentOrderFilter criteria)
     {
         var tenantId = context.CurrentTenantId;
         var rentPositions = context.Set<OrderPosition>().Where(StorageRentPositionRules.IsStorageRentPosition);

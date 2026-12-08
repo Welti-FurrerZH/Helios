@@ -56,6 +56,7 @@ public sealed class ItemsController(ISender sender) : ApiController(sender)
     /// Sprache von Bezeichnung und Beschreibung (de, fr, it, en); ohne Angabe Deutsch. Fehlt ein
     /// Text in der Sprache, kommt der deutsche.
     /// </param>
+    /// <param name="categoryId">Nur Artikel dieser Kategorie (Lager-Welle W2, VL-1; leer = alle).</param>
     [HttpGet("options")]
     [ProducesResponseType<PagedResult<ItemOptionDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Options(
@@ -67,10 +68,11 @@ public sealed class ItemsController(ISender sender) : ApiController(sender)
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = PagedQuery.DefaultPageSize,
         [FromQuery] string? language = null,
+        [FromQuery] Guid? categoryId = null,
         CancellationToken cancellationToken = default)
     {
         var result = await Sender.Send(
-            new SearchItemOptions(search, groupTypeNumber, groupId, includeInactive, includeHelperItems, page, pageSize, language),
+            new SearchItemOptions(search, groupTypeNumber, groupId, includeInactive, includeHelperItems, page, pageSize, language, CategoryId: categoryId),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }

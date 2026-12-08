@@ -4,6 +4,7 @@ using Helios.Modules.Item.Infrastructure.Persistence;
 using Helios.Modules.Order.Infrastructure.Persistence;
 using Helios.Modules.SystemAdmin.Infrastructure.Persistence;
 using Helios.Modules.Warehouse.Domain.Locations;
+using Helios.Modules.Warehouse.Domain.Rental;
 using Helios.Modules.Warehouse.Domain.Rules;
 using Helios.Modules.Warehouse.Domain.Stock;
 using Helios.Modules.Warehouse.Infrastructure.Persistence;
@@ -25,6 +26,12 @@ namespace Helios.LegacyImport;
 /// <c>intJournalID</c> gezählt. Die Vorgänge sind Namens-UUIDs: ein wiederholter Lauf ergibt dieselben.</item>
 /// <item>Der Export wird als Strom gelesen (zwei Durchgänge), in Blöcken zu <see cref="WarehouseMovementImportFlow.BlockSize"/>
 /// Zeilen gespeichert; bereits übernommene Zeilen bleiben (Index (tenant_id, legacy_id)).</item>
+/// <item>«Gebucht am» ist Datum und Zeit der Bewegung (<c>dtmMoveDate</c> + <c>dtmMoveTime</c>), nicht
+/// <c>dtmCreatedDate</c> (Abweichung von Entwurf Lager 3.3): Das Journal des Originals sortiert danach
+/// (<c>usp_WARE_GetWarehouseJournal.sql:99</c>), das Journal in Helios nach Valuta und «gebucht am». Das
+/// Erstelldatum steht weiter in den Prüfspalten.</item>
+/// <item>Der Bericht nennt zusätzlich die Abfrage für die Abnahme von VL-3 (Entwurf Lager 7): Positionen Verkauf
+/// und Miete ohne Lagermiete im Status 15 oder 20 an Etappen der letzten 90 Tage, je Art und Status.</item>
 /// </list>
 /// </remarks>
 public static class WarehouseMovementImport
@@ -118,6 +125,7 @@ public static class WarehouseMovementImport
             Locations = await WarehouseImportLookups.LocationIndexAsync(warehouse, tenantId, cancellationToken),
             LoadExisting = (ids, token) => WarehouseImportLookups.ExistingMovementsAsync(warehouse, tenantId, ids, token),
             LoadPositions = (ids, token) => WarehouseImportLookups.PositionsAsync(orders, tenantId, ids, token),
+            LoadBillingCheck = (from, to, token) => WarehouseImportLookups.BillingCheckAsync(orders, tenantId, from, to, token),
             Persist = async (movements, token) =>
             {
                 warehouse.AddRange(movements);
@@ -140,6 +148,8 @@ internal sealed class WarehouseMovementImportFlow
     public const int BlockSize = 5000;
 
     public const string PositionMissing = "Bewegungen mit Auftragsposition ohne übernommene Position";
+
+    public const string BillingCheckTitle = "VL-3 (Abnahme): Positionen Verkauf und Miete ohne Lagermiete im Status 15 oder 20";
 
     private const string Column = LegacyWarehouseJournalRow.IdColumn;
 
@@ -166,6 +176,9 @@ internal sealed class WarehouseMovementImportFlow
 
     /// <summary>Fügt die Bewegungen eines Blocks hinzu und speichert (nicht im Probelauf).</summary>
     public required Func<IReadOnlyList<StockMovement>, CancellationToken, Task> Persist { get; init; }
+
+    /// <summary>VL-3: Positionen je Art und Status an Etappen mit Datum von … bis …; ohne entfällt die Zeile im Bericht.</summary>
+    public Func<DateOnly, DateOnly, CancellationToken, Task<IReadOnlyList<WarehouseBillingCount>>>? LoadBillingCheck { get; init; }
 
     /// <summary>Die angelegten Bewegungen in <see cref="Created"/> behalten (nur für Prüfungen; sonst bleibt der Speicher klein).</summary>
     public bool KeepCreated { get; init; }
@@ -280,7 +293,35 @@ internal sealed class WarehouseMovementImportFlow
             }
         }
 
+        await ReportBillingCheckAsync(cancellationToken);
         Run.Finish();
+    }
+
+    /// <summary>
+    /// VL-3 (Entwurf Lager 7 «Prüfung im Bericht»): Wie viele Positionen wären nach der Umstellung der Grenzen auf 21
+    /// erst nach Auslagerung oder Lieferscheindruck fakturierbar? Etappen der letzten 90 Tage bis heute (Schweizer Datum).
+    /// </summary>
+    private async Task ReportBillingCheckAsync(CancellationToken cancellationToken)
+    {
+        if (LoadBillingCheck is null)
+        {
+            return;
+        }
+
+        var today = RentalValues.SwissDate(Run.Now);
+        var from = today.AddDays(-WarehouseImportLookups.BillingCheckDays);
+        var counts = await LoadBillingCheck(from, today, cancellationToken);
+        var parts = counts
+            .OrderBy(count => count.GroupTypeNumber)
+            .ThenBy(count => count.Status)
+            .Select(count => string.Create(
+                CultureInfo.InvariantCulture,
+                $"{(count.GroupTypeNumber == 1 ? "Verkauf" : "Miete")} {count.Status}: {count.Positions}"))
+            .ToList();
+        var detail = parts.Count == 0 ? string.Empty : " (" + string.Join(", ", parts) + ")";
+        Report.Issues.Add(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{BillingCheckTitle} an Etappen vom {from:dd.MM.yyyy} bis {today:dd.MM.yyyy}: {counts.Sum(count => count.Positions)}{detail}."));
     }
 
     /// <summary>Setzt eine Zeile um; <c>null</c>, wenn sie nicht übernommen wird (gezählt).</summary>
@@ -366,6 +407,8 @@ internal sealed class WarehouseMovementImportFlow
             null,
             text,
             NeedsOrderSync: false);
+        // «Gebucht am» = Datum und Zeit der Bewegung wie die Sortierung des Original-Journals
+        // (usp_WARE_GetWarehouseJournal.sql:99), nicht dtmCreatedDate (Abweichung von Entwurf Lager 3.3).
         var movement = StockMovement.Record(
             StockMovementId.New(),
             draft,

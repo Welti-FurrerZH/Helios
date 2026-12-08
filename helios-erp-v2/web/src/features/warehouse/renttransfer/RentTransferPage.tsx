@@ -41,7 +41,8 @@ import {
 // Maske «Transfer Mietartikel» (Menüschlüssel `ProjectTransferRentItem`; Entwurf Mietkonto 2.4, 2.7, 4.11).
 // Wie im Original drei Listen untereinander: «Kunde», «Quell Dossier», «Ziel Dossier», je mit Suchfeld und
 // einfacher Auswahl (Zeile markieren); darunter «Transfer» und die Meldung. Neu: Fortschritt «Auftrag n von m»
-// und «Fortsetzen» nach einer Unterbrechung; nach dem Transfer lädt die Maske Quelle und Ziel neu.
+// und «Fortsetzen» nach einer Unterbrechung durch einen gescheiterten Schritt; nach dem Transfer lädt die Maske
+// Quelle und Ziel neu und wählt eine Quelle ab, die nicht mehr in der Liste steht.
 // «Aktualisieren» lädt die Listen neu (im Original Menü «Bearbeiten» → «Aktualisieren», nur die Kunden).
 
 /** Wartezeit nach der letzten Eingabe, bis die Suche auf dem Server läuft. */
@@ -196,6 +197,10 @@ export function RentTransferPage({ onDirtyChange }: ScreenProps) {
 
   // ---- Transfer ----------------------------------------------------------------------------------
   const [transfer, setTransfer] = useState<RentTransfer | null>(null)
+  // «Fortsetzen» nur nach einem gescheiterten Schritt (der Server meldet den Fehler und speichert die Unterbrechung).
+  // Meldet «resume» dagegen Erfolg mit «unterbrochen», ist von den geplanten Positionen keine mehr offen: Dann
+  // hilft nur ein neuer «Transfer», der mit dem heutigen Stand neu plant.
+  const [resumable, setResumable] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const mounted = useRef(true)
@@ -205,6 +210,24 @@ export function RentTransferPage({ onDirtyChange }: ScreenProps) {
       mounted.current = false
     }
   }, [])
+
+  // Nach dem Neuladen (Transfer abgeschlossen, «Aktualisieren»): Steht die gewählte Quelle nicht mehr in der Liste
+  // (alles umgezogen), wird sie mit dem Ziel abgewählt; sonst gilt die neu geladene Zeile.
+  const sourceRows = sources.data
+  const sourcesFetching = sources.isFetching
+  useEffect(() => {
+    if (busy || source === null || sourceRows === undefined || sourcesFetching) {
+      return
+    }
+    const fresh = sourceRows.find((row) => row.dossierId === source.dossierId)
+    if (fresh === undefined) {
+      setSource(null)
+      setTarget(null)
+      setTargetPage(1)
+    } else if (fresh !== source) {
+      setSource(fresh)
+    }
+  }, [busy, source, sourceRows, sourcesFetching])
 
   // Während des Transfers fragt der Rahmen vor dem Schliessen nach; die offenen Schritte liessen sich später
   // mit «Transfer» (dasselbe Ziel) fortsetzen.
@@ -256,11 +279,14 @@ export function RentTransferPage({ onDirtyChange }: ScreenProps) {
     // Schutz: je Aufruf erledigt der Server einen Schritt; mehr Runden als Schritte heisst «etwas stimmt nicht».
     let rounds = start.steps.length + 1
     setTransfer(current)
+    setResumable(current.state === rentTransferStates.interrupted)
     while (mounted.current && rounds-- > 0 && (current.state === rentTransferStates.pending || (first && current.state === rentTransferStates.interrupted))) {
       first = false
       try {
         current = await rentTransferApi.resume(current.id)
         setTransfer(current)
+        // Erfolg mit «unterbrochen»: keine geplante Position mehr offen, «Fortsetzen» wiederholte nur die Meldung.
+        setResumable(false)
       } catch (error) {
         // Der Server hat die Unterbrechung gespeichert und den Fehler des Schritts gemeldet: Stand lesen.
         try {
@@ -269,6 +295,7 @@ export function RentTransferPage({ onDirtyChange }: ScreenProps) {
         } catch {
           // Stand nicht lesbar: Die Meldung des Schritts genügt.
         }
+        setResumable(current.state === rentTransferStates.interrupted)
         if (current.state !== rentTransferStates.interrupted) {
           setFailure(messageOf(error))
         }
@@ -298,6 +325,7 @@ export function RentTransferPage({ onDirtyChange }: ScreenProps) {
     setBusy(true)
     setFailure(null)
     setTransfer(null)
+    setResumable(false)
     try {
       afterRun(await drive(await rentTransferApi.create(source.dossierId, target.dossierId)))
     } catch (error) {
@@ -310,7 +338,7 @@ export function RentTransferPage({ onDirtyChange }: ScreenProps) {
   }
 
   const resumeTransfer = async () => {
-    if (!canEdit || busy || transfer === null) {
+    if (!canEdit || busy || transfer === null || !resumable) {
       return
     }
     setBusy(true)
@@ -359,10 +387,14 @@ export function RentTransferPage({ onDirtyChange }: ScreenProps) {
   } else if (transfer?.state === rentTransferStates.interrupted) {
     status = (
       <span className="flex min-w-0 items-center gap-3" role="status">
-        <span className="truncate text-sm font-medium text-warning-text">Transfer unterbrochen: {transfer.message}</span>
-        <Button size="sm" onClick={() => void resumeTransfer()} disabled={!canEdit}>
-          Fortsetzen
-        </Button>
+        <span className="truncate text-sm font-medium text-warning-text" title={transfer.message}>
+          Transfer unterbrochen: {transfer.message}
+        </span>
+        {resumable && (
+          <Button size="sm" className="shrink-0" onClick={() => void resumeTransfer()} disabled={!canEdit}>
+            Fortsetzen
+          </Button>
+        )}
       </span>
     )
   } else if (target?.isLocked) {

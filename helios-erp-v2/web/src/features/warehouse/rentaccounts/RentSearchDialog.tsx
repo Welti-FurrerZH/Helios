@@ -32,7 +32,6 @@ import { formatRentQuantity, rentAccountApi, rentAccountsQueryKey, rentSearchQue
 import {
   rentBalanceFilterLabels,
   rentBalanceFilters,
-  rentMaxSelection,
   rentSearchPageSize,
   rentTypeGroups,
   type RentalCapabilities,
@@ -46,7 +45,7 @@ import { RentOptionPicker, type RentPickedOption } from './RentOptionPicker'
 // Dialog «Mietkonto suchen» (Entwurf Mietkonto 2.7, R-20 bis R-25):
 // oben «nach Daten suchen» mit den Kriterien in zwei Spalten, darunter die Treffer mit Häkchen, je Konto,
 // Auftrag und Artikel eine Zeile; rechts über der Liste der Saldo aller Treffer. «Ok» lädt die angehakten
-// Zeilen (höchstens 500). Neu: Blättern auf dem Server (50 je Seite) und Artikelwahl nur aus Mietartikeln
+// Zeilen (höchstens `maxSelection` aus den Fähigkeiten, Vorgabe 500). Neu: Blättern auf dem Server (50 je Seite) und Artikelwahl nur aus Mietartikeln
 // (Gruppentyp 3, F-14). Den Bereich wählt nur ein Administrator; sonst gilt der eigene (R-21).
 
 /** Kriterien, wie die Maske sie zwischen zwei Aufrufen des Dialogs behält. */
@@ -200,7 +199,7 @@ export function RentSearchDialog({ capabilities, initial, busy, onCancel, onConf
       return next
     })
   const goTo = (target: number) => setParams((current) => (current === null ? current : { ...current, page: target }))
-  const tooMany = checked.size > rentMaxSelection
+  const tooMany = checked.size > capabilities.maxSelection
 
   return (
     <Dialog title="Mietkonto suchen" size="xl" onClose={onCancel} dismissible={!busy}>
@@ -408,7 +407,7 @@ export function RentSearchDialog({ capabilities, initial, busy, onCancel, onConf
         </div>
         {tooMany && (
           <Field>
-            <FieldHint tone="warning">{`Höchstens ${rentMaxSelection} Zeilen lassen sich laden; angehakt sind ${checked.size}.`}</FieldHint>
+            <FieldHint tone="warning">{`Höchstens ${capabilities.maxSelection} Zeilen lassen sich laden; angehakt sind ${checked.size}.`}</FieldHint>
           </Field>
         )}
       </div>

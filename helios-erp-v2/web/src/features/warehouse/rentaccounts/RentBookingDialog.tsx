@@ -6,15 +6,20 @@ import { todayIso } from '../../../lib/format'
 import { formatOrderNumber } from '../../../lib/orderNumber'
 import { typeLookupQueryKey, typesApi } from '../../systemadmin/types/typesApi'
 import { formatRentQuantity } from './rentAccountApi'
-import { rentMoveTypeLabels, rentMoveTypes, rentTypeGroups, type RentBookingInput, type RentLine, type RentMoveType } from './rentAccountTypes'
+import {
+  rentBookingTextMaxLength,
+  rentMoveTypeLabels,
+  rentMoveTypes,
+  rentTypeGroups,
+  type RentBookingInput,
+  type RentLine,
+  type RentMoveType,
+} from './rentAccountTypes'
 
 // Dialog «Mietkonto» der Schaltfläche «Buchung» (Entwurf Mietkonto 2.7,
 // R-07 bis R-10), Gruppe «Güter»: Menge (Vorgabe 1), Datum (Valuta, Vorgabe heute), Typ (Pflicht) und
 // Buchungstext. Ohne Text bucht der Server «Lieferung» bzw. «Rücknahme» (F-04). Eine Rücknahme über den
 // Saldo und eine Buchung auf eine geschlossene Position lehnt der Server ab (F-03, F-04).
-
-/** Längster Buchungstext (Server: `RentalValues.TextMaxLength`). */
-const textMaxLength = 1000
 
 interface Props {
   line: RentLine
@@ -119,7 +124,7 @@ export function RentBookingDialog({ line, busy, failure, onCancel, onConfirm }: 
               </Select>
             </Field>
             <Field label="Buchungstext" htmlFor="rent-booking-text" error={fieldMessage('Text')} hint="Ohne Text: «Lieferung» bzw. «Rücknahme».">
-              <TextInput id="rent-booking-text" maxLength={textMaxLength} value={text} onChange={(event) => setText(event.target.value)} />
+              <TextInput id="rent-booking-text" maxLength={rentBookingTextMaxLength} value={text} onChange={(event) => setText(event.target.value)} />
             </Field>
           </FormGrid>
         </Fieldset>

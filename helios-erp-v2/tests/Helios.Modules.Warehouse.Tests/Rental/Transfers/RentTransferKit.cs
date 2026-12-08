@@ -15,7 +15,8 @@ namespace Helios.Modules.Warehouse.Tests.Rental.Transfers;
 /// <summary>
 /// Erfundene Dossiers, Aufträge und Mietpositionen für die Tests des Transfers (Paket MT). Die Ports sind
 /// Attrappen; <c>TransferOrderAsync</c> verhält sich wie <c>TransferRentalOrder</c>: wiederholbar über
-/// <c>NewOrderId</c>, je Quelletappe eine neue Etappe.
+/// <c>NewOrderId</c>, je Quelletappe eine neue Etappe, der neue Auftrag steht danach im Ziel-Dossier, die
+/// Quellpositionen sind gelöscht; ein gelöschter neuer Auftrag meldet <c>TransferOrderDeleted</c>.
 /// </summary>
 internal sealed class RentTransferKit
 {
@@ -53,6 +54,8 @@ internal sealed class RentTransferKit
             .Returns(call => Task.FromResult<IReadOnlyList<WarehouseDossier>>([.. call.Arg<IReadOnlyCollection<Guid>>().Distinct().Where(Dossiers.ContainsKey).Select(id => Dossiers[id])]));
         Names.GetCustomersAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult<IReadOnlyList<WarehouseCustomer>>([.. call.Arg<IReadOnlyCollection<Guid>>().Distinct().Where(Customers.ContainsKey).Select(id => Customers[id])]));
+        Names.GetAddressesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<WarehouseAddress>>([.. call.Arg<IReadOnlyCollection<Guid>>().Distinct().Where(Addresses.ContainsKey).Select(id => Addresses[id])]));
         Names.GetUsersAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult<IReadOnlyList<WarehouseUserName>>(
                 [.. call.Arg<IReadOnlyCollection<Guid>>().Where(id => id == ResponsibleId).Select(id => new WarehouseUserName(id, "Hans Meier", "HM", Department, null))]));
@@ -80,7 +83,12 @@ internal sealed class RentTransferKit
         Transfers.GetWithStepsAsync(Arg.Any<RentTransferId>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(TransferList.FirstOrDefault(t => t.Id == call.Arg<RentTransferId>())));
         Transfers.When(repository => repository.AddAsync(Arg.Any<RentTransfer>(), Arg.Any<CancellationToken>()))
-            .Do(call => TransferList.Add(call.Arg<RentTransfer>()));
+            .Do(call =>
+            {
+                var transfer = call.Arg<RentTransfer>();
+                transfer.SetCreated(Clock.UtcNow, "test");
+                TransferList.Add(transfer);
+            });
         Transfers.When(repository => repository.Remove(Arg.Any<RentTransfer>()))
             .Do(call => call.Arg<RentTransfer>().MarkDeleted(Now, "test"));
 
@@ -97,6 +105,8 @@ internal sealed class RentTransferKit
 
     public Dictionary<Guid, WarehouseCustomer> Customers { get; } = [];
 
+    public Dictionary<Guid, WarehouseAddress> Addresses { get; } = [];
+
     public Dictionary<Guid, List<Guid>> OrdersOfDossier { get; } = [];
 
     public Dictionary<Guid, RentPositionReference> Positions { get; } = [];
@@ -112,6 +122,9 @@ internal sealed class RentTransferKit
     public List<RentTransfer> TransferList { get; } = [];
 
     public List<RentOrderTransferRequest> TransferRequests { get; } = [];
+
+    /// <summary>Neue Aufträge, die inzwischen gelöscht sind (<see cref="DeleteOrder"/>).</summary>
+    public HashSet<Guid> DeletedOrders { get; } = [];
 
     public RentAccount RentAccount { get; }
 
@@ -146,7 +159,7 @@ internal sealed class RentTransferKit
         RentalPermissions.DossierEdit);
 
     public TransferRentItemsHandler PlanHandler() =>
-        new(Transfers, Accounts, Lines, Store, Orders, DossierDirectory, Names, User);
+        new(Transfers, Accounts, Lines, Store, Orders, DossierDirectory, Names, User, Clock);
 
     public ResumeRentTransferHandler ResumeHandler() =>
         new(Transfers, Lines, Orders, DossierDirectory, Names, Protocol, User, Clock);
@@ -199,13 +212,31 @@ internal sealed class RentTransferKit
         return line;
     }
 
-    /// <summary>Wie <c>TransferRentalOrder</c>: wiederholbar über <c>NewOrderId</c>, je Quelletappe eine Etappe.</summary>
+    /// <summary>Der neue Auftrag wird gelöscht: Er fehlt in den Aufträgen des Ziel-Dossiers, eine Wiederholung scheitert.</summary>
+    public void DeleteOrder(Guid newOrderId)
+    {
+        DeletedOrders.Add(newOrderId);
+        foreach (var orders in OrdersOfDossier.Values)
+        {
+            orders.Remove(newOrderId);
+        }
+    }
+
+    /// <summary>
+    /// Wie <c>TransferRentalOrder</c>: wiederholbar über <c>NewOrderId</c>, je Quelletappe eine Etappe; der neue
+    /// Auftrag steht danach im Ziel-Dossier, die Quellpositionen (ohne Rechnung) sind gelöscht.
+    /// </summary>
     private Result<RentOrderTransfer> Transfer(RentOrderTransferRequest request)
     {
         TransferRequests.Add(request);
         if (TransferFailure is not null)
         {
             return Result.Fail<RentOrderTransfer>(TransferFailure);
+        }
+
+        if (DeletedOrders.Contains(request.NewOrderId))
+        {
+            return Result.Fail<RentOrderTransfer>(new BusinessRuleError("Der neue Auftrag dieses Transfers wurde inzwischen gelöscht."));
         }
 
         if (_created.TryGetValue(request.NewOrderId, out var done))
@@ -231,6 +262,18 @@ internal sealed class RentTransferKit
             moves.Add(new RentPositionMove(positionId, Guid.NewGuid(), newTask, Tasks[newTask].TaskNumber));
         }
 
+        foreach (var positionId in request.PositionIds)
+        {
+            Positions[positionId] = Positions[positionId] with { IsDeleted = true };
+        }
+
+        if (!OrdersOfDossier.TryGetValue(request.TargetDossierId, out var ofTarget))
+        {
+            ofTarget = [];
+            OrdersOfDossier[request.TargetDossierId] = ofTarget;
+        }
+
+        ofTarget.Add(request.NewOrderId);
         var created = new RentOrderTransfer(request.NewOrderId, number, moves);
         _created[request.NewOrderId] = created;
         return Result.Ok(created);

@@ -102,6 +102,14 @@ internal sealed class RentAccountTestKit
         return line;
     }
 
+    /// <summary>Ein Konto der Art 2 «Kundenlager»; die Lesesicht blendet seine Positionen aus wie die Abfrage (<c>kind = 1</c>).</summary>
+    public RentAccount StorageAccount()
+    {
+        var account = RentAccount.Create(CustomerId, RentAccountKind.CustomerStorage, DepartmentId);
+        Store.StorageAccounts.Add(account.Id);
+        return account;
+    }
+
     /// <summary>Angemeldeter Benutzer mit Id und diesen Rechten.</summary>
     public static ICurrentUser User(params string[] permissions)
     {
@@ -124,6 +132,9 @@ internal sealed class FakeRentAccountReadStore : IRentAccountReadStore
 {
     public List<RentLineView> Lines { get; } = [];
 
+    /// <summary>Konten der Art 2: wie <c>kind = 1</c> in den Abfragen liefert die Lesesicht ihre Positionen nicht.</summary>
+    public HashSet<RentAccountId> StorageAccounts { get; } = [];
+
     public RentSearchFilter? LastFilter { get; private set; }
 
     public RentSearchPage SearchResult { get; set; } = new([], 0, 0m);
@@ -139,14 +150,16 @@ internal sealed class FakeRentAccountReadStore : IRentAccountReadStore
     public Task<IReadOnlyList<RentLineView>> ListLinesAsync(IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken)
     {
         ListLinesCalls++;
-        return Task.FromResult<IReadOnlyList<RentLineView>>(Lines.Where(view => orderIds.Contains(view.Line.OrderId)).ToList());
+        return Task.FromResult<IReadOnlyList<RentLineView>>(RentLines.Where(view => orderIds.Contains(view.Line.OrderId)).ToList());
     }
 
     public Task<RentLineView?> FindLineAsync(Guid lineId, CancellationToken cancellationToken) =>
-        Task.FromResult(Lines.FirstOrDefault(view => view.Line.Id.Value == lineId));
+        Task.FromResult(RentLines.FirstOrDefault(view => view.Line.Id.Value == lineId));
 
     public Task<IReadOnlyList<RentJournalEntry>> ListJournalAsync(IReadOnlyCollection<Guid> lineIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<RentJournalEntry>>(Lines.Where(view => lineIds.Contains(view.Line.Id.Value)).SelectMany(view => view.Line.Entries).ToList());
+
+    private IEnumerable<RentLineView> RentLines => Lines.Where(view => !StorageAccounts.Contains(view.Line.AccountId));
 }
 
 /// <summary>Repository der Positionen für die Befehle: liefert die eingetragenen Positionen mit Journal.</summary>

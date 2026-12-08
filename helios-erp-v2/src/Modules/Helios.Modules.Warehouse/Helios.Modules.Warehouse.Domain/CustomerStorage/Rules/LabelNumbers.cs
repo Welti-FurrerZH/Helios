@@ -21,6 +21,29 @@ public static class LabelNumbers
         return labelNumber >= from && labelNumber <= to;
     }
 
+    /// <summary>
+    /// Die vom Zähler reservierten Etiketten-Nr. <paramref name="first"/> bis <paramref name="first"/> +
+    /// <paramref name="count"/> − 1. Liegen sie nicht ganz im Bereich, scheitert der Aufruf mit
+    /// <see cref="CustomerStorageRuleNames.LabelRangeExhausted"/>; das Original vergab mit <c>MAX + 1</c> auch Objekt-Nummern
+    /// im Kistenbereich (<c>usp_CUST_NewCustRentGoods.sql:40-47</c>).
+    /// </summary>
+    public static IReadOnlyList<int> Block(long first, int count, bool isCrate)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        var (from, to) = Range(isCrate);
+        var last = first + count - 1;
+        if (first < from || last > to)
+        {
+            throw new BusinessRuleViolationException(
+                CustomerStorageRuleNames.LabelRangeExhausted,
+                isCrate
+                    ? "Die Etiketten-Nr. der Kisten dieses Kunden sind aufgebraucht."
+                    : $"Die Etiketten-Nr. der Objekte dieses Kunden reichen nur bis {to}; bitte Kisten verwenden oder Nummern von Hand vergeben.");
+        }
+
+        return Enumerable.Range((int)first, count).ToList();
+    }
+
     /// <summary>Etiketten-Nr. aus der Maske: leer oder 0 = keine; negativ wird abgelehnt.</summary>
     public static int? Normalize(int? labelNumber) =>
         labelNumber switch

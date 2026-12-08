@@ -206,7 +206,7 @@ public sealed class RentAccountQueryTests
     }
 
     [Fact]
-    public async Task Faehigkeiten_melden_Rechte_Ports_und_Bereich_des_Benutzers()
+    public async Task Faehigkeiten_melden_Rechte_Ports_Bereich_des_Benutzers_und_die_Obergrenze_der_Auswahl_R25()
     {
         var handler = new GetRentalCapabilitiesHandler(
             _kit.Names,
@@ -215,11 +215,24 @@ public sealed class RentAccountQueryTests
             _kit.Pricing,
             _kit.Invoiced,
             _kit.Serials,
+            _kit.Settings with { MaxSelection = 120 },
             RentAccountTestKit.User(RentalPermissions.View, RentalPermissions.Manage));
 
         var result = await handler.Handle(new GetRentalCapabilities(), CancellationToken.None);
 
-        result.Value.Should().Be(new RentalCapabilitiesDto(true, true, true, true, false, false, false, true, false, RentAccountTestKit.DepartmentId));
+        // Die Maske nimmt die Obergrenze vom Server (Einstellung), nicht aus einer eigenen Zahl.
+        result.Value.Should().Be(new RentalCapabilitiesDto(true, true, true, true, false, false, false, true, false, RentAccountTestKit.DepartmentId, 120));
+    }
+
+    [Fact]
+    public async Task Journal_einer_Position_der_Art_Kundenlager_ist_nicht_gefunden_R20()
+    {
+        var line = _kit.Line(orderId: Guid.NewGuid(), account: _kit.StorageAccount());
+
+        var result = await JournalHandler(RentAccountTestKit.User(RentalPermissions.View, RentalPermissions.Administrator))
+            .Handle(new ListRentJournal(line.Id.Value), CancellationToken.None);
+
+        result.Errors.Should().ContainSingle().Which.Should().BeOfType<NotFoundError>();
     }
 
     private static SearchRentAccounts Search(RentBalanceFilter balance, Guid? departmentId = null) =>

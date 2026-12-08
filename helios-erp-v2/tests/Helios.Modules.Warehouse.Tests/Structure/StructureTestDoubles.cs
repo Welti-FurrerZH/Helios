@@ -99,6 +99,15 @@ internal sealed class FakeLocationStore : IStorageLocationRepository, IWarehouse
         // Verfolgt: nichts zu tun.
     }
 
+    /// <summary>Orte, die ein Befehl ohne geänderte Felder des Orts zum Schreiben markiert hat (<see cref="Touch"/>).</summary>
+    public List<StorageLocationId> Touched { get; } = [];
+
+    /// <summary>
+    /// Wie das gewünschte <c>IStorageLocationRepository.Touch</c> (Lagerkern, vom Koordinator nachzutragen):
+    /// Sobald die Schnittstelle die Methode hat, setzt diese öffentliche Methode sie für die Tests um.
+    /// </summary>
+    public void Touch(StorageLocation location) => Touched.Add(location.Id);
+
     public void Remove(StorageLocation location) => location.MarkDeleted(DateTimeOffset.UnixEpoch, "test");
 }
 
@@ -108,6 +117,9 @@ internal sealed class FakeStock : IStockRepository
     public List<StockBalance> Balances { get; } = [];
 
     public int MaxIdsPerCall { get; private set; }
+
+    /// <summary>Aufrufe von <see cref="ListAtAsync"/> (bei EF verfolgt).</summary>
+    public int TrackedReads { get; private set; }
 
     public StockBalance Put(StorageLocation location, Guid itemId, decimal quantity, DateTimeOffset? storedSince = null)
     {
@@ -119,7 +131,21 @@ internal sealed class FakeStock : IStockRepository
     public Task<IReadOnlyList<StockBalance>> ListAtAsync(IReadOnlyCollection<StorageLocationId> locationIds, CancellationToken ct = default)
     {
         Track(locationIds.Count);
+        TrackedReads++;
         return Task.FromResult<IReadOnlyList<StockBalance>>(Balances.Where(balance => locationIds.Contains(balance.LocationId)).ToList());
+    }
+
+    /// <summary>
+    /// Wie das gewünschte <c>IStockRepository.LocationsWithStockAsync</c> (Lagerkern, vom Koordinator
+    /// nachzutragen): nur die Ids der Orte mit Bestand ungleich 0, ohne Verfolgung.
+    /// </summary>
+    public Task<IReadOnlySet<StorageLocationId>> LocationsWithStockAsync(IReadOnlyCollection<StorageLocationId> locationIds, CancellationToken ct = default)
+    {
+        Track(locationIds.Count);
+        return Task.FromResult<IReadOnlySet<StorageLocationId>>(Balances
+            .Where(balance => locationIds.Contains(balance.LocationId) && balance.Quantity != 0m)
+            .Select(balance => balance.LocationId)
+            .ToHashSet());
     }
 
     public Task<IReadOnlyList<StockBalance>> ListOfItemAsync(Guid itemId, CancellationToken ct = default) =>

@@ -14,7 +14,8 @@ namespace Helios.Modules.Warehouse.Application.Rental.Transfers;
 // Schreibaufruf) → ResumeRentTransfer je Aufruf genau einen Quellauftrag, bis «Completed» oder
 // «Interrupted». Scheitert ein Schritt, speichert der Befehl die Unterbrechung selbst und meldet den Fehler
 // (Abweichung von Entwurf 5, siehe RentTransferCommands.cs); die Oberfläche liest dann GetRentTransfer und
-// bietet «Fortsetzen».
+// bietet «Fortsetzen». Erfolg mit «Interrupted» meldet ResumeRentTransfer nur, wenn von den geplanten
+// Positionen keine mehr offen ist: dann plant ein neuer «Transfer» neu, «Fortsetzen» hilft nicht.
 // ---------------------------------------------------------------------------
 
 /// <summary>R-60: Kunden mit mindestens einer offenen Mietposition (Konto der Art «Miete»), geblättert.</summary>
@@ -31,7 +32,7 @@ public sealed record ListRentTransferCustomers(string? Search, int Page, int Pag
 /// <summary>Zeile der Kundenliste.</summary>
 /// <param name="CustomerId">Kunde.</param>
 /// <param name="Number">Kundennummer (im Original «Abacus ID»).</param>
-/// <param name="Name">Name des Kunden.</param>
+/// <param name="Name">Wie im Original die Kundenadresse (Name, Vorname, Strasse, PLZ, Ort); ohne Adresse der Name des Kunden.</param>
 /// <param name="OpenLineCount">Offene Mietpositionen des Kontos mit Dossier.</param>
 public sealed record RentTransferCustomerDto(Guid CustomerId, int Number, string Name, int OpenLineCount);
 
@@ -75,7 +76,8 @@ public sealed record RentTransferDossierDto(
 /// <summary>
 /// Plant den Transfer (R-63, Schritt 1): prüft Rechte, Bereich, Ziel und offene Positionen und legt je
 /// Quellauftrag einen Schritt mit vorab vergebener Id des neuen Auftrags an. Kein fremder Schreibaufruf.
-/// Liefert die Id des Transfers; läuft für die Quelle schon ein Transfer nach demselben Ziel, dessen Id.
+/// Liefert die Id des Transfers; hat die Quelle schon einen Transfer nach demselben Ziel mit bestehendem neuem
+/// Auftrag ohne umgehängte Positionen oder in Arbeit, dessen Id (sonst wird ein liegen gebliebener Plan ersetzt).
 /// </summary>
 public sealed record TransferRentItems(Guid SourceDossierId, Guid TargetDossierId) : ICommand<Guid>;
 

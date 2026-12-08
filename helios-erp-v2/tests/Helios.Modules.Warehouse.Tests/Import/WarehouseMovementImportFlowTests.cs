@@ -93,6 +93,37 @@ public sealed class WarehouseMovementImportFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Gebucht_am_ist_Datum_und_Zeit_der_Bewegung_das_Erstelldatum_bleibt_in_den_Pruefspalten()
+    {
+        var (flow, _) = await RunAsync(Journal());
+
+        var inbound = Movement(flow, 2);
+        inbound.BookedAt.Should().Be(new DateTimeOffset(2020, 1, 2, 8, 30, 0, TimeSpan.Zero), "dtmMoveDate + dtmMoveTime wie die Sortierung des Original-Journals");
+        inbound.CreatedAt.Should().Be(new DateTimeOffset(2021, 3, 4, 9, 0, 0, TimeSpan.Zero), "dtmCreatedDate 10:00 Schweizer Winterzeit");
+        Movement(flow, 3).BookedAt.Should().Be(new DateTimeOffset(2020, 1, 1, 23, 0, 0, TimeSpan.Zero), "ohne Zeit gilt der Tag der Bewegung");
+    }
+
+    [Fact]
+    public async Task VL_3_steht_mit_Zeitraum_und_Anzahl_je_Art_und_Status_im_Bericht()
+    {
+        (DateOnly From, DateOnly To)? window = null;
+
+        var (_, report) = await RunAsync(
+            Journal(),
+            billingCheck: (from, to, _) =>
+            {
+                window = (from, to);
+                return Task.FromResult<IReadOnlyList<WarehouseBillingCount>>([new(3, 20, 4), new(1, 15, 7)]);
+            });
+
+        window.Should().NotBeNull();
+        (window!.Value.To.DayNumber - window.Value.From.DayNumber).Should().Be(90, "Etappen der letzten 90 Tage");
+        report.Issues.Should().Contain(issue =>
+            issue.StartsWith(WarehouseMovementImportFlow.BillingCheckTitle, StringComparison.Ordinal)
+            && issue.EndsWith(": 11 (Verkauf 15: 7, Miete 20: 4).", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Ruecknahme_und_Auftragsposition()
     {
         var (flow, report) = await RunAsync(Journal());
@@ -215,7 +246,11 @@ public sealed class WarehouseMovementImportFlowTests : IDisposable
             Journal(13, quantity: -1m, moveDate: "2020-01-02T00:00:00", queue: 7, binTo: 30),
         ]);
 
-    private async Task<(WarehouseMovementImportFlow Flow, OrderImportReport Report)> RunAsync(string path, bool dryRun = false, int fromYear = 2020)
+    private async Task<(WarehouseMovementImportFlow Flow, OrderImportReport Report)> RunAsync(
+        string path,
+        bool dryRun = false,
+        int fromYear = 2020,
+        Func<DateOnly, DateOnly, CancellationToken, Task<IReadOnlyList<WarehouseBillingCount>>>? billingCheck = null)
     {
         var (run, report) = NewRun(WarehouseMovementImport.Command, dryRun);
         var flow = new WarehouseMovementImportFlow
@@ -232,6 +267,7 @@ public sealed class WarehouseMovementImportFlowTests : IDisposable
                 new Dictionary<int, WarehousePositionTarget> { [7000] = new(Id(7000), Id(700), Id(800), false) }
                     .Where(entry => ids.Contains(entry.Key))
                     .ToDictionary(entry => entry.Key, entry => entry.Value)),
+            LoadBillingCheck = billingCheck,
             Persist = (movements, _) =>
             {
                 _saves++;

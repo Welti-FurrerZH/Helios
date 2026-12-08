@@ -24,7 +24,16 @@ import { countriesQueryKey, countryApi } from '../../address/countries/countryAp
 import type { CustomerOption } from '../../customer/customers/customerApi'
 import { customerLabel, OrderCustomerPicker } from '../../order/orders/OrderCustomerPicker'
 import { departmentsApi } from '../../systemadmin/departments/departmentsApi'
-import { type LocationData, type LocationDetail, type LocationNode, locationLimits, structureApi } from './structureApi'
+import {
+  departmentOptionLabel,
+  departmentOptionsParams,
+  departmentOptionsQueryKey,
+  type LocationData,
+  type LocationDetail,
+  type LocationNode,
+  locationLimits,
+  structureApi,
+} from './structureApi'
 import { formatMeasure, measureText, parseMeasure } from './structureFormat'
 import { canContain, isMovableKind, isStockKind, type LocationKind, locationKindNames } from './warehouseTypes'
 
@@ -195,8 +204,8 @@ export function LocationDialog({ mode, isAdministrator, onClose, onSaved, onEdit
   useEffect(() => () => onDirtyChange(false), [onDirtyChange])
 
   const departments = useQuery({
-    queryKey: ['systemadmin', 'departments', 'options', {}],
-    queryFn: () => departmentsApi.options(),
+    queryKey: departmentOptionsQueryKey,
+    queryFn: () => departmentsApi.options(departmentOptionsParams),
     enabled: kind === 1,
   })
   const countries = useQuery({
@@ -264,10 +273,10 @@ export function LocationDialog({ mode, isAdministrator, onClose, onSaved, onEdit
               >
                 <option value="">{departmentEditable ? '– wählen –' : detail ? detail.departmentName || '–' : 'Eigener Bereich'}</option>
                 {(departments.data ?? [])
-                  .filter((department) => !department.isDeleted || department.id === state.departmentId)
+                  .filter((department) => !department.isDeleted || department.id === detail?.departmentId)
                   .map((department) => (
                     <option key={department.id} value={department.id}>
-                      {department.name}
+                      {departmentOptionLabel(department)}
                     </option>
                   ))}
               </Select>

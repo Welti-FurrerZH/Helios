@@ -18,11 +18,15 @@ public sealed record RentPrintInput(
     IReadOnlyDictionary<Guid, IReadOnlyList<RentSerialNumberEntry>>? SerialNumbers,
     DateOnly PrintDate);
 
-/// <summary>Eine Zeile des Journals im Druck (R-71): zusammengefasst je Art, Valuta und Minute, mit laufendem Saldo.</summary>
+/// <summary>
+/// Eine Zeile des Journals im Druck (R-71): zusammengefasst je Art, Valuta und Minute, mit laufendem Saldo. Spalten
+/// «Datum» und «Zeit» zeigen die Bewegung (wie «Datum», «Zeit» im Journal der Maske); die Valuta steht beim Text, wenn
+/// sie vom Datum der Bewegung abweicht.
+/// </summary>
 /// <param name="MoveType">Lieferung oder Rücknahme.</param>
 /// <param name="Label">«Lieferung», «Verkauf» oder «Rücknahme».</param>
 /// <param name="ValueDate">Valuta.</param>
-/// <param name="Minute">Minute der Bewegung in Schweizer Zeit.</param>
+/// <param name="Minute">Minute der Bewegung in Schweizer Zeit (Datum und Zeit).</param>
 /// <param name="Quantity">Summe der zusammengefassten Mengen.</param>
 /// <param name="RunningBalance">Saldo nach dieser Zeile (Summe mit Vorzeichen, F-07).</param>
 public sealed record RentPrintJournalRow(RentMoveType MoveType, string Label, DateOnly ValueDate, DateTime Minute, decimal Quantity, decimal RunningBalance);
@@ -103,9 +107,11 @@ public static class RentAccountPrintComposer
     }
 
     /// <summary>
-    /// R-71: Buchungen derselben Art, Valuta und Minute (Schweizer Zeit) zusammengefasst, in der Reihenfolge Valuta,
-    /// Zeit; laufender Saldo als Summe mit Vorzeichen (Original beginnt nach Saldo 0 neu, F-07). «Verkauf» gilt für
-    /// die Eintragsarten «Verkauf» und «automatische Rücknahme» (Original: Text enthält «Verkauf»).
+    /// R-71: Buchungen derselben Art, Valuta und Minute (Schweizer Zeit) zusammengefasst, in der Reihenfolge Datum und
+    /// Zeit der Bewegung wie im Original (<c>ORDER BY dtmMoveDate, dtmMoveTime</c>; eine zurückdatierte Valuta ändert die
+    /// Reihenfolge nicht), bei gleicher Minute nach Valuta; laufender Saldo als Summe mit Vorzeichen (Original beginnt
+    /// nach Saldo 0 neu, F-07). «Verkauf» gilt für die Eintragsarten «Verkauf» und «automatische Rücknahme» (Original:
+    /// Text enthält «Verkauf»).
     /// </summary>
     public static IReadOnlyList<RentPrintJournalRow> MergeJournal(IEnumerable<RentJournalEntry> entries)
     {
@@ -114,8 +120,9 @@ public static class RentAccountPrintComposer
             .Select(entry => (Entry: entry, Minute: SwissMinute(entry.MovedAt), Label: LabelOf(entry)))
             .GroupBy(item => (item.Entry.MoveType, item.Label, item.Entry.ValueDate, item.Minute))
             .Select(group => (group.Key, Quantity: group.Sum(item => item.Entry.Quantity), First: group.Min(item => item.Entry.MovedAt)))
-            .OrderBy(group => group.Key.ValueDate)
+            .OrderBy(group => group.Key.Minute)
             .ThenBy(group => group.First)
+            .ThenBy(group => group.Key.ValueDate)
             .ThenBy(group => group.Key.MoveType)
             .ToList();
         var balances = RentRunningBalance.Compute([.. groups.Select(group => (group.Key.MoveType, group.Quantity))]);
@@ -233,12 +240,13 @@ public static class RentAccountPrintComposer
         foreach (var entry in MergeJournal(entries))
         {
             var isDelivery = entry.MoveType == RentMoveType.Delivery;
+            var movedOn = DateOnly.FromDateTime(entry.Minute);
             rows.Add(new PrintTableRow(
             [
                 string.Empty,
-                Date(entry.ValueDate),
+                Date(movedOn),
                 entry.Minute.ToString("HH:mm", CultureInfo.InvariantCulture),
-                $"\x2013 {entry.Label}",
+                entry.ValueDate == movedOn ? $"\x2013 {entry.Label}" : $"\x2013 {entry.Label} \x00B7 Valuta {Date(entry.ValueDate)}",
                 isDelivery ? Quantity(entry.Quantity) : string.Empty,
                 isDelivery ? string.Empty : Quantity(entry.Quantity),
                 Quantity(entry.RunningBalance),

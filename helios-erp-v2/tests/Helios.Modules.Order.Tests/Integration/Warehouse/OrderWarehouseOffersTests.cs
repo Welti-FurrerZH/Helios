@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Helios.Modules.Order.Application.Calculation;
 using Helios.Modules.Order.Application.Common;
+using Helios.Modules.Order.Application.Common.Ports;
 using Helios.Modules.Order.Application.Integration.Warehouse;
 using Helios.Modules.Order.Domain.Calculation;
 using Helios.Modules.Order.Domain.Orders;
@@ -433,6 +434,24 @@ public sealed class OrderWarehouseOffersTests : OrderHandlerTestBase
         Store.Deliveries.Select(row => row.Quantity).Should().Equal(-3m, -1m);
     }
 
+    [Fact]
+    public async Task Ruecknahme_ohne_gelieferte_Menge_gilt_als_angewendet_und_wirkt_auch_wiederholt_nicht()
+    {
+        var order = await SeedOrderAsync(number: OrderA);
+        var task = await TaskAsync(order, 1, status: 21);
+        var position = await PositionAsync(order, task, status: 21, delivered: 0m);
+        var back = Delivery(position, -2m);
+
+        var first = await DeliveriesHandler().Handle(new RecordWarehouseDeliveries([back]), default);
+        await DeliveriesHandler().Handle(new RecordWarehouseDeliveries([Delivery(position, 3m)]), default);
+        var again = await DeliveriesHandler().Handle(new RecordWarehouseDeliveries([back]), default);
+
+        first.Value.Should().Equal(new WarehouseDeliveryResultDto(back.MovementId, position.Id.Value, true, null));
+        (Store.Deliveries[0].MovementId, Store.Deliveries[0].Quantity).Should().Be((back.MovementId, 0m));
+        again.Value.Should().Equal(new WarehouseDeliveryResultDto(back.MovementId, position.Id.Value, false, null));
+        position.DeliveredQuantity.Should().Be(3m, "die schon erfasste Rücknahme zieht nach der neuen Lieferung nichts ab");
+    }
+
     [Theory]
     [InlineData(3, -5, 0)]
     [InlineData(3, -1, 2)]
@@ -562,6 +581,114 @@ public sealed class OrderWarehouseOffersTests : OrderHandlerTestBase
         result.Value.Single().Applied.Should().BeTrue();
         position.DeliveredQuantity.Should().Be(2m);
         Positions.All.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Lieferung_und_Ersatz_derselben_Position_im_selben_Aufruf_ergeben_eine_Kopie()
+    {
+        var order = await SeedOrderAsync(number: OrderA);
+        var task = await TaskAsync(order, 1);
+        var position = await PositionAsync(order, task, quantity: 5m);
+        var substitute = Catalog.Add("V-903");
+        PriceSource.Standard = 4m;
+
+        var result = await DeliveriesHandler().Handle(
+            new RecordWarehouseDeliveries([Delivery(position, 1m), Delivery(position, 2m, substitute.Id)]),
+            default);
+
+        var copy = Positions.All.Single(row => row.Id != position.Id);
+        result.Value.Select(row => row.PositionId).Should().Equal(position.Id.Value, copy.Id.Value);
+        position.ItemId.Should().NotBe(substitute.Id, "die Position hat zuerst eine Lieferung erhalten");
+        position.DeliveredQuantity.Should().Be(1m);
+        copy.ItemId.Should().Be(substitute.Id);
+        copy.DeliveredQuantity.Should().Be(2m);
+        Store.Deliveries.Select(row => row.PositionId).Should().Equal(position.Id, copy.Id);
+    }
+
+    [Fact]
+    public async Task Ersatz_ohne_Lieferung_und_danach_derselbe_Ersatz_liefern_an_die_Position()
+    {
+        var order = await SeedOrderAsync(number: OrderA);
+        var position = await PositionAsync(order, await TaskAsync(order, 1), quantity: 5m);
+        var substitute = Catalog.Add("V-904");
+
+        var result = await DeliveriesHandler().Handle(
+            new RecordWarehouseDeliveries([Delivery(position, 1m, substitute.Id), Delivery(position, 2m, substitute.Id)]),
+            default);
+
+        result.Value.Should().OnlyContain(row => row.Applied && row.PositionId == position.Id.Value);
+        position.ItemId.Should().Be(substitute.Id);
+        position.DeliveredQuantity.Should().Be(3m);
+        Positions.All.Should().ContainSingle();
+        PriceSource.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Preisfehler_bei_der_zweiten_Lieferung_laesst_nichts_zurueck()
+    {
+        var order = await SeedOrderAsync(number: OrderA);
+        var task = await TaskAsync(order, 1);
+        var plain = await PositionAsync(order, task);
+        var delivered = await PositionAsync(order, task, delivered: 1m, sequence: 2);
+        var substitute = Catalog.Add("V-902");
+        PriceSource.Failure = new FluentResults.Error("Die Preisfindung ist nicht erreichbar.");
+
+        var result = await DeliveriesHandler().Handle(
+            new RecordWarehouseDeliveries([Delivery(plain, 2m), Delivery(delivered, 1m, substitute.Id)]),
+            default);
+
+        result.IsFailed.Should().BeTrue();
+        result.Errors.Should().ContainSingle().Which.Message.Should().Be("Die Preisfindung ist nicht erreichbar.");
+        plain.DeliveredQuantity.Should().Be(0m, "angewendet wird erst, wenn alle Bewegungen geprüft und alle Preise gelesen sind");
+        plain.Status.Should().Be(20);
+        task.Status.Should().Be(20);
+        delivered.DeliveredQuantity.Should().Be(1m);
+        Positions.All.Should().HaveCount(2, "keine Kopie");
+        Store.Deliveries.Should().BeEmpty();
+        Store.DiscardCount.Should().Be(0, "es gab noch nichts zu verwerfen");
+        await _sync.DidNotReceiveWithAnyArgs().SyncTaskAsync(default, default);
+    }
+
+    [Fact]
+    public async Task Regelverstoss_nach_den_ersten_Aenderungen_verwirft_die_nicht_gespeicherten_Aenderungen()
+    {
+        var order = await SeedOrderAsync(number: OrderA);
+        var task = await TaskAsync(order, 1);
+        var plain = await PositionAsync(order, task);
+        var target = await PositionAsync(order, task, sequence: 2);
+        var broken = new ItemSnapshot(Guid.NewGuid(), new string('X', 60), "Ersatz mit zu langer Nummer", 1, false, true, false, true, 1);
+        Catalog.Items[broken.Id] = broken;
+
+        var result = await DeliveriesHandler().Handle(
+            new RecordWarehouseDeliveries([Delivery(plain, 1m), Delivery(target, 1m, broken.Id)]),
+            default);
+
+        result.IsFailed.Should().BeTrue();
+        RuleOf(result).Should().Be("order.position.item_number_too_long");
+        Store.DiscardCount.Should().Be(1, "die erste Lieferung ist schon angewendet; der Datenzugriff verwirft sie vor der Antwort");
+        await _sync.DidNotReceiveWithAnyArgs().SyncTaskAsync(default, default);
+    }
+
+    [Fact]
+    public async Task Gelungene_Nachmeldung_verwirft_nichts()
+    {
+        var order = await SeedOrderAsync(number: OrderA);
+        var position = await PositionAsync(order, await TaskAsync(order, 1));
+
+        var result = await DeliveriesHandler().Handle(new RecordWarehouseDeliveries([Delivery(position, 1m)]), default);
+
+        result.IsSuccess.Should().BeTrue();
+        Store.DiscardCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void Menge_0_hat_eine_eigene_deutsche_Meldung()
+    {
+        var id = Guid.NewGuid();
+
+        var errors = new RecordWarehouseDeliveriesValidator().Validate(new RecordWarehouseDeliveries([new(id, id, 0m, null)])).Errors;
+
+        errors.Select(error => error.ErrorMessage).Should().Equal(OrderWarehouseRules.ZeroQuantityMessage);
     }
 
     [Fact]

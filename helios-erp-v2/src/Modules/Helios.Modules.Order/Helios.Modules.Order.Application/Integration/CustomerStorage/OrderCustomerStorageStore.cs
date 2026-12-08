@@ -25,7 +25,7 @@ public interface IOrderCustomerStorageStore
     /// <param name="page">Seite ab 1.</param>
     /// <param name="pageSize">Zeilen je Seite (1 bis 200).</param>
     /// <param name="cancellationToken">Abbruchsignal.</param>
-    Task<PagedResult<StorageRentOrderDto>> SearchOrdersAsync(StorageRentOrderCriteria criteria, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<PagedResult<StorageRentOrderDto>> SearchOrdersAsync(StorageRentOrderFilter criteria, int page, int pageSize, CancellationToken cancellationToken = default);
 
     /// <summary>Aufträge, auch gelöschte; unbekannte Ids fehlen.</summary>
     /// <param name="orderIds">Die Aufträge (höchstens 200).</param>
@@ -56,7 +56,7 @@ public interface IOrderCustomerStorageStore
 /// <param name="ResponsibleUserId">Sachbearbeiter des Auftrags.</param>
 /// <param name="ExternalUserId">Berater/Vermittler des Auftrags.</param>
 /// <param name="OrderIds">Aufträge.</param>
-public sealed record StorageRentOrderCriteria(
+public sealed record StorageRentOrderFilter(
     Guid? DepartmentId = null,
     Guid? BranchId = null,
     int? OrderNumberMin = null,

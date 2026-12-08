@@ -192,7 +192,7 @@ public static class CustomerStorageRuleNames
     /// <summary>Das Datum (Valuta) fehlt.</summary>
     public const string ValueDateRequired = StoragePrefix + "value_date_required";
 
-    /// <summary>R-KL-32, R-KL-33: «Eintrag ist gesperrt!» – das Gut ist an Lager.</summary>
+    /// <summary>R-KL-32, R-KL-33: «Eintrag ist gesperrt!» – das Gut hat Bestand an Lager.</summary>
     public const string GoodLocked = GoodsPrefix + "locked";
 
     /// <summary>R-KL-31: Die Menge eines Guts an Lager ändert sich nur über Buchungen (F-KL-15).</summary>

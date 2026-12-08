@@ -86,6 +86,10 @@ public sealed record StorageRentPositionDto(
 /// Original: Debitor des Auftrags, sonst des Dossiers, Zuständige des Dossiers); auch Aufträge inaktiver
 /// Dossiers (A-KL-23; ob das Dossier gelöscht oder inaktiv ist, weiss das Kundenlager über das Dossier).
 /// «Etappendatum» filtert das «Datum von» irgendeiner nicht gelöschten Etappe (F-KL-18).
+/// Den Löschstand des Dossiers (R-KL-10 «nicht gelöschte Dossiers») kennt der Auftrag nicht und filtert
+/// ihn deshalb nicht. Das Kundenlager schränkt die Dossiers vorher ein (<c>DossierIds</c>,
+/// höchstens 200) und filtert die Seite nicht nachträglich: Sonst würden Seiten zu kurz und die
+/// Gesamtzahl falsch.
 /// </remarks>
 public sealed record SearchStorageRentOrders : IQuery<PagedResult<StorageRentOrderDto>>
 {
@@ -187,13 +191,13 @@ public sealed class SearchStorageRentOrdersHandler(IOrderCustomerStorageStore st
     /// nicht ein.
     /// </summary>
     /// <param name="query">Die Suche.</param>
-    internal static StorageRentOrderCriteria Criteria(SearchStorageRentOrders query)
+    internal static StorageRentOrderFilter Criteria(SearchStorageRentOrders query)
     {
         ArgumentNullException.ThrowIfNull(query);
         var (numberMin, numberMax) = Range(query.OrderNumberFrom, query.OrderNumberTo);
         var (dateMin, dateMax) = Range(query.TaskDateFrom, query.TaskDateTo);
         var title = string.IsNullOrWhiteSpace(query.Title) ? null : query.Title.Trim();
-        return new StorageRentOrderCriteria(
+        return new StorageRentOrderFilter(
             OrderSupport.NonEmpty(query.DepartmentId),
             OrderSupport.NonEmpty(query.BranchId),
             numberMin,

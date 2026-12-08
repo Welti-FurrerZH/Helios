@@ -116,6 +116,8 @@ internal sealed class WarehouseInventoryImportFlow
 
     public const string SerialDuplicate = "Seriennummer in dieser Inventur schon gezählt (R-L41); nicht übernommen";
 
+    public const string LineDuplicate = "Ort und Artikel doppelt in derselben Inventur; nicht übernommen (es gilt die Zeile mit dem kleinsten Schlüssel)";
+
     private const string RunColumn = LegacyInventoryRow.IdColumn;
 
     private const string LineColumn = LegacyInventoryDetailRow.IdColumn;
@@ -307,10 +309,16 @@ internal sealed class WarehouseInventoryImportFlow
             Run.Stamp(line, row.Stamp);
             Report.Imported++;
         }
-        catch (BusinessRuleViolationException)
+        catch (BusinessRuleViolationException exception)
         {
+            // R-L42: je Inventur und (Ort, Artikel) eine Zeile; die erste (kleinster Schlüssel) gilt.
             Report.NotImported++;
-            Run.Findings.Add("Ort und Artikel doppelt in derselben Inventur; nicht übernommen", LineColumn, row.Id);
+            Run.Findings.Add(
+                exception.Rule == WarehouseRuleNames.InventoryLineExists
+                    ? LineDuplicate
+                    : $"vom Lagerkern abgelehnt (Regel {exception.Rule}); nicht übernommen",
+                LineColumn,
+                row.Id);
         }
     }
 

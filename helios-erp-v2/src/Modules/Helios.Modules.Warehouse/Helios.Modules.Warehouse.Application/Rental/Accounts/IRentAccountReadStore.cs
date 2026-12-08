@@ -22,7 +22,10 @@ public interface IRentAccountReadStore
     /// </summary>
     Task<IReadOnlyList<RentLineView>> ListLinesAsync(IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 
-    /// <summary>Eine Position ohne Journal mit dem Kunden des Kontos, sonst <c>null</c>.</summary>
+    /// <summary>
+    /// Eine Position eines Kontos der Art «Miete» ohne Journal mit dem Kunden des Kontos, sonst <c>null</c> (auch für
+    /// Positionen der Art 2; darauf verlassen sich Journal und Befehle der Maske, R-20).
+    /// </summary>
     Task<RentLineView?> FindLineAsync(Guid lineId, CancellationToken cancellationToken);
 
     /// <summary>

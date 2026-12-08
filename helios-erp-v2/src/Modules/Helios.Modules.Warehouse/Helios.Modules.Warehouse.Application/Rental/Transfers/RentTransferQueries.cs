@@ -12,9 +12,11 @@ namespace Helios.Modules.Warehouse.Application.Rental.Transfers;
 
 /// <summary>
 /// R-60: Kunden mit offenen Mietpositionen. Die Lesesicht liefert Kunde und Zahl (ein Teilindex, gekappt), die
-/// Namen kommen über <see cref="IWarehouseNames"/>; Suche, Sortierung nach Name und Blättern geschehen hier,
-/// weil der Name nicht im Lager steht. Original: aktive Kunden mit irgendeiner Auftragsposition eines
-/// Mietartikels, auch längst zurückgegebener.
+/// Namen und Kundenadressen kommen über <see cref="IWarehouseNames"/> (je ein gebündelter Aufruf); Suche,
+/// Sortierung nach Name und Blättern geschehen hier, weil der Name nicht im Lager steht. Der Name zeigt wie im
+/// Original die Kundenadresse (Name, Vorname, Strasse, PLZ, Ort). Original: nur aktive Kunden mit irgendeiner
+/// Auftragsposition eines Mietartikels, auch längst zurückgegebener; der Nachbau zeigt auch inaktive Kunden mit
+/// offenen Mietpositionen, damit diese umziehbar bleiben.
 /// </summary>
 public sealed class ListRentTransferCustomersHandler(IRentTransferReadStore store, IWarehouseNames names, ICurrentUser currentUser)
     : IQueryHandler<ListRentTransferCustomers, PagedResult<RentTransferCustomerDto>>
@@ -47,10 +49,32 @@ public sealed class ListRentTransferCustomersHandler(IRentTransferReadStore stor
             }
         }
 
+        var addressIds = customers.Values
+            .Where(customer => !customer.IsDeleted)
+            .Select(customer => customer.AddressId)
+            .OfType<Guid>()
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        var addresses = new Dictionary<Guid, WarehouseAddress>();
+        if (addressIds.Count > 0)
+        {
+            foreach (var address in await names.GetAddressesAsync(addressIds, cancellationToken))
+            {
+                addresses[address.Id] = address;
+            }
+        }
+
         var term = query.Search?.Trim() ?? string.Empty;
         var rows = counts
             .Select(count => customers.TryGetValue(count.CustomerId, out var customer)
-                ? customer.IsDeleted ? null : new RentTransferCustomerDto(customer.Id, customer.Number, customer.Name, count.OpenLineCount)
+                ? customer.IsDeleted
+                    ? null
+                    : new RentTransferCustomerDto(
+                        customer.Id,
+                        customer.Number,
+                        RentTransferRules.CustomerLine(customer, customer.AddressId is { } addressId ? addresses.GetValueOrDefault(addressId) : null),
+                        count.OpenLineCount)
                 : new RentTransferCustomerDto(count.CustomerId, 0, UnknownCustomerName, count.OpenLineCount))
             .OfType<RentTransferCustomerDto>()
             .Where(row => Matches(row, term))

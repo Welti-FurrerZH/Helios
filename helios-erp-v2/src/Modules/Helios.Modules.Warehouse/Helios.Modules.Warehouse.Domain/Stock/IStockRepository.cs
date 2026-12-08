@@ -11,6 +11,13 @@ public interface IStockRepository
     /// <summary>Bestände an den Orten (höchstens 500 Orte je Aufruf).</summary>
     Task<IReadOnlyList<StockBalance>> ListAtAsync(IReadOnlyCollection<StorageLocationId> locationIds, CancellationToken ct = default);
 
+    /// <summary>Welche der Orte Bestand ungleich 0 haben (höchstens 500 Orte je Aufruf), ohne Verfolgung.</summary>
+    async Task<IReadOnlySet<StorageLocationId>> LocationsWithStockAsync(IReadOnlyCollection<StorageLocationId> locationIds, CancellationToken ct = default) =>
+        (await ListAtAsync(locationIds, ct).ConfigureAwait(false))
+            .Where(balance => balance.Quantity != 0m)
+            .Select(balance => balance.LocationId)
+            .ToHashSet();
+
     /// <summary>Alle Bestände eines Artikels.</summary>
     Task<IReadOnlyList<StockBalance>> ListOfItemAsync(Guid itemId, CancellationToken ct = default);
 

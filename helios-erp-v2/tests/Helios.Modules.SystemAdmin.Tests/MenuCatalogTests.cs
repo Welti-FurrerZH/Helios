@@ -89,6 +89,23 @@ public sealed class MenuCatalogTests
         contextIds.Should().NotContain(Guid.Empty);
     }
 
+    [Theory]
+    [InlineData("Warehouse", "warehouse.stock")]
+    [InlineData("RentAccount", "warehouse.rentaccounts")]
+    [InlineData("ProjectTransferRentItem", "warehouse.renttransfer")]
+    public void Masken_des_Lagers_haben_ihren_Praefix(string screenKey, string expectedPrefix)
+    {
+        Catalog.Find(screenKey)!.PermissionPrefix.Should().Be(expectedPrefix);
+    }
+
+    [Fact]
+    public void Mietkonto_verwalten_folgt_dem_Recht_Loeschen()
+    {
+        var permissions = Catalog.PermissionsFor(RoleWith("RentAccount", AccessRights.Full), isAdministrator: false);
+
+        permissions.Should().Contain("warehouse.rentaccounts.manage");
+    }
+
     [Fact]
     public void Find_Currency_hat_den_Praefix_finance_currencies()
     {
@@ -115,7 +132,7 @@ public sealed class MenuCatalogTests
     [Fact]
     public void Maske_ohne_gebaute_Funktion_hat_keinen_Praefix()
     {
-        var screen = Catalog.Find("Warehouse");
+        var screen = Catalog.Find("Dashboard");
 
         screen.Should().NotBeNull();
         screen!.PermissionPrefix.Should().BeNull();
@@ -208,7 +225,7 @@ public sealed class MenuCatalogTests
     [Fact]
     public void PermissionsFor_Maske_ohne_Praefix_ergibt_keine_Berechtigung()
     {
-        var role = RoleWith("Warehouse", AccessRights.Full);
+        var role = RoleWith("Dashboard", AccessRights.Full);
 
         var permissions = Catalog.PermissionsFor(role, isAdministrator: false);
 
@@ -239,7 +256,7 @@ public sealed class MenuCatalogTests
         var role = NewRole();
         role.SetAccess("Currency", ReadOnly);
         role.SetAccess("User", AccessRights.Full);
-        role.SetAccess("Warehouse", AccessRights.Full);
+        role.SetAccess("Dashboard", AccessRights.Full);
 
         var permissions = Catalog.PermissionsFor(role, isAdministrator: false);
 

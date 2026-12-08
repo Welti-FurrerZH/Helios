@@ -158,6 +158,10 @@ public sealed record LocationDetailDto(
 /// <param name="BreadthM">Breite (m).</param>
 /// <param name="HeightM">Höhe (m).</param>
 /// <param name="Path">Pfad; leer, wenn der Ort ausserhalb des Sichtbereichs liegt (R-L05).</param>
+/// <param name="IsVisible">
+/// Der Ort liegt im Sichtbereich (R-L05): nur dann lässt er sich wählen und öffnen. Die Liste zeigt
+/// alle Container bzw. Liftvans wie das Original, Inhalt und Eigenschaften aber nur im Sichtbereich.
+/// </param>
 /// <param name="CanEdit">Der Benutzer darf ihn ändern, ein- und auschecken (R-L05).</param>
 /// <param name="Version">Versionsmarke.</param>
 public sealed record ContainerRowDto(
@@ -171,6 +175,7 @@ public sealed record ContainerRowDto(
     decimal BreadthM,
     decimal HeightM,
     string Path,
+    bool IsVisible,
     bool CanEdit,
     uint Version);
 

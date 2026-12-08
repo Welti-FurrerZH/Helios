@@ -95,6 +95,19 @@ public sealed class WarehouseInventoryImportFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Eine_doppelte_Inventurzeile_fuer_Ort_und_Artikel_wird_nicht_uebernommen()
+    {
+        var (flow, report) = await RunAsync([], duplicateLine: true);
+
+        var line = Run(flow, 2).Lines.Should().ContainSingle("je Inventur, Ort und Artikel eine Zeile (R-L42)").Subject;
+        line.LegacyId.Should().Be(20, "die Zeile mit dem kleinsten Schlüssel gilt");
+        line.CountedQuantity.Should().Be(3m);
+        report.NotImported.Should().Be(2 + 1, "Seriennummer doppelt, Lauf fehlt, Inventurzeile doppelt");
+        report.Issues.Should().Contain(issue =>
+            issue.Contains(WarehouseInventoryImportFlow.LineDuplicate, StringComparison.Ordinal) && issue.EndsWith("(intWarehouseInventoryDID: 21).", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Zaehlung_Speichern_und_Zaehler()
     {
         var (_, report) = await RunAsync([]);
@@ -165,7 +178,8 @@ public sealed class WarehouseInventoryImportFlowTests : IDisposable
     private async Task<(WarehouseInventoryImportFlow Flow, OrderImportReport Report)> RunAsync(
         IReadOnlyList<InventoryRun> existing,
         bool dryRun = false,
-        long? current = null)
+        long? current = null,
+        bool duplicateLine = false)
     {
         var runs = _files.Write(
             "tblWarehouseInventory.json",
@@ -183,7 +197,12 @@ public sealed class WarehouseInventoryImportFlowTests : IDisposable
         lineRow["decUpdatedQty"] = 4m;
         lineRow["intMoveType"] = 1;
         lineRow["intStatus"] = 2;
-        var lines = _files.Write("tblWarehouseInventoryDetail.json", [lineRow]);
+        var duplicate = new Dictionary<string, object?>(lineRow)
+        {
+            ["intWarehouseInventoryDID"] = 21,
+            ["decQty"] = 7m,
+        };
+        var lines = _files.Write("tblWarehouseInventoryDetail.json", duplicateLine ? [lineRow, duplicate] : [lineRow]);
         var counts = _files.Write(
             "tblWarehouseInventoryJournal.json",
             [

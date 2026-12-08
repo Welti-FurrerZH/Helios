@@ -1,10 +1,14 @@
+using Helios.Modules.Warehouse.Application.Rental.Accounts;
 using Helios.Modules.Warehouse.Application.Rental.Ledger;
 using Helios.Modules.Warehouse.Infrastructure.Persistence;
+using Helios.Modules.Warehouse.Infrastructure.Persistence.CustomerStorage;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Rental;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Stock;
+using Helios.Modules.Warehouse.Infrastructure.Rental.Accounts;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Integration;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Jobs;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Ledger;
+using Helios.Modules.Warehouse.Infrastructure.Rental.Transfers;
 using Helios.Shared.Domain.Abstractions;
 using Helios.Shared.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +41,11 @@ public static class DependencyInjection
         services.AddRentalOffers();
         services.AddRentalJobs();
         services.AddScoped<IRentLedgerReadStore, RentLedgerReadStore>();
+
+        // Lager-Welle W2: Kundenlager-Kern (KK), Maske Mietkonto (MM), Transfer Mietartikel (MT).
+        services.AddCustomerStorageFoundation();
+        services.AddScoped<IRentAccountReadStore, RentAccountReadStore>();
+        services.AddRentalTransfers();
         return services;
     }
 }

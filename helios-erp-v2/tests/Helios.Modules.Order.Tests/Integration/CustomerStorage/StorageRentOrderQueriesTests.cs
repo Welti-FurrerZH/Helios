@@ -90,7 +90,7 @@ public sealed class StorageRentOrderQueriesTests
     {
         var department = Guid.NewGuid();
         var expected = PagedResult<StorageRentOrderDto>.Empty(1, 200);
-        _store.SearchOrdersAsync(Arg.Any<StorageRentOrderCriteria>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _store.SearchOrdersAsync(Arg.Any<StorageRentOrderFilter>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(expected);
 
         var result = await new SearchStorageRentOrdersHandler(_store, User)
@@ -98,7 +98,7 @@ public sealed class StorageRentOrderQueriesTests
 
         result.Value.Should().BeSameAs(expected);
         await _store.Received(1).SearchOrdersAsync(
-            Arg.Is<StorageRentOrderCriteria>(criteria => criteria.DepartmentId == department && criteria.TitleContains == "Muster"),
+            Arg.Is<StorageRentOrderFilter>(criteria => criteria.DepartmentId == department && criteria.TitleContains == "Muster"),
             1,
             PagedQuery.MaxPageSize,
             Arg.Any<CancellationToken>());

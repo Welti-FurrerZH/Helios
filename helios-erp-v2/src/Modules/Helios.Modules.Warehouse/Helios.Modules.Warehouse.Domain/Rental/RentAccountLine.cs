@@ -447,6 +447,25 @@ public sealed class RentAccountLine : AuditableEntity<RentAccountLineId>
     {
         ArgumentNullException.ThrowIfNull(reference);
         EnsureOpen();
+        ApplyMove(reference, now);
+    }
+
+    /// <summary>
+    /// Transfer (R-66) einer geschlossenen Position: Ihre Auftragsposition ist mit einer offenen Position in den
+    /// neuen Auftrag umgezogen. Wie das Original (usp_CUST_RENT_TransferRentAccount2NewProject.sql:548-562) folgt sie
+    /// ihr, damit sie nach «Konto öffnen» nicht auf einer gelöschten Auftragsposition im Quellauftrag steht. Zustand,
+    /// Grund und Journal bleiben unverändert.
+    /// </summary>
+    /// <param name="reference">Der neue Auftrag mit Etappe und Position.</param>
+    /// <param name="now">Zeitpunkt.</param>
+    public void FollowMovedPosition(RentLineReference reference, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ApplyMove(reference, now);
+    }
+
+    private void ApplyMove(RentLineReference reference, DateTimeOffset now)
+    {
         RentalValues.RequiredId(reference.OrderId, "order", "Der Auftrag");
         RentalValues.RequiredId(reference.TaskId, "task", "Die Etappe");
         RentalValues.RequiredId(reference.DepartmentId, "department", "Der Bereich");

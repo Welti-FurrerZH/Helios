@@ -31,7 +31,10 @@ internal sealed class CustomerGoodRepository(
 
     public void Update(CustomerGood entity) => CustomerStorageModelBuilding.UpdateTracked(context, entity);
 
-    /// <summary>Löschen ist ein Soft Delete; ob es erlaubt ist, prüft der Befehl (<see cref="CustomerGood.EnsureDeletable"/>).</summary>
+    /// <summary>
+    /// Löschen ist ein Soft Delete; ob es erlaubt ist, prüft der Befehl vorher mit <see cref="CustomerGood.EnsureDeletable"/>
+    /// (und schreibt deren Auslagerung ins Journal und in die Belegung).
+    /// </summary>
     public void Remove(CustomerGood entity)
     {
         ArgumentNullException.ThrowIfNull(entity);

@@ -100,6 +100,8 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
 
         // Bewegungen einer Auftragsposition und eines Auftrags.
         builder.HasIndex(movement => movement.PositionId).HasFilter("position_id IS NOT NULL");
+        // Übernahme warehouse-stock (W2, LU): bricht ab, sobald eigene Bewegungen (nicht übernommen, Herkunft ≠ 9) bestehen.
+        builder.HasIndex(movement => movement.TenantId, "ix_stock_movements_tenant_id_own").HasFilter("origin <> 9");
         builder.HasIndex(movement => new { movement.TenantId, movement.OrderId }).HasFilter("order_id IS NOT NULL");
 
         // Vorgang und Zeile: eine zweite Übermittlung bucht nicht doppelt (R-L35); dient auch der

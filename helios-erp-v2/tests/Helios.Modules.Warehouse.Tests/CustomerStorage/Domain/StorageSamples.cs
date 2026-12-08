@@ -36,6 +36,23 @@ internal static class StorageSamples
         return good;
     }
 
+    /// <summary>
+    /// Übernommenes Gut «Sofa» (Etikett 12) an <see cref="LocationB"/> auf der Zeile <see cref="Line"/>, ohne
+    /// Ersteinlagerung; Menge und Rücknahme wie in den Altdaten, auch Saldo ≤ 0.
+    /// </summary>
+    public static CustomerGood LegacyStoredGood(decimal quantity, decimal returned) =>
+        CustomerGood.Import(new CustomerGoodImportData
+        {
+            CustomerId = CustomerId,
+            UniqueNumber = 2001,
+            LabelNumber = 12,
+            Description = "Sofa",
+            Quantity = quantity,
+            ReturnedQuantity = returned,
+            LocationId = LocationB,
+            RentAccountLineId = Line,
+        });
+
     /// <summary>Gut an <paramref name="location"/> auf der Zeile <see cref="Line"/>.</summary>
     public static CustomerGood StoredGood(decimal quantity = 10m, StorageLocationId? location = null)
     {

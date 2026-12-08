@@ -53,6 +53,33 @@ public sealed class StructureCommandTests
     }
 
     [Fact]
+    public async Task Create_tells_a_non_administrator_without_department_why_he_cannot_create_a_warehouse()
+    {
+        var fixture = new StructureFixture();
+        var before = fixture.Store.All.Count;
+
+        // Die Auswahl des Bereichs ist für ihn gesperrt: Die Meldung nennt den fehlenden Bereich des
+        // Benutzers statt «Ein Lagerhaus braucht einen Bereich».
+        var created = await fixture.Create(
+            fixture.Editor(null),
+            StorageLocationKind.Warehouse,
+            null,
+            new StorageLocationData { Name = "Lager ohne" });
+
+        created.ShouldFailWithRule(WarehouseRuleNames.LocationDepartmentRequired);
+        created.Errors.Single().Message.Should().Be(CreateLocationHandler.NoDepartmentMessage);
+        fixture.Store.All.Should().HaveCount(before);
+
+        // Ohne angeschlossene Namen ist der Bereich ebenso unbekannt; Fächer legt er weiter an.
+        fixture.Names.IsAvailable = false;
+        var chain = fixture.Chain("Lager Nord", DepartmentA);
+        (await fixture.Create(fixture.Editor(DepartmentA), StorageLocationKind.Warehouse, null, new StorageLocationData { Name = "Lager Ost" }))
+            .Errors.Single().Message.Should().Be(CreateLocationHandler.NoDepartmentMessage);
+        (await fixture.Create(fixture.Editor(null), StorageLocationKind.Bin, chain.Rack, new StorageLocationData { Name = "F2" }))
+            .IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Create_shares_a_new_bin_with_the_department_of_the_creator_R_L06()
     {
         var fixture = new StructureFixture();
@@ -264,6 +291,19 @@ public sealed class StructureCommandTests
         (await fixture.Shares(fixture.Administrator(), chain.Bin, Guid.NewGuid())).ShouldFailWithRule(WarehouseRuleNames.LocationValueInvalid);
         (await fixture.Shares(fixture.Administrator(), chain.Bin)).IsSuccess.Should().BeTrue();
         chain.Bin.Shares.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Shares_write_the_location_so_that_its_version_and_audit_columns_change()
+    {
+        var fixture = new StructureFixture();
+        var chain = fixture.Chain("Lager Nord", DepartmentA);
+
+        (await fixture.Shares(fixture.Administrator(), chain.Bin, DepartmentA, DepartmentB)).IsSuccess.Should().BeTrue();
+
+        // Es ändern sich nur Zeilen der Freigaben. Ohne Touch bliebe die Zeile des Orts unverändert:
+        // weder Prüfspalte (wer, wann) noch Prüfung der Versionsmarke beim Speichern.
+        fixture.Store.Touched.Should().Equal(chain.Bin.Id);
     }
 
     // ---- Löschen ---------------------------------------------------------------------------------

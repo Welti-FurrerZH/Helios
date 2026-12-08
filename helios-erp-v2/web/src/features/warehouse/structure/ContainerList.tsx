@@ -7,8 +7,9 @@ import type { LocationKind } from './warehouseTypes'
 
 // Reiter «Container» und «Palettenplatz/Liftvan» (XW:1167-1224): alle Container bzw. Liftvans mit
 // Nummer, Name, im Lager, Vermietet, Länge, Breite, Höhe; dazu der Lagerort (nur im Sichtbereich,
-// R-L05). Leiste mit «Hinzufügen» und Suche, Blättern darunter. Ein Container/Liftvan aus dem Baum,
-// der auf die Liste gezogen wird, wird ausgecheckt (R-L07); aus der Liste in den Baum gezogen, eingecheckt.
+// R-L05). Zeilen ausserhalb des Sichtbereichs stehen grau da und lassen sich weder wählen noch öffnen.
+// Leiste mit «Hinzufügen» und Suche, Blättern darunter. Ein Container/Liftvan aus dem Baum, der auf
+// die Liste gezogen wird, wird ausgecheckt (R-L07); aus der Liste in den Baum gezogen, eingecheckt.
 
 export interface ContainerListProps {
   kind: Extract<LocationKind, 5 | 6>
@@ -24,6 +25,8 @@ export interface ContainerListProps {
 }
 
 const yesNo = (value: boolean) => (value ? 'Ja' : 'Nein')
+
+const outsideScope = 'Liegt in einem Lager ausserhalb Ihres Bereichs'
 
 export function ContainerList({ kind, selectedId, onSelect, onOpen, onAdd, onDragRow, checkOutTarget }: ContainerListProps) {
   const [text, setText] = useState('')
@@ -96,14 +99,17 @@ export function ContainerList({ kind, selectedId, onSelect, onOpen, onAdd, onDra
             {rows.map((row) => (
               <Tr
                 key={row.id}
-                selected={selectedId === row.id}
-                focusable
-                onClick={() => onSelect(row)}
-                onDoubleClick={() => onOpen(row)}
-                onPointerDown={onDragRow && row.canEdit ? (event) => onDragRow(event, row) : undefined}
+                selected={row.isVisible && selectedId === row.id}
+                muted={!row.isVisible}
+                plain={!row.isVisible}
+                focusable={row.isVisible}
+                title={row.isVisible ? undefined : outsideScope}
+                onClick={row.isVisible ? () => onSelect(row) : undefined}
+                onDoubleClick={row.isVisible ? () => onOpen(row) : undefined}
+                onPointerDown={onDragRow && row.isVisible && row.canEdit ? (event) => onDragRow(event, row) : undefined}
               >
-                <Td title={row.number}>{row.number}</Td>
-                <Td title={row.name}>{row.name}</Td>
+                <Td title={row.isVisible ? row.number : outsideScope}>{row.number}</Td>
+                <Td title={row.isVisible ? row.name : outsideScope}>{row.name}</Td>
                 <Td>{yesNo(row.isCheckedIn)}</Td>
                 <Td>{yesNo(row.isRented)}</Td>
                 <Td numeric>{formatMeasure(row.lengthM)}</Td>

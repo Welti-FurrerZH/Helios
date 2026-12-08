@@ -104,6 +104,10 @@ internal sealed class OrderEntryConfiguration : IEntityTypeConfiguration<OrderEn
             .IsUnique()
             .HasFilter(OrderModelBuilding.NotDeletedFilter);
 
+        // Lager (W2, LZ): FindWarehouseTask sucht eine unbekannte Nummer auch unter gelöschten Aufträgen.
+        builder.HasIndex(order => new { order.TenantId, order.Number }, "ix_orders_tenant_id_number_deleted")
+            .HasFilter("is_deleted = true");
+
         builder.HasIndex(order => new { order.TenantId, order.LegacyId })
             .IsUnique()
             .HasFilter(OrderModelBuilding.LegacyIdFilter);

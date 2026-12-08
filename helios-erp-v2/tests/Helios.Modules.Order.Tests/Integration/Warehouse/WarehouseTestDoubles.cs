@@ -27,6 +27,9 @@ internal sealed class MemoryWarehouseStore(
 
     public int LastDemandLimit { get; private set; }
 
+    /// <summary>Wie oft der Befehl seine nicht gespeicherten Änderungen verworfen hat.</summary>
+    public int DiscardCount { get; private set; }
+
     public Task<PagedResult<WarehouseIssueTaskDto>> ListIssueTasksAsync(WarehouseIssueTaskFilter filter, int page, int pageSize, CancellationToken cancellationToken = default)
     {
         var counts = positions.Visible.Where(IsIssue).GroupBy(position => position.TaskId).ToDictionary(group => group.Key, group => group.Count());
@@ -85,6 +88,12 @@ internal sealed class MemoryWarehouseStore(
     {
         Deliveries.Add(delivery);
         return Task.CompletedTask;
+    }
+
+    public int DiscardUnsavedChanges()
+    {
+        DiscardCount++;
+        return 0;
     }
 
     public Task<IReadOnlyList<WarehouseDemandRowDto>> ListDemandAsync(WarehouseDemandFilter filter, int limit, CancellationToken cancellationToken = default)
@@ -166,9 +175,17 @@ internal sealed class WarehousePriceSource : IOrderPriceSource
 
     public List<OrderPriceRequest> Requests { get; } = [];
 
+    /// <summary>Gesetzt: Die Preisfindung scheitert mit diesem Fehler.</summary>
+    public IError? Failure { get; set; }
+
     public Task<Result<OrderPriceQuote>> FindPriceAsync(OrderPriceRequest request, CancellationToken cancellationToken)
     {
         Requests.Add(request);
+        if (Failure is { } failure)
+        {
+            return Task.FromResult(Result.Fail<OrderPriceQuote>(failure));
+        }
+
         decimal? price = request.PriceListId is { } list && ByList.TryGetValue(list, out var listed) ? listed : Standard;
         return Task.FromResult(Result.Ok(price is { } found ? new OrderPriceQuote(true, found) : OrderPriceQuote.None));
     }

@@ -72,6 +72,16 @@ public interface IOrderWarehouseStore
     Task AddDeliveryAsync(OrderWarehouseDelivery delivery, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Verwirft alle noch nicht gespeicherten Änderungen des Auftrags im laufenden Scope: neue Zeilen
+    /// werden losgelöst, geänderte auf ihre gelesenen Werte zurückgesetzt, gelöschte wiederhergestellt.
+    /// Für <see cref="RecordWarehouseDeliveries"/>, wenn er nach den ersten Änderungen scheitert: Sein
+    /// Aufrufer (Lagerbuchung) speichert weiter und nähme sonst einen Teilstand mit. Der Befehl kommt nur
+    /// über die Adapter des Lagers, deren Scope sonst nichts am Auftrag ändert.
+    /// </summary>
+    /// <returns>Anzahl verworfener Einträge.</returns>
+    int DiscardUnsavedChanges();
+
+    /// <summary>
     /// Bestellte Mengen im Zeitraum (R-L53): je Position eine Zeile, nach Auftrags-, Etappen- und
     /// Artikelnummer; höchstens <paramref name="limit"/> Zeilen.
     /// </summary>

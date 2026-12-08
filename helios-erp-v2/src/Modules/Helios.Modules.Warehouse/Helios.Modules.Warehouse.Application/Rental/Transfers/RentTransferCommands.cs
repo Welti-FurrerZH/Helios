@@ -16,12 +16,14 @@ namespace Helios.Modules.Warehouse.Application.Rental.Transfers;
 /// erhält keinen neuen Auftrag; nur offene Positionen ziehen um (Original: auch zurückgegebene).
 /// </summary>
 /// <remarks>
-/// Ein nicht abgeschlossener Transfer derselben Quelle (V S-3): mit demselben Ziel und einem bestehenden neuen
-/// Auftrag oder noch in Arbeit liefert der Befehl dessen Id (die Oberfläche setzt ihn fort); mit einem anderen
-/// Ziel lehnt er ab, solange dort ein neuer Auftrag ohne umgehängte Positionen besteht oder der Transfer in
-/// Arbeit ist; sonst (nichts angefangen, oder unterbrochen ohne offenen neuen Auftrag) wird er ersetzt (Soft
-/// Delete) und neu geplant. Je Quellauftrag zieht ein Schritt höchstens
-/// <see cref="RentTransferRules.MaxPositionsPerOrder"/> Positionen um (Grenze von <c>TransferRentalOrder</c>).
+/// Ein nicht abgeschlossener Transfer derselben Quelle (V S-3): Besteht der neue Auftrag eines nicht erledigten
+/// Schritts im Ziel-Dossier (gelesen aus dem Auftrag, nicht aus dem Zustand des Schritts) oder ist der Transfer
+/// «in Arbeit» (<see cref="RentTransferRules.RunningGrace"/>), liefert der Befehl beim selben Ziel dessen Id (die
+/// Oberfläche setzt ihn fort) und lehnt ein anderes Ziel ab. Sonst (kein neuer Auftrag angelegt, oder er ist
+/// inzwischen gelöscht) wird er ersetzt (Soft Delete) und mit dem heutigen Stand neu geplant, auch beim selben
+/// Ziel. Je Quellauftrag zieht ein Schritt höchstens <see cref="RentTransferRules.MaxPositionsPerOrder"/>
+/// Positionen um (Grenze von <c>TransferRentalOrder</c>). Rechte: Ausführen und Ansehen der Maske, dazu Auftrag
+/// und Dossier ändern (die Antwort zeigt den Stand des Transfers).
 /// </remarks>
 public sealed class TransferRentItemsHandler(
     IRentTransferRepository transfers,
@@ -31,13 +33,14 @@ public sealed class TransferRentItemsHandler(
     IRentOrderDirectory orders,
     IRentDossierDirectory dossiers,
     IWarehouseNames names,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IDateTimeProvider clock)
     : ICommandHandler<TransferRentItems, Guid>
 {
     public async Task<Result<Guid>> Handle(TransferRentItems command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var access = RentalPermissions.EnsurePermissions(currentUser, RentalPermissions.TransferEdit, RentalPermissions.OrderEdit, RentalPermissions.DossierEdit);
+        var access = RentTransferRules.EnsureRunPermissions(currentUser);
         if (access.IsFailed)
         {
             return Result.Fail<Guid>(access.Errors);
@@ -172,9 +175,16 @@ public sealed class TransferRentItemsHandler(
         return [.. candidates.Where(line => positions.TryGetValue(line.PositionId!.Value, out var orderId) && orderId == line.OrderId)];
     }
 
-    /// <summary>Ein nicht abgeschlossener Transfer derselben Quelle: dessen Id, Ablehnung oder ersetzt (<c>null</c>).</summary>
+    /// <summary>
+    /// Ein nicht abgeschlossener Transfer derselben Quelle: dessen Id, Ablehnung oder ersetzt (<c>null</c>). Ob ein
+    /// neuer Auftrag besteht, liest der Befehl aus dem Auftrag (eine Abfrage je Ziel-Dossier, nur lesend, vor
+    /// jeder eigenen Änderung des Plans): Der verschachtelte Befehl des Auftrags speichert den neuen Auftrag auch
+    /// dann, wenn die Speicherung von «Fortsetzen» danach scheitert (der Schritt bleibt «Open»), und ein neuer
+    /// Auftrag kann inzwischen gelöscht sein (der Schritt bleibt «OrderCreated»).
+    /// </summary>
     private async Task<Result<Guid?>> ResolveUnfinishedAsync(Guid sourceDossierId, Guid targetDossierId, CancellationToken cancellationToken)
     {
+        var ordersOfTarget = new Dictionary<Guid, HashSet<Guid>>();
         foreach (var id in await store.ListUnfinishedTransferIdsAsync(sourceDossierId, cancellationToken))
         {
             var existing = await transfers.GetWithStepsAsync(RentTransferId.From(id), cancellationToken);
@@ -183,23 +193,29 @@ public sealed class TransferRentItemsHandler(
                 continue;
             }
 
-            var hasOpenOrder = existing.Steps.Any(step => step.State is RentTransferStepState.OrderCreated or RentTransferStepState.Linked);
-            var started = existing.Steps.Any(step => step.State != RentTransferStepState.Open);
-            var running = existing.State == RentTransferState.Pending;
-            if (existing.TargetDossierId == targetDossierId && (hasOpenOrder || running))
+            if (!ordersOfTarget.TryGetValue(existing.TargetDossierId, out var live))
+            {
+                live = [.. await orders.ListOrderIdsOfDossierAsync(existing.TargetDossierId, cancellationToken)];
+                ordersOfTarget[existing.TargetDossierId] = live;
+            }
+
+            var hasOpenOrder = existing.Steps.Any(step => step.State != RentTransferStepState.Done && live.Contains(step.NewOrderId));
+            if (!hasOpenOrder && !RentTransferRules.IsRunning(existing, clock.UtcNow))
+            {
+                // Kein neuer Auftrag offen (nie angelegt oder inzwischen gelöscht) und nicht in Arbeit: ersetzt und
+                // mit dem heutigen Stand neu geplant, auch beim selben Ziel; erledigte Schritte bleiben gültig.
+                transfers.Remove(existing);
+                continue;
+            }
+
+            if (existing.TargetDossierId == targetDossierId)
             {
                 return Result.Ok<Guid?>(existing.Id.Value);
             }
 
-            if (hasOpenOrder || (running && started))
-            {
-                var other = (await names.GetDossiersAsync([existing.TargetDossierId], cancellationToken))
-                    .FirstOrDefault(dossier => dossier.Id == existing.TargetDossierId);
-                return Result.Fail<Guid?>(RentTransferRules.Unfinished(other?.Number));
-            }
-
-            // Nichts angefangen oder unterbrochen ohne offenen neuen Auftrag: ersetzt (die erledigten Schritte bleiben gültig).
-            transfers.Remove(existing);
+            var other = (await names.GetDossiersAsync([existing.TargetDossierId], cancellationToken))
+                .FirstOrDefault(dossier => dossier.Id == existing.TargetDossierId);
+            return Result.Fail<Guid?>(RentTransferRules.Unfinished(other?.Number));
         }
 
         return Result.Ok<Guid?>(null);
@@ -217,9 +233,13 @@ public sealed class TransferRentItemsHandler(
 /// <see cref="IRentTransferProtocol"/> (nur das Lager) und meldet den Fehler des fremden Befehls, statt Erfolg
 /// mit «Interrupted». Ein Erfolg liesse die Klammer auch die liegengebliebenen Änderungen des gescheiterten
 /// fremden Befehls speichern (z. B. ein halb angelegter Auftrag nach einer Regelverletzung). Die Oberfläche
-/// liest danach den Stand (<c>GetRentTransfer</c>) und bietet «Fortsetzen». Ist im Quellauftrag nichts mehr
-/// offen, gilt der Entwurf: Erfolg mit «Interrupted» und Grund. Positionen, deren Auftragsposition umgezogen
-/// ist, folgen ihr, auch wenn sie nicht im Plan standen; geschlossene Positionen bleiben stehen.
+/// liest danach den Stand (<c>GetRentTransfer</c>) und bietet «Fortsetzen». Ist im Quellauftrag von den
+/// geplanten Positionen keine mehr offen und besteht der neue Auftrag noch nicht, gilt der Entwurf: Erfolg mit
+/// «Interrupted» und Grund (nur dieser Weg meldet Erfolg mit «Interrupted»; ein neuer «Transfer» plant neu).
+/// Besteht der neue Auftrag schon (2a lief, die Speicherung danach scheiterte), wird der Schritt nachgeholt.
+/// Positionen, deren Auftragsposition umgezogen ist, folgen ihr, auch wenn sie nicht im Plan standen;
+/// geschlossene Positionen derselben Auftragsposition folgen ihr ebenfalls, wie im Original
+/// (<see cref="RentAccountLine.FollowMovedPosition"/>), zählen aber nicht als umgezogen.
 /// </remarks>
 public sealed class ResumeRentTransferHandler(
     IRentTransferRepository transfers,
@@ -235,7 +255,7 @@ public sealed class ResumeRentTransferHandler(
     public async Task<Result<RentTransferDto>> Handle(ResumeRentTransfer command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var access = RentalPermissions.EnsurePermissions(currentUser, RentalPermissions.TransferEdit, RentalPermissions.OrderEdit, RentalPermissions.DossierEdit);
+        var access = RentTransferRules.EnsureRunPermissions(currentUser);
         if (access.IsFailed)
         {
             return Result.Fail<RentTransferDto>(access.Errors);
@@ -277,7 +297,15 @@ public sealed class ResumeRentTransferHandler(
             positionIds = [.. open.Where(line => planned.Contains(line.Id) && RentTransferRules.IsTransferable(line)).Select(line => line.PositionId!.Value).Distinct()];
             if (positionIds.Count == 0)
             {
-                return Stop(transfer, step, RentTransferRules.NothingLeft(step.Sequence, stepCount).Message);
+                // Lief 2a schon (der neue Auftrag besteht, die Speicherung danach scheiterte), wird der Schritt
+                // nachgeholt: 2a liefert dann nur die Zuordnung. Sonst unterbrochen ohne fremden Aufruf.
+                var ordersOfTarget = await orders.ListOrderIdsOfDossierAsync(transfer.TargetDossierId, cancellationToken);
+                if (!ordersOfTarget.Contains(step.NewOrderId))
+                {
+                    return Stop(transfer, step, RentTransferRules.NothingLeft(step.Sequence, stepCount).Message);
+                }
+
+                positionIds = step.PositionIds;
             }
         }
 
@@ -314,6 +342,13 @@ public sealed class ResumeRentTransferHandler(
         var target = dossierById.GetValueOrDefault(transfer.TargetDossierId);
         var source = dossierById.GetValueOrDefault(transfer.SourceDossierId);
 
+        // Geschlossene Positionen auf umgezogenen Auftragspositionen (R-66, Original hängt alle um).
+        var closed = moves.Count == 0
+            ? []
+            : (await lines.ListByOrdersAsync([step.SourceOrderId], openOnly: false, cancellationToken))
+                .Where(line => line.IsClosed && line.PositionId is { } positionId && moves.ContainsKey(positionId))
+                .ToList();
+
         // (c) Eigene Änderungen.
         try
         {
@@ -336,6 +371,13 @@ public sealed class ResumeRentTransferHandler(
                 line.MoveToOrder(Reference(line, move, created.Value, transfer.TargetDossierId, target, tasks, clock.Today), now);
                 lines.Update(line);
                 moved++;
+            }
+
+            foreach (var line in closed)
+            {
+                var move = moves[line.PositionId!.Value];
+                line.FollowMovedPosition(Reference(line, move, created.Value, transfer.TargetDossierId, target, tasks, clock.Today), now);
+                lines.Update(line);
             }
 
             transfer.MarkDone(step.SourceOrderId, moved);

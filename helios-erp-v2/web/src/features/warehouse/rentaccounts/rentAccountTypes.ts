@@ -39,9 +39,6 @@ export const rentCloseReasonLabels: Record<RentCloseReason, string> = {
 /** Treffer je Seite im Suchdialog (R-24). */
 export const rentSearchPageSize = 50
 
-/** Höchstens so viele angehakte Zeilen lädt «Ok» (Einstellung `MaxSelection`, R-25). */
-export const rentMaxSelection = 500
-
 /** Was die Maske anbieten kann (`GET capabilities`). */
 export interface RentalCapabilities {
   orders: boolean
@@ -54,6 +51,8 @@ export interface RentalCapabilities {
   canManage: boolean
   isAdministrator: boolean
   defaultDepartmentId: string | null
+  /** Höchstens so viele angehakte Zeilen laden «Ok» und der Druck (Einstellung `MaxSelection` des Servers, R-25). */
+  maxSelection: number
 }
 
 /** Kriterien der Suche, wie die API sie nimmt. */
@@ -159,6 +158,15 @@ export interface RentJournalEntry {
   movedAt: string
   createdBy: string
 }
+
+/** Längster Text einer Journalzeile (Server: `RentalValues.TextMaxLength`). */
+export const rentJournalTextMaxLength = 1000
+
+/**
+ * Längster Buchungstext im Dialog: Der Server schreibt «Lieferung: » bzw. «Rücknahme: » davor (R-09, beide 11 Zeichen)
+ * und prüft die Länge des ganzen Texts.
+ */
+export const rentBookingTextMaxLength = rentJournalTextMaxLength - 'Rücknahme: '.length
 
 /** Dialog «Güter» (Buchung). */
 export interface RentBookingInput {

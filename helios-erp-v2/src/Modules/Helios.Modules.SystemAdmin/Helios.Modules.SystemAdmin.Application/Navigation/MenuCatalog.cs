@@ -76,6 +76,9 @@ public sealed class MenuCatalog
         ["Employee"] = "employee.employees",
         ["Customer"] = "customer.customers",
         ["ItemPrice"] = "item.prices",
+        ["Warehouse"] = "warehouse.stock",
+        ["RentAccount"] = "warehouse.rentaccounts",
+        ["ProjectTransferRentItem"] = "warehouse.renttransfer",
         ["User"] = SystemAdminPermissions.Users.Prefix,
         ["Role"] = SystemAdminPermissions.Roles.Prefix,
         ["UserCompany"] = SystemAdminPermissions.Memberships.Prefix,
@@ -93,6 +96,8 @@ public sealed class MenuCatalog
             ["Project"] = [(".close", rights => rights.MayEdit), (".changeclosing", rights => rights.MayDelete)],
             // Tablet «XOR Mobile» (Welle 8): senden mit «Ändern», Einführung und Werte der Vergleiche mit «Löschen» (wie C-052).
             ["ExportMaster"] = [(".send", rights => rights.MayEdit), (".admin", rights => rights.MayDelete)],
+            // Mietkonto (Lager-Welle W2, ME 8.8): buchen, schliessen, öffnen und verkaufen mit «Löschen».
+            ["RentAccount"] = [(".manage", rights => rights.MayDelete)],
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private static readonly Lazy<MenuCatalog> LazyDefault = new(Load);

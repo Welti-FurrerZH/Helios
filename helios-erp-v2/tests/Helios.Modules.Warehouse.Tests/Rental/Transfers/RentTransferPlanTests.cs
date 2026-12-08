@@ -156,13 +156,170 @@ public sealed class RentTransferPlanTests
         var kit = new RentTransferKit();
         for (var i = 0; i <= RentTransferRules.MaxPositionsPerOrder; i++)
         {
-            kit.Line(OrderA, TaskA, Guid.NewGuid());
+            kit.Line(OrderA, TaskA, Guid.NewGuid(), orderNumber: 30_000_001);
         }
 
         var result = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
 
         RuleOf(result).Should().Be(RentTransferRules.TooManyPositionsRule);
-        result.Errors[0].Message.Should().Contain("Auftrag 4711").And.Contain("201");
+        result.Errors[0].Message.Should().Be("Auftrag 300-00001 hat 201 offene Mietpositionen; ein Transfer zieht je Auftrag höchstens 200 um.");
+    }
+
+    [Theory]
+    [InlineData(0, "")]
+    [InlineData(4711, "0-04711")]
+    [InlineData(30_000_001, "300-00001")]
+    public void Auftragsnummer_wie_in_der_Oberflaeche(int number, string expected)
+    {
+        RentTransferRules.OrderNumber(number).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Ohne_Recht_zum_Ansehen_wird_der_Plan_abgelehnt_bevor_er_gespeichert_ist()
+    {
+        var kit = new RentTransferKit { User = RentTestUsers.SignedIn(RentalPermissions.TransferEdit, RentalPermissions.OrderEdit, RentalPermissions.DossierEdit) };
+        kit.Line(OrderA, TaskA, Guid.NewGuid());
+
+        var result = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+
+        result.Errors.Should().ContainSingle().Which.Should().BeOfType<ForbiddenError>()
+            .Which.Message.Should().Contain(RentalPermissions.TransferView, "die Antwort zeigt den Stand des Transfers (GET verlangt das Recht ebenfalls)");
+        kit.TransferList.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Eine_Mietposition_deren_Auftragsposition_zu_einem_anderen_Auftrag_gehoert_zieht_nicht_um()
+    {
+        var kit = new RentTransferKit();
+        var kept = kit.Line(OrderA, TaskA, Guid.NewGuid());
+        var foreignPosition = Guid.NewGuid();
+        kit.Line(OrderA, TaskA, foreignPosition);
+        kit.Positions[foreignPosition] = kit.Positions[foreignPosition] with { OrderId = Guid.NewGuid() };
+
+        var result = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var step = kit.TransferList.Single().Steps.Should().ContainSingle().Subject;
+        step.LineIds.Should().Equal(new[] { kept.Id }, "TransferRentalOrder fände die fremde Position im Quellauftrag nicht (PositionNotFound)");
+        step.PositionIds.Should().NotContain(foreignPosition);
+    }
+
+    [Fact]
+    public async Task Lief_der_Auftrag_schon_und_scheiterte_die_eigene_Speicherung_wird_fortgesetzt_statt_ersetzt()
+    {
+        // Fall 1a des Nachprüfers: 2a hat den neuen Auftrag gespeichert (die Quellpositionen sind gelöscht), die
+        // Speicherung von «Fortsetzen» danach scheiterte; gespeichert blieb «Pending» mit dem Schritt «Open».
+        var kit = new RentTransferKit();
+        var line = kit.Line(OrderA, TaskA, Guid.NewGuid());
+        kit.OrdersOfDossier[SourceId] = [OrderA];
+        await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+        var transfer = kit.TransferList.Single();
+        var step = transfer.Steps.Single();
+        (await kit.Orders.TransferOrderAsync(new RentOrderTransferRequest(step.NewOrderId, OrderA, TargetId, step.PositionIds), CancellationToken.None))
+            .IsSuccess.Should().BeTrue();
+        kit.Clock.UtcNow = Now.AddHours(1);
+        var otherTarget = Guid.NewGuid();
+        kit.Dossiers[otherTarget] = Dossier(otherTarget, 2_026_010_003, "Anderes Ziel");
+
+        var other = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, otherTarget), CancellationToken.None);
+        var same = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+        var resumed = await kit.ResumeHandler().Handle(new ResumeRentTransfer(transfer.Id.Value), CancellationToken.None);
+
+        RuleOf(other).Should().Be(RentTransferRules.UnfinishedRule, "der neue Auftrag besteht, auch wenn der Schritt noch «Open» ist");
+        same.Value.Should().Be(transfer.Id.Value);
+        transfer.IsDeleted.Should().BeFalse("sonst ginge die Id des neuen Auftrags verloren");
+        resumed.Value.State.Should().Be(RentTransferState.Completed);
+        line.OrderId.Should().Be(step.NewOrderId);
+        kit.TransferRequests.Should().HaveCount(2).And.OnlyContain(request => request.NewOrderId == step.NewOrderId);
+    }
+
+    [Fact]
+    public async Task Ist_der_neue_Auftrag_inzwischen_geloescht_wird_der_Transfer_ersetzt_statt_die_Quelle_zu_sperren()
+    {
+        // Fall 1b des Nachprüfers: Schritt «OrderCreated» (2b gescheitert), danach wurde der neue Auftrag gelöscht.
+        var kit = new RentTransferKit();
+        kit.Line(OrderA, TaskA, Guid.NewGuid());
+        var remaining = kit.Line(OrderB, TaskB, Guid.NewGuid(), orderNumber: 4712);
+        await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+        var old = kit.TransferList.Single();
+        kit.LinkFailure = new BusinessRuleError("Keine Berechtigung für das Dossier.");
+        (await kit.ResumeHandler().Handle(new ResumeRentTransfer(old.Id.Value), CancellationToken.None)).IsFailed.Should().BeTrue();
+        old.Steps[0].State.Should().Be(RentTransferStepState.OrderCreated);
+        kit.DeleteOrder(old.Steps[0].NewOrderId);
+        kit.LinkFailure = null;
+        var otherTarget = Guid.NewGuid();
+        kit.Dossiers[otherTarget] = Dossier(otherTarget, 2_026_010_003, "Anderes Ziel");
+
+        var result = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, otherTarget), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(string.Join(" ", result.Errors.Select(e => e.Message)));
+        old.IsDeleted.Should().BeTrue("ersetzt (Soft Delete)");
+        var replacement = kit.TransferList.Single(t => t.Id.Value == result.Value);
+        replacement.TargetDossierId.Should().Be(otherTarget);
+        replacement.Steps.Should().ContainSingle().Which.LineIds.Should().Equal(new[] { remaining.Id }, "die Position von Auftrag A steht auf einer gelöschten Auftragsposition");
+    }
+
+    [Fact]
+    public async Task Pending_mit_erledigtem_Schritt_lehnt_ein_anderes_Ziel_ab_solange_er_in_Arbeit_ist_danach_wird_er_ersetzt()
+    {
+        var kit = new RentTransferKit();
+        var moved = kit.Line(OrderA, TaskA, Guid.NewGuid());
+        var remaining = kit.Line(OrderB, TaskB, Guid.NewGuid(), orderNumber: 4712);
+        await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+        var old = kit.TransferList.Single();
+        (await kit.ResumeHandler().Handle(new ResumeRentTransfer(old.Id.Value), CancellationToken.None)).Value.State.Should().Be(RentTransferState.Pending);
+        var otherTarget = Guid.NewGuid();
+        kit.Dossiers[otherTarget] = Dossier(otherTarget, 2_026_010_003, "Anderes Ziel");
+
+        var running = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, otherTarget), CancellationToken.None);
+        kit.Clock.UtcNow = Now + RentTransferRules.RunningGrace;
+        var later = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, otherTarget), CancellationToken.None);
+
+        RuleOf(running).Should().Be(RentTransferRules.UnfinishedRule);
+        running.Errors[0].Message.Should().Contain("202.60.10.002");
+        later.IsSuccess.Should().BeTrue(string.Join(" ", later.Errors.Select(e => e.Message)));
+        old.IsDeleted.Should().BeTrue();
+        kit.TransferList.Single(t => t.Id.Value == later.Value).Steps.Should().ContainSingle().Which.LineIds.Should().Equal(remaining.Id);
+        moved.OrderId.Should().Be(old.Steps[0].NewOrderId, "der erledigte Schritt bleibt gültig");
+    }
+
+    [Fact]
+    public async Task Pending_ohne_angefangenen_Schritt_lehnt_ein_anderes_Ziel_ab_solange_er_in_Arbeit_ist_danach_wird_er_ersetzt()
+    {
+        var kit = new RentTransferKit();
+        kit.Line(OrderA, TaskA, Guid.NewGuid());
+        await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+        var old = kit.TransferList.Single();
+        var otherTarget = Guid.NewGuid();
+        kit.Dossiers[otherTarget] = Dossier(otherTarget, 2_026_010_003, "Anderes Ziel");
+
+        kit.Clock.UtcNow = Now + RentTransferRules.RunningGrace - TimeSpan.FromSeconds(1);
+        var running = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, otherTarget), CancellationToken.None);
+        kit.Clock.UtcNow = Now + RentTransferRules.RunningGrace;
+        var later = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, otherTarget), CancellationToken.None);
+
+        RuleOf(running).Should().Be(RentTransferRules.UnfinishedRule, "ein Aufruf von «Fortsetzen» kann gerade laufen");
+        later.IsSuccess.Should().BeTrue();
+        old.IsDeleted.Should().BeTrue("ersetzt (Soft Delete)");
+        kit.TransferList.Single(t => t.Id.Value == later.Value).TargetDossierId.Should().Be(otherTarget);
+        await kit.Orders.DidNotReceiveWithAnyArgs().TransferOrderAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Ein_liegen_gebliebener_Plan_zum_selben_Ziel_wird_mit_dem_heutigen_Stand_neu_geplant()
+    {
+        var kit = new RentTransferKit();
+        var first = kit.Line(OrderA, TaskA, Guid.NewGuid());
+        await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+        var old = kit.TransferList.Single();
+        var later = kit.Line(OrderB, TaskB, Guid.NewGuid(), orderNumber: 4712);
+        kit.Clock.UtcNow = Now.AddDays(1);
+
+        var result = await kit.PlanHandler().Handle(new TransferRentItems(SourceId, TargetId), CancellationToken.None);
+
+        result.Value.Should().NotBe(old.Id.Value);
+        old.IsDeleted.Should().BeTrue();
+        kit.TransferList.Single(t => t.Id.Value == result.Value).Steps.SelectMany(step => step.LineIds).Should().Equal(first.Id, later.Id);
     }
 
     [Fact]

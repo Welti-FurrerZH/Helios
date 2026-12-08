@@ -58,6 +58,7 @@ public sealed class OrderModelTests
             ("orders", "order_task_reports"),
             ("orders", "order_task_report_resources"),
             ("orders", "order_position_reports"),
+            ("orders", "order_warehouse_deliveries"),
         });
     }
 
@@ -67,11 +68,13 @@ public sealed class OrderModelTests
         using var context = CreateContext();
         var orders = Entity<OrderEntry>(DesignModel(context));
 
-        var numberIndex = orders.GetIndexes().Single(index => index.Properties.Select(p => p.Name).SequenceEqual(["TenantId", "Number"]));
+        var numberIndex = orders.GetIndexes().Single(index => index.IsUnique && index.Properties.Select(p => p.Name).SequenceEqual(["TenantId", "Number"]));
+        var deletedNumberIndex = orders.GetIndexes().Single(index => !index.IsUnique && index.Properties.Select(p => p.Name).SequenceEqual(["TenantId", "Number"]));
         var legacyIndex = orders.GetIndexes().Single(index => index.Properties.Select(p => p.Name).SequenceEqual(["TenantId", "LegacyId"]));
 
         numberIndex.IsUnique.Should().BeTrue();
         numberIndex.GetFilter().Should().Be("is_deleted = false");
+        deletedNumberIndex.GetFilter().Should().Be("is_deleted = true", "Lager (W2): unbekannte Nummer auch unter gelöschten Aufträgen suchen");
         legacyIndex.IsUnique.Should().BeTrue();
         legacyIndex.GetFilter().Should().Be("legacy_id IS NOT NULL");
         orders.GetIndexes().Should().Contain(index => index.Properties.Select(p => p.Name).SequenceEqual(new[] { "TenantId", "DepartmentId", "OrderDate" }));

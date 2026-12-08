@@ -159,16 +159,24 @@ public sealed class CustomerGood : AuditableEntity<CustomerGoodId>
     {
         var change = GoodsRules.Place(State, target, line);
         Apply(change.State);
-        if (change.Movement.Movement == GoodsMovement.StoreIn && StoredSince is null)
+        if (change.Movement.Movement == GoodsMovement.StoreIn)
         {
-            StoredSince = today;
+            SetStoredSinceIfEmpty(today);
         }
 
         return change.Movement;
     }
 
-    /// <summary>«Einlagerung» am Gut (R-KL-27): nur an Lager, Menge grösser als 0.</summary>
-    public GoodsMovementResult AddQuantity(decimal quantity) => ApplyChange(GoodsRules.AddQuantity(State, quantity));
+    /// <summary>
+    /// «Einlagerung» am Gut (R-KL-27): nur an Lager, Menge grösser als 0. Ist die Ersteinlagerung leer (Altdaten),
+    /// wird sie <paramref name="today"/> (<c>usp_CUST_SaveCustRentGoods.sql:245</c>).
+    /// </summary>
+    public GoodsMovementResult AddQuantity(decimal quantity, DateOnly today)
+    {
+        var movement = ApplyChange(GoodsRules.AddQuantity(State, quantity));
+        SetStoredSinceIfEmpty(today);
+        return movement;
+    }
 
     /// <summary>«Auslagerung» einer Teilmenge (R-KL-27, R-KL-28): nur an Lager, 0 &lt; Menge ≤ Bestand.</summary>
     public GoodsMovementResult Remove(decimal quantity) => ApplyChange(GoodsRules.Remove(State, quantity));
@@ -176,17 +184,36 @@ public sealed class CustomerGood : AuditableEntity<CustomerGoodId>
     /// <summary>Ganze Auslagerung mit dem Bestand (R-KL-16, R-KL-29).</summary>
     public GoodsMovementResult RemoveAll() => ApplyChange(GoodsRules.RemoveAll(State));
 
-    /// <summary>Dialog «Buchung» am Gut (R-KL-27): ganzzahlige Menge, Einlagerung oder Auslagerung.</summary>
-    public GoodsMovementResult Book(GoodsBookingKind kind, decimal quantity) => ApplyChange(GoodsRules.Book(State, kind, quantity));
+    /// <summary>
+    /// Dialog «Buchung» am Gut (R-KL-27): ganzzahlige Menge, Einlagerung oder Auslagerung; die Einlagerung setzt
+    /// eine leere Ersteinlagerung auf <paramref name="today"/> wie <see cref="AddQuantity"/>.
+    /// </summary>
+    public GoodsMovementResult Book(GoodsBookingKind kind, decimal quantity, DateOnly today)
+    {
+        var movement = ApplyChange(GoodsRules.Book(State, kind, quantity));
+        if (movement.Movement == GoodsMovement.StoreIn)
+        {
+            SetStoredSinceIfEmpty(today);
+        }
+
+        return movement;
+    }
 
     /// <summary>Nettogewicht (R-KL-25: ohne Bewegung).</summary>
     public void SetNetWeight(decimal netWeight) => NetWeight = CustomerStorageValues.NetWeight(netWeight);
 
     /// <summary>
-    /// Transfer zu einem anderen Kunden (R-KL-33): nur nicht an Lager; Kunde = Ziel, Zeile leer, Rücknahme 0.
-    /// Gemeldet statt still übergangen (berichtigt F-KL-21).
+    /// Transfer zu einem anderen Kunden (R-KL-33): nur ohne Bestand, gemeldet statt still übergangen (berichtigt
+    /// F-KL-21); Kunde = Ziel, Zeile leer, Rücknahme 0. Ein Gut an Lager ohne Bestand (Altdaten) verlässt vorher den
+    /// Lagerort mit Menge 0 (<see cref="RemoveAll"/>); das Original liess es am Ort, und die Rücknahme 0 ergab beim
+    /// neuen Kunden einen Bestand.
     /// </summary>
-    public void TransferTo(Guid customerId)
+    /// <returns>
+    /// Die Auslagerung vor dem Transfer, sonst keine Bewegung. Der Aufrufer schreibt dafür die Journalzeile (Kunde der
+    /// Bewegung ist der bisherige, <see cref="GoodsMovementResult.CustomerId"/>) und ersetzt die Belegung des alten
+    /// Orts (R-KL-19), alles in derselben Speicherung.
+    /// </returns>
+    public GoodsMovementResult TransferTo(Guid customerId)
     {
         if (customerId == Guid.Empty)
         {
@@ -205,18 +232,31 @@ public sealed class CustomerGood : AuditableEntity<CustomerGoodId>
             throw Locked();
         }
 
+        var previousCustomerId = CustomerId;
+        var previousLineId = RentAccountLineId;
+        var release = ReleaseWithoutBalance();
         CustomerId = customerId;
         RentAccountLineId = null;
         ReturnedQuantity = 0m;
+        return release.HasMovement ? release with { CustomerId = previousCustomerId, RentAccountLineId = previousLineId } : release;
     }
 
-    /// <summary>Löschen (R-KL-32): nur nicht an Lager, sonst «Eintrag ist gesperrt!».</summary>
-    public void EnsureDeletable()
+    /// <summary>
+    /// Löschen (R-KL-32): nur ohne Bestand, sonst «Eintrag ist gesperrt!». Ein Gut an Lager ohne Bestand (Altdaten)
+    /// verlässt vorher den Lagerort mit Menge 0 (<see cref="RemoveAll"/>), damit der Ort nicht belegt bleibt.
+    /// </summary>
+    /// <returns>
+    /// Die Auslagerung vor dem Löschen, sonst keine Bewegung. Der Aufrufer schreibt dafür die Journalzeile und ersetzt
+    /// die Belegung des alten Orts (R-KL-19), dann löscht er, alles in derselben Speicherung.
+    /// </returns>
+    public GoodsMovementResult EnsureDeletable()
     {
         if (!GoodsRules.CanDelete(State))
         {
             throw Locked();
         }
+
+        return ReleaseWithoutBalance();
     }
 
     /// <summary>
@@ -266,8 +306,19 @@ public sealed class CustomerGood : AuditableEntity<CustomerGoodId>
         RentAccountLineId = state.LineId;
     }
 
+    /// <summary>Ein Gut an Lager (hier ohne Bestand) verlässt den Lagerort; sonst keine Bewegung.</summary>
+    private GoodsMovementResult ReleaseWithoutBalance() => IsStored ? RemoveAll() : GoodsRules.NoMovement;
+
+    private void SetStoredSinceIfEmpty(DateOnly today)
+    {
+        if (StoredSince is null && today != default)
+        {
+            StoredSince = today;
+        }
+    }
+
     private BusinessRuleViolationException Locked() =>
-        new(CustomerStorageRuleNames.GoodLocked, $"Eintrag ist gesperrt! Das Gut ist an Lager ({Caption}).");
+        new(CustomerStorageRuleNames.GoodLocked, $"Eintrag ist gesperrt! Das Gut hat Bestand an Lager ({Caption}).");
 
     /// <summary>Übernommene überlange Texte bleiben, solange sie nicht geändert werden; neue prüft die Höchstlänge.</summary>
     private static string ChangedText(string current, string? value, int maxLength, string fieldName)
@@ -311,6 +362,19 @@ public sealed record GoodsMovementResult(
 {
     /// <summary>Es gibt eine Journalzeile.</summary>
     public bool HasMovement => Movement is not null;
+
+    /// <summary>
+    /// Kunde der Bewegung, wenn er nicht mehr der Kunde des Guts ist (Auslagerung vor dem Transfer, R-KL-33);
+    /// leer: der Kunde des Guts (<see cref="GoodsJournalEntry.Record"/>).
+    /// </summary>
+    public Guid? CustomerId { get; init; }
+
+    /// <summary>
+    /// Mietkonto-Zeile der Bewegung, wenn das Gut sie nicht mehr trägt (Auslagerung vor dem Transfer, R-KL-33): Aus ihr
+    /// liest der Aufrufer den Auftrag der Journalzeile wie das Original (usp_CUST_SaveCustRentGoods.sql:232-233);
+    /// leer: die Zeile des Guts.
+    /// </summary>
+    public RentAccountLineId? RentAccountLineId { get; init; }
 }
 
 /// <summary>Angaben eines Guts aus dem Altsystem (Entwurf Kundenlager 3.6, 7.3); Paket KV füllt sie.</summary>

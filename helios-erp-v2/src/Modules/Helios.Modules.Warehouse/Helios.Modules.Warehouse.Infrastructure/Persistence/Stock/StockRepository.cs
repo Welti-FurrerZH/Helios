@@ -36,6 +36,24 @@ internal sealed class StockRepository(WarehouseDbContext context) : IStockReposi
         return result;
     }
 
+    public async Task<IReadOnlySet<StorageLocationId>> LocationsWithStockAsync(IReadOnlyCollection<StorageLocationId> locationIds, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(locationIds);
+        var result = new HashSet<StorageLocationId>();
+        foreach (var chunk in StockModelBuilding.InChunks(locationIds))
+        {
+            result.UnionWith(await Balances
+                .AsNoTracking()
+                .Where(balance => chunk.Contains(balance.LocationId) && balance.Quantity != 0m)
+                .Select(balance => balance.LocationId)
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false));
+        }
+
+        return result;
+    }
+
     public async Task<IReadOnlyList<StockBalance>> ListOfItemAsync(Guid itemId, CancellationToken ct = default) =>
         await Balances
             .Where(balance => balance.ItemId == itemId)

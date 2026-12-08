@@ -1,5 +1,7 @@
 using Helios.Modules.Item.Domain.Items;
 using Helios.Modules.Item.Infrastructure.Persistence;
+using Helios.Modules.Order.Application.Integration;
+using Helios.Modules.Order.Domain.Calculation;
 using Helios.Modules.Order.Domain.Orders;
 using Helios.Modules.Order.Infrastructure.Persistence;
 using Helios.Modules.Warehouse.Domain.Counters;
@@ -20,6 +22,18 @@ namespace Helios.LegacyImport;
 /// <summary>Eine übernommene Auftragsposition mit Auftrag und Etappe.</summary>
 internal sealed record WarehousePositionTarget(Guid Id, Guid OrderId, Guid TaskId, bool IsDeleted);
 
+/// <summary>Eine Auftragsposition, wie <see cref="WarehouseImportLookups.PositionsQuery"/> sie liest.</summary>
+internal sealed record WarehousePositionRow(OrderPositionId Id, int LegacyId, OrderEntryId OrderId, OrderTaskId TaskId, bool IsDeleted);
+
+/// <summary>Ein übernommener Artikel mit altem Schlüssel.</summary>
+internal sealed record WarehouseImportItem(ItemId Id, int LegacyId);
+
+/// <summary>VL-3: Anzahl Positionen je Art der Artikelgruppe und Status.</summary>
+/// <param name="GroupTypeNumber">1 Verkauf, 3 Miete (ohne Lagermiete).</param>
+/// <param name="Status">15 erfasst oder 20 Rüstschein gedruckt.</param>
+/// <param name="Positions">Anzahl nicht gelöschter Positionen.</param>
+internal sealed record WarehouseBillingCount(int GroupTypeNumber, int Status, int Positions);
+
 internal static class WarehouseImportLookups
 {
     /// <summary>Höchstens so viele Orte je Mandant (wie die Obergrenze des Baums im Lager).</summary>
@@ -30,6 +44,12 @@ internal static class WarehouseImportLookups
 
     /// <summary>Höchstens so viele Inventurläufe je Mandant beim Abgleich der Übernahme.</summary>
     public const int MaxInventoryRuns = 10_000;
+
+    /// <summary>Höchstens so viele übernommene Artikel je Mandant (Altsystem: 840).</summary>
+    public const int MaxItems = 100_000;
+
+    /// <summary>VL-3: Etappen mit einem Datum in so vielen Tagen bis heute (Entwurf Lager 7 «Prüfung im Bericht»).</summary>
+    public const int BillingCheckDays = 90;
 
     /// <summary>Alle Orte des Mandanten (auch gelöschte), verfolgt: übergeordnete Orte neuer Zuordnungen.</summary>
     public static async Task<List<StorageLocation>> TrackedLocationsAsync(WarehouseDbContext context, Guid tenantId, CancellationToken cancellationToken)
@@ -72,12 +92,7 @@ internal static class WarehouseImportLookups
     /// <summary>Artikel nach altem Schlüssel (auch gelöschte).</summary>
     public static async Task<IReadOnlyDictionary<int, Guid>> ItemsAsync(ItemDbContext context, Guid tenantId, CancellationToken cancellationToken)
     {
-        var items = await context.Set<ItemDefinition>()
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(item => item.TenantId == tenantId && item.LegacyId != null)
-            .Select(item => new { item.Id, LegacyId = item.LegacyId!.Value })
-            .ToListAsync(cancellationToken);
+        var items = Limit(await ItemsQuery(context, tenantId).ToListAsync(cancellationToken), MaxItems, "übernommene Artikel");
         var map = new Dictionary<int, Guid>(items.Count);
         foreach (var item in items)
         {
@@ -86,6 +101,16 @@ internal static class WarehouseImportLookups
 
         return map;
     }
+
+    /// <summary>Abfrage von <see cref="ItemsAsync"/>: begrenzt, nach altem Schlüssel sortiert (Index (tenant_id, legacy_id)).</summary>
+    internal static IQueryable<WarehouseImportItem> ItemsQuery(ItemDbContext context, Guid tenantId) =>
+        context.Set<ItemDefinition>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(item => item.TenantId == tenantId && item.LegacyId != null)
+            .OrderBy(item => item.LegacyId)
+            .Take(MaxItems + 1)
+            .Select(item => new WarehouseImportItem(item.Id, item.LegacyId!.Value));
 
     /// <summary>(Ort, Artikel) der bestehenden Bestandszeilen des Mandanten (Index (tenant_id, location_id, item_id)).</summary>
     public static async Task<HashSet<(StorageLocationId LocationId, Guid ItemId)>> BalanceKeysAsync(WarehouseDbContext context, Guid tenantId, CancellationToken cancellationToken)
@@ -110,15 +135,38 @@ internal static class WarehouseImportLookups
             return new HashSet<int>();
         }
 
+        var found = await ExistingMovementsQuery(context, tenantId, legacyIds).ToListAsync(cancellationToken);
+        return found.ToHashSet();
+    }
+
+    /// <summary>
+    /// Abfrage von <see cref="ExistingMovementsAsync"/>: die Schlüssel eines Blocks als ein Listen-Parameter
+    /// (<c>= ANY</c>); höchstens so viele Zeilen wie Schlüssel, weil (tenant_id, legacy_id) eindeutig ist.
+    /// </summary>
+    internal static IQueryable<int> ExistingMovementsQuery(WarehouseDbContext context, Guid tenantId, IReadOnlyCollection<int> legacyIds)
+    {
         var wanted = legacyIds.ToList();
-        var found = await context.Set<StockMovement>()
+        return context.Set<StockMovement>()
             .AsNoTracking()
             .IgnoreQueryFilters()
             .Where(movement => movement.TenantId == tenantId && movement.LegacyId != null && wanted.Contains(movement.LegacyId!.Value))
-            .Select(movement => movement.LegacyId!.Value)
-            .ToListAsync(cancellationToken);
-        return found.ToHashSet();
+            .Select(movement => movement.LegacyId!.Value);
     }
+
+    /// <summary>
+    /// Es gibt schon Bewegungen aus Helios (Herkunft nicht «Übernahme»): dann darf <c>warehouse-stock</c> nicht mehr
+    /// laufen. Höchstens eine Zeile; ohne den Index (tenant_id) WHERE origin &lt;&gt; 9 ein Durchlauf der Tabelle.
+    /// </summary>
+    public static Task<bool> HasOwnMovementsAsync(WarehouseDbContext context, Guid tenantId, CancellationToken cancellationToken) =>
+        OwnMovementsQuery(context, tenantId).AnyAsync(cancellationToken);
+
+    /// <summary>Abfrage von <see cref="HasOwnMovementsAsync"/>.</summary>
+    internal static IQueryable<StockMovementId> OwnMovementsQuery(WarehouseDbContext context, Guid tenantId) =>
+        context.Set<StockMovement>()
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(movement => movement.TenantId == tenantId && movement.Origin != StockMovementOrigin.Migration)
+            .Select(movement => movement.Id);
 
     /// <summary>Auftragspositionen eines Blocks nach altem Schlüssel, mit Auftrag und Etappe (auch gelöschte; Index (tenant_id, legacy_id)).</summary>
     public static async Task<IReadOnlyDictionary<int, WarehousePositionTarget>> PositionsAsync(
@@ -133,13 +181,7 @@ internal static class WarehouseImportLookups
             return map;
         }
 
-        var wanted = legacyIds.ToList();
-        var rows = await context.Set<OrderPosition>()
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(position => position.TenantId == tenantId && position.LegacyId != null && wanted.Contains(position.LegacyId!.Value))
-            .Select(position => new { position.Id, LegacyId = position.LegacyId!.Value, position.OrderId, position.TaskId, position.IsDeleted })
-            .ToListAsync(cancellationToken);
+        var rows = await PositionsQuery(context, tenantId, legacyIds).ToListAsync(cancellationToken);
         foreach (var position in rows)
         {
             map.TryAdd(position.LegacyId, new WarehousePositionTarget(position.Id.Value, position.OrderId.Value, position.TaskId.Value, position.IsDeleted));
@@ -148,20 +190,70 @@ internal static class WarehouseImportLookups
         return map;
     }
 
-    /// <summary>Alle Inventurläufe des Mandanten (auch gelöschte) mit Zählungen und Zeilen, verfolgt.</summary>
-    public static async Task<List<InventoryRun>> TrackedInventoryRunsAsync(WarehouseDbContext context, Guid tenantId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Abfrage von <see cref="PositionsAsync"/>: die Schlüssel eines Blocks als ein Listen-Parameter über den
+    /// Index (tenant_id, legacy_id) der 1,25 Mio. Positionen; höchstens so viele Zeilen wie Schlüssel.
+    /// </summary>
+    internal static IQueryable<WarehousePositionRow> PositionsQuery(OrderDbContext context, Guid tenantId, IReadOnlyCollection<int> legacyIds)
     {
-        var runs = await context.Set<InventoryRun>()
+        var wanted = legacyIds.ToList();
+        return context.Set<OrderPosition>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(position => position.TenantId == tenantId && position.LegacyId != null && wanted.Contains(position.LegacyId!.Value))
+            .Select(position => new WarehousePositionRow(position.Id, position.LegacyId!.Value, position.OrderId, position.TaskId, position.IsDeleted));
+    }
+
+    /// <summary>
+    /// VL-3 (Entwurf Lager 7 «Prüfung im Bericht»): Positionen Verkauf und Miete ohne Lagermiete im Status 15 oder 20
+    /// an nicht gelöschten Etappen mit Datum von <paramref name="dateFrom"/> bis <paramref name="dateTo"/>, je Art und Status.
+    /// Diese wären nach der Umstellung auf 21 erst nach Auslagerung oder Lieferscheindruck fakturierbar.
+    /// </summary>
+    public static async Task<IReadOnlyList<WarehouseBillingCount>> BillingCheckAsync(
+        OrderDbContext context,
+        Guid tenantId,
+        DateOnly dateFrom,
+        DateOnly dateTo,
+        CancellationToken cancellationToken) =>
+        await BillingCheckQuery(context, tenantId, dateFrom, dateTo).ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// Abfrage von <see cref="BillingCheckAsync"/>: die Etappen über den Index (tenant_id, date_from), ihre Positionen
+    /// über den Index (task_id); höchstens vier Zeilen (zwei Arten, zwei Status).
+    /// </summary>
+    internal static IQueryable<WarehouseBillingCount> BillingCheckQuery(OrderDbContext context, Guid tenantId, DateOnly dateFrom, DateOnly dateTo) =>
+        from task in context.Set<OrderTask>().IgnoreQueryFilters().AsNoTracking()
+        join position in context.Set<OrderPosition>().IgnoreQueryFilters().AsNoTracking() on task.Id equals position.TaskId
+        where task.TenantId == tenantId
+            && !task.IsDeleted
+            && task.DateFrom >= dateFrom
+            && task.DateFrom <= dateTo
+            && position.TenantId == tenantId
+            && !position.IsDeleted
+            && (position.Status == OrderStatusRules.Captured || position.Status == OrderStatusRules.Ready)
+            && (position.GroupTypeNumber == InvoicingRules.SalesGroupTypeNumber
+                || (position.GroupTypeNumber == InvoicingRules.RentGroupTypeNumber && !position.IsWarehouseRent))
+        group position by new { position.GroupTypeNumber, position.Status } into grouped
+        orderby grouped.Key.GroupTypeNumber, grouped.Key.Status
+        select new WarehouseBillingCount(grouped.Key.GroupTypeNumber, grouped.Key.Status, grouped.Count());
+
+    /// <summary>Alle Inventurläufe des Mandanten (auch gelöschte) mit Zählungen und Zeilen, verfolgt.</summary>
+    public static async Task<List<InventoryRun>> TrackedInventoryRunsAsync(WarehouseDbContext context, Guid tenantId, CancellationToken cancellationToken) =>
+        Limit(await TrackedInventoryRunsQuery(context, tenantId).ToListAsync(cancellationToken), MaxInventoryRuns, "Inventurläufe");
+
+    /// <summary>
+    /// Abfrage von <see cref="TrackedInventoryRunsAsync"/>: begrenzt nach Nummer (Index (tenant_id, number)); Zählungen
+    /// und Zeilen in eigenen Abfragen (geteilt), damit die Läufe nicht je Zählung wiederholt werden.
+    /// </summary>
+    internal static IQueryable<InventoryRun> TrackedInventoryRunsQuery(WarehouseDbContext context, Guid tenantId) =>
+        context.Set<InventoryRun>()
             .IgnoreQueryFilters()
             .Where(run => run.TenantId == tenantId)
             .OrderBy(run => run.Number)
             .Take(MaxInventoryRuns + 1)
             .Include(run => run.Counts)
             .Include(run => run.Lines)
-            .AsSplitQuery()
-            .ToListAsync(cancellationToken);
-        return Limit(runs, MaxInventoryRuns, "Inventurläufe");
-    }
+            .AsSplitQuery();
 
     /// <summary>Höchste Nummer eines Inventurlaufs des Mandanten (auch gelöschter; Index (tenant_id, number)), sonst 0.</summary>
     public static async Task<long> HighestInventoryNumberAsync(WarehouseDbContext context, Guid tenantId, CancellationToken cancellationToken) =>

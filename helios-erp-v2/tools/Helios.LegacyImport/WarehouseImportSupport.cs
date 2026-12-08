@@ -218,6 +218,7 @@ public sealed class WarehouseLocationIndex
 {
     private readonly Dictionary<int, WarehouseLocationEntry> _byMapping = [];
     private readonly Dictionary<(StorageLocationKind Kind, int ElementId), WarehouseLocationEntry> _byElement = [];
+    private readonly Dictionary<StorageLocationId, WarehouseLocationEntry> _byId = [];
     private readonly Dictionary<StorageLocationId, string> _paths = [];
     private readonly LocationTree _tree;
 
@@ -228,6 +229,7 @@ public sealed class WarehouseLocationIndex
         // Bei Doppeln gilt der Ort mit der kleinsten Zuordnung; ein Ort ohne Zuordnung zuletzt.
         foreach (var entry in entries.OrderBy(entry => entry.LegacyMappingId ?? int.MaxValue))
         {
+            _byId.TryAdd(entry.Id, entry);
             if (entry.LegacyMappingId is { } mapping)
             {
                 _byMapping.TryAdd(mapping, entry);
@@ -262,6 +264,25 @@ public sealed class WarehouseLocationIndex
     /// <summary>Der Ort einer Stammzeile (z. B. <c>intWBinID</c> bei Art 4).</summary>
     public WarehouseLocationEntry? ByElement(StorageLocationKind kind, int elementId) =>
         elementId > 0 ? _byElement.GetValueOrDefault((kind, elementId)) : null;
+
+    /// <summary>
+    /// Ein übergeordneter Ort (auf irgendeiner Stufe) ist gelöscht: Der Ort ist dann im neuen System mitgelöscht,
+    /// auch wenn seine eigene Zuordnung und Stammzeile im Altsystem nicht gelöscht sind.
+    /// </summary>
+    public bool IsUnderDeletedLocation(StorageLocationId id)
+    {
+        var current = _byId.GetValueOrDefault(id);
+        for (var depth = 0; current?.ParentId is { } parentId && depth < _byId.Count; depth++)
+        {
+            current = _byId.GetValueOrDefault(parentId);
+            if (current is { IsDeleted: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Pfad vom Lagerhaus bis zum Ort (R-L10).</summary>
     public string PathOf(StorageLocationId id)

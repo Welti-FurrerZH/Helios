@@ -99,6 +99,8 @@ export interface ContainerRow {
   heightM: number
   /** Leer, wenn der Ort ausserhalb des Sichtbereichs liegt. */
   path: string
+  /** Im Sichtbereich (R-L05): nur dann wählbar und zu öffnen. */
+  isVisible: boolean
   canEdit: boolean
   version: number
 }
@@ -163,6 +165,19 @@ export const containerListQueryKey = (kind: LocationKind, search: string, page: 
 export const locationOptionsQueryKey = (search: LocationOptionSearch) => [...structureQueryKey, 'options', search] as const
 
 export const warehouseCapabilitiesQueryKey = ['warehouse', 'capabilities'] as const
+
+/**
+ * Bereiche für «Bereich» des Lagerhauses und «Bereiche zuordnen», auch gelöschte: Ein gelöschter Bereich,
+ * der noch zugeordnet ist, erscheint so mit «(gelöscht)» statt als leere Auswahl. Zur Wahl stehen nur
+ * die übrigen.
+ */
+export const departmentOptionsParams = { includeDeleted: true } as const
+
+export const departmentOptionsQueryKey = ['systemadmin', 'departments', 'options', departmentOptionsParams] as const
+
+/** Name eines Bereichs in der Auswahl; gelöschte mit Vermerk. */
+export const departmentOptionLabel = (department: { name: string; isDeleted: boolean }) =>
+  `${department.name}${department.isDeleted ? ' (gelöscht)' : ''}`
 
 const base = '/warehouse/locations'
 

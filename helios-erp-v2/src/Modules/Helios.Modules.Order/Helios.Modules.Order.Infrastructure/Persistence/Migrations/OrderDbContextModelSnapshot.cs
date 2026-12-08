@@ -1483,6 +1483,10 @@ namespace Helios.Modules.Order.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "DepartmentId", "OrderDate")
                         .HasDatabaseName("ix_orders_tenant_id_department_id_order_date");
 
+                    b.HasIndex(new[] { "TenantId", "Number" }, "ix_orders_tenant_id_number_deleted")
+                        .HasDatabaseName("ix_orders_tenant_id_number_deleted")
+                        .HasFilter("is_deleted = true");
+
                     b.ToTable("orders", "orders");
                 });
 
@@ -1726,6 +1730,14 @@ namespace Helios.Modules.Order.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_order_positions_tenant_id_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "TenantId", "TaskId" }, "ix_order_positions_ready_for_warehouse")
+                        .HasDatabaseName("ix_order_positions_ready_for_warehouse")
+                        .HasFilter("status = 20 AND is_deleted = false");
+
+                    b.HasIndex(new[] { "OrderId" }, "ix_order_positions_warehouse_rent")
+                        .HasDatabaseName("ix_order_positions_warehouse_rent")
+                        .HasFilter("is_warehouse_rent AND NOT is_deleted");
 
                     b.ToTable("order_positions", "orders");
                 });
@@ -2524,6 +2536,84 @@ namespace Helios.Modules.Order.Infrastructure.Persistence.Migrations
                     b.ToTable("order_totals", "orders");
                 });
 
+            modelBuilder.Entity("Helios.Modules.Order.Domain.Warehouse.OrderWarehouseDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<Guid>("MovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("movement_id");
+
+                    b.Property<Guid>("PositionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("position_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("quantity");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_order_warehouse_deliveries");
+
+                    b.HasIndex("PositionId")
+                        .HasDatabaseName("ix_order_warehouse_deliveries_position_id");
+
+                    b.HasIndex("TenantId", "MovementId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_order_warehouse_deliveries_tenant_id_movement_id");
+
+                    b.ToTable("order_warehouse_deliveries", "orders");
+                });
+
             modelBuilder.Entity("Helios.Modules.Order.Infrastructure.Persistence.Orders.OrderNumberCounter", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -2763,6 +2853,16 @@ namespace Helios.Modules.Order.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_order_totals_orders_order_id");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Order.Domain.Warehouse.OrderWarehouseDelivery", b =>
+                {
+                    b.HasOne("Helios.Modules.Order.Domain.Orders.OrderPosition", null)
+                        .WithMany()
+                        .HasForeignKey("PositionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_warehouse_deliveries_order_positions_position_id");
                 });
 
             modelBuilder.Entity("Helios.Modules.Order.Domain.Feedback.OrderTaskReport", b =>

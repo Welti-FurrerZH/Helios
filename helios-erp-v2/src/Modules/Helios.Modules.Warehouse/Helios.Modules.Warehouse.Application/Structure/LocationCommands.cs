@@ -54,6 +54,11 @@ public sealed class CreateLocationHandler(
     ICurrentUser currentUser)
     : ICommandHandler<CreateLocation, Guid>
 {
+    /// <summary>Ein Nicht-Administrator ohne bekannten Bereich legt ein Lagerhaus an.</summary>
+    public const string NoDepartmentMessage =
+        "Ihrem Benutzer ist kein Bereich zugeordnet. Ein neues Lagerhaus erhält den Bereich des Benutzers; "
+        + "ohne Bereich legt es nur ein Administrator an.";
+
     /// <inheritdoc />
     public async Task<Result<Guid>> Handle(CreateLocation command, CancellationToken cancellationToken)
     {
@@ -88,6 +93,13 @@ public sealed class CreateLocationHandler(
         var data = command.Data;
         if (command.Kind == StorageLocationKind.Warehouse && !scope.IsAdministrator)
         {
+            if (scope.DepartmentId is null)
+            {
+                // Ohne bekannten Bereich gäbe es nur die allgemeine Meldung des Orts, und die Auswahl
+                // des Bereichs ist für den Benutzer gesperrt: er erfährt hier, woran es liegt.
+                return Result.Fail(WarehouseErrors.Rule(WarehouseRuleNames.LocationDepartmentRequired, NoDepartmentMessage));
+            }
+
             // F-L28: Im Original blieb ein neues Lagerhaus eines Nicht-Administrators ohne Bereich.
             data = data with { DepartmentId = scope.DepartmentId };
         }
@@ -386,7 +398,7 @@ public sealed class SetLocationSharesHandler(
         try
         {
             location.SetShares(wanted);
-            locations.Update(location);
+            locations.Touch(location);
             return Result.Ok();
         }
         catch (DomainException exception)

@@ -18,7 +18,9 @@ namespace Helios.LegacyImport;
 /// <remarks>
 /// <list type="bullet">
 /// <item>Nur die Firma des Mandanten. Gelöschte Zuordnungen und Stammzeilen werden als gelöscht übernommen,
-/// ebenso Orte unter einem gelöschten Ort (im Original unsichtbar).</item>
+/// ebenso Lagerhaus, Stockwerk, Gestell und Fach unter einem gelöschten Ort (im Original im Baum unsichtbar).
+/// Ein nicht gelöschter Container oder Liftvan unter einem gelöschten Ort bleibt lebendig und steht «nicht im
+/// Lager» (im Original in der Container-Liste lebendig).</item>
 /// <item>Wiederholbar über <c>intMappingID</c> (Container und Liftvan ohne Zuordnung über ihren Schlüssel):
 /// bereits übernommene Orte und ihre Freigaben bleiben, wie sie sind; neue kommen dazu.</item>
 /// <item>Der Bericht nennt nur Anzahlen und alte Schlüssel.</item>
@@ -129,6 +131,10 @@ internal sealed class WarehouseLocationImportFlow
     public const string ParentMissingNotInWarehouse = "übergeordneter Ort unbekannt, nicht übernommen oder von falscher Art; «nicht im Lager» übernommen";
 
     public const string DeletedWithParent = "übergeordneter Ort gelöscht; als gelöscht übernommen (im Original unsichtbar)";
+
+    public const string ParentDeletedNotInWarehouse = "übergeordneter Ort gelöscht; Container oder Liftvan lebendig «nicht im Lager» übernommen (im Original in der Container-Liste lebendig)";
+
+    public const string MovableUnderDeletedCount = "Container und Liftvans unter gelöschtem Ort («nicht im Lager», lebendig)";
 
     public const string ShareOnOtherKind = "Freigabe an Lagerhaus, Stockwerk oder Gestell (nur Fach, Container, Liftvan); nicht übernommen";
 
@@ -305,7 +311,18 @@ internal sealed class WarehouseLocationImportFlow
             case WarehouseParentPlacement.UnderParent:
                 if (_known.TryGetValue(rule.ParentMappingId, out var found) && LocationRules.CanContain(found.Kind, kind))
                 {
-                    parent = found;
+                    if (found.IsDeleted && LocationRules.IsMovable(kind) && !row.IsDeleted && !master.IsDeleted)
+                    {
+                        // Im Original bleibt ein Container oder Liftvan unter einem gelöschten Ort in der Container-Liste
+                        // lebendig (usp_WARE_GetContainerLiftvan prüft nur tblContainerLiftvan.dbStatus), samt Bestand
+                        // (udf_ITEM_GetItemStockQty). Unter einem gelöschten Ort kann er hier nicht stehen: «nicht im Lager».
+                        Report.Count(MovableUnderDeletedCount);
+                        Run.Findings.Add(ParentDeletedNotInWarehouse, MappingColumn, row.Id);
+                    }
+                    else
+                    {
+                        parent = found;
+                    }
                 }
                 else if (LocationRules.IsMovable(kind))
                 {

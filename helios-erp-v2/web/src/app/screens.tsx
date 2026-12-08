@@ -46,6 +46,9 @@ import { PostOrderDetailPage } from '../features/order/feedback/PostOrderDetailP
 import { InvoicePage } from '../features/invoice/invoices/InvoicePage'
 import { InvoiceSeriesPage } from '../features/invoice/series/InvoiceSeriesPage'
 import { TabletExportScreen } from '../features/tablet/TabletExportScreen'
+import { WarehousePage } from '../features/warehouse/structure/WarehousePage'
+import { RentAccountPage } from '../features/warehouse/rentaccounts/RentAccountPage'
+import { RentTransferPage } from '../features/warehouse/renttransfer/RentTransferPage'
 import type { ScreenProps } from './screenProps'
 
 // Verzeichnis der Masken, die bereits gebaut sind: Schlüssel der Maske (`screenKey` aus dem
@@ -104,6 +107,9 @@ const screens = new Map<string, ScreenDefinition>([
   ['Role', { component: RolesPage }],
   ['UserCompany', { component: MembershipsPage }],
   ['ContextAccess', { component: AccessPage }],
+  ['Warehouse', { component: WarehousePage }],
+  ['RentAccount', { component: RentAccountPage }],
+  ['ProjectTransferRentItem', { component: RentTransferPage }],
 ])
 
 /** Ob die Maske mit diesem Schlüssel bereits gebaut ist. */

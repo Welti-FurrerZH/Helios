@@ -1,9 +1,11 @@
 using Helios.Modules.Order.Application.Feedback.Positions;
 using Helios.Modules.Order.Application.Feedback.Tasks;
+using Helios.Modules.Order.Infrastructure.Persistence.CustomerStorage;
 using Helios.Modules.Order.Infrastructure.Persistence.Feedback;
 using Helios.Modules.Order.Infrastructure.Persistence.Invoicing;
 using Helios.Modules.Order.Infrastructure.Persistence.Rental;
 using Helios.Modules.Order.Infrastructure.Persistence.Tablet;
+using Helios.Modules.Order.Infrastructure.Persistence.Warehouse;
 using Helios.Modules.Order.Infrastructure.Persistence;
 using Helios.Modules.Order.Application.Assignments;
 using Helios.Modules.Order.Application.Common;
@@ -61,6 +63,9 @@ public static class DependencyInjection
 
         // Angebote an das Mietkonto (Lager-Welle W1, MV).
         services.AddOrderRental();
+        // Lager-Welle W2 (LZ): Zulieferungen an Lager und Kundenlager.
+        services.AddOrderWarehouse();
+        services.AddOrderCustomerStorage();
         return services;
     }
 }

@@ -40,6 +40,12 @@ public interface IStorageLocationRepository
 
     void Update(StorageLocation location);
 
+    /// <summary>
+    /// Schreibt den Ort beim Speichern, auch wenn sich nur seine Freigaben ändern: Die Versionsmarke wird
+    /// geprüft und wechselt, die Prüfspalten werden gestempelt (LE 3.1).
+    /// </summary>
+    void Touch(StorageLocation location) => Update(location);
+
     /// <summary>Löscht weich (R-L04); die Bedingungen prüft der Befehl vorher.</summary>
     void Remove(StorageLocation location);
 }

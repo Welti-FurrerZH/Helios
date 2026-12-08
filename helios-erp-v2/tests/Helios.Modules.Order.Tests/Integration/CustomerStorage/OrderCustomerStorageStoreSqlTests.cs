@@ -58,7 +58,7 @@ public sealed class OrderCustomerStorageStoreSqlTests
     public void Suche_prueft_die_Lagermiete_Position_mit_EXISTS_und_setzt_alle_Werte_als_Parameter()
     {
         using var context = OrderModelTests.CreateContext(Tenant);
-        var criteria = new StorageRentOrderCriteria(
+        var criteria = new StorageRentOrderFilter(
             DepartmentId: Guid.NewGuid(),
             BranchId: Guid.NewGuid(),
             OrderNumberMin: 100,
@@ -92,7 +92,7 @@ public sealed class OrderCustomerStorageStoreSqlTests
     {
         using var context = OrderModelTests.CreateContext(Tenant);
 
-        var sql = Statement(Store(context).SearchQuery(new StorageRentOrderCriteria()).ToQueryString());
+        var sql = Statement(Store(context).SearchQuery(new StorageRentOrderFilter()).ToQueryString());
 
         sql.Should().Contain("EXISTS").And.Contain("is_warehouse_rent");
         sql.Should().NotContain("order_tasks").And.NotContain("ILIKE").And.NotContain("ANY (");
@@ -141,6 +141,6 @@ public sealed class OrderCustomerStorageStoreSqlTests
 
         (await store.ListOrdersAsync([])).Should().BeEmpty();
         (await store.ListPositionsAsync([])).Should().BeEmpty();
-        (await store.SearchOrdersAsync(new StorageRentOrderCriteria(CustomerIds: []), 1, 25)).Items.Should().BeEmpty();
+        (await store.SearchOrdersAsync(new StorageRentOrderFilter(CustomerIds: []), 1, 25)).Items.Should().BeEmpty();
     }
 }

@@ -63,7 +63,7 @@ public sealed class GoodsJournalEntry : AuditableEntity<GoodsJournalEntryId>
         Movement is >= (int)GoodsMovement.StoreIn and <= (int)GoodsMovement.Relocate ? (GoodsMovement)Movement : null;
 
     /// <summary>Schreibt die Journalzeile einer Bewegung des Guts (R-KL-16, R-KL-23, R-KL-24, R-KL-27).</summary>
-    /// <param name="good">Das Gut (Kunde zum Zeitpunkt der Bewegung).</param>
+    /// <param name="good">Das Gut (Kunde zum Zeitpunkt der Bewegung, ausser die Bewegung nennt ihn selbst).</param>
     /// <param name="orderId">Auftrag der Lagermiete-Zeile.</param>
     /// <param name="movement">Ergebnis von <see cref="CustomerGood.Place"/>, <see cref="CustomerGood.Remove"/> usw.</param>
     /// <param name="text">Text aus <see cref="Rules.StorageTexts.GoodsJournal"/>; gekürzt auf 1000 Zeichen.</param>
@@ -98,7 +98,7 @@ public sealed class GoodsJournalEntry : AuditableEntity<GoodsJournalEntryId>
         {
             GoodId = good.Id,
             OrderId = CustomerStorageValues.OptionalId(orderId),
-            CustomerId = CustomerStorageValues.OptionalId(good.CustomerId),
+            CustomerId = CustomerStorageValues.OptionalId(movement.CustomerId ?? good.CustomerId),
             UserId = CustomerStorageValues.OptionalId(userId),
             Movement = (int)kind,
             Quantity = CustomerStorageValues.CheckedTotal(movement.JournalQuantity),

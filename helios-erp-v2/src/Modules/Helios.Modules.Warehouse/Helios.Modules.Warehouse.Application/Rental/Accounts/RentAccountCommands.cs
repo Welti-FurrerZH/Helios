@@ -1,5 +1,6 @@
 using FluentResults;
 using FluentValidation;
+using Helios.Modules.Warehouse.Application.Common.Ports;
 using Helios.Modules.Warehouse.Application.Rental.Common;
 using Helios.Modules.Warehouse.Application.Rental.Common.Ports;
 using Helios.Modules.Warehouse.Domain.Rental;
@@ -31,9 +32,14 @@ public sealed class BookRentMovementValidator : AbstractValidator<BookRentMoveme
 /// <summary>
 /// «Buchung» (R-07 bis R-10): nur auf eine offene Position (sonst Meldung, F-03); Lieferung erhöht die Menge,
 /// Rücknahme die Rücknahme, höchstens bis zum Saldo (sonst Ablehnung, F-04); Text nach R-09, Quelle «von Hand».
-/// Recht <c>manage</c>, Versionsmarke der Position.
+/// Recht <c>manage</c>, Versionsmarke der Position; nur Art «Miete» im Bereich des Benutzers (R-20, R-21).
 /// </summary>
-public sealed class BookRentMovementHandler(IRentAccountLineRepository lines, IDateTimeProvider clock, ICurrentUser currentUser)
+public sealed class BookRentMovementHandler(
+    IRentAccountLineRepository lines,
+    IRentAccountReadStore store,
+    IWarehouseNames names,
+    IDateTimeProvider clock,
+    ICurrentUser currentUser)
     : ICommandHandler<BookRentMovement>
 {
     public async Task<Result> Handle(BookRentMovement command, CancellationToken cancellationToken)
@@ -45,7 +51,7 @@ public sealed class BookRentMovementHandler(IRentAccountLineRepository lines, ID
             return access;
         }
 
-        var loaded = await RentLineCommands.LoadAsync(lines, command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
+        var loaded = await RentLineCommands.LoadAsync(new RentLineAccess(lines, store, names, currentUser), command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailed)
         {
             return loaded.ToResult();
@@ -82,9 +88,14 @@ public sealed class BookRentMovementHandler(IRentAccountLineRepository lines, ID
 /// <summary>
 /// «Konto schliessen» (R-11, R-13): nur offene Position mit Saldo &gt; 0 – die Bedingung prüft dieser Befehl,
 /// <see cref="RentAccountLine.Close"/> selbst nicht (Kundenlager). Grund «von Hand»; Rechnungen bleiben
-/// unverändert (F-05). Recht <c>manage</c>, Versionsmarke.
+/// unverändert (F-05). Recht <c>manage</c>, Versionsmarke; nur Art «Miete» im Bereich des Benutzers (R-20, R-21).
 /// </summary>
-public sealed class CloseRentLineHandler(IRentAccountLineRepository lines, IDateTimeProvider clock, ICurrentUser currentUser)
+public sealed class CloseRentLineHandler(
+    IRentAccountLineRepository lines,
+    IRentAccountReadStore store,
+    IWarehouseNames names,
+    IDateTimeProvider clock,
+    ICurrentUser currentUser)
     : ICommandHandler<CloseRentLine>
 {
     public async Task<Result> Handle(CloseRentLine command, CancellationToken cancellationToken)
@@ -96,7 +107,7 @@ public sealed class CloseRentLineHandler(IRentAccountLineRepository lines, IDate
             return access;
         }
 
-        var loaded = await RentLineCommands.LoadAsync(lines, command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
+        var loaded = await RentLineCommands.LoadAsync(new RentLineAccess(lines, store, names, currentUser), command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailed)
         {
             return loaded.ToResult();
@@ -126,8 +137,15 @@ public sealed class CloseRentLineHandler(IRentAccountLineRepository lines, IDate
     }
 }
 
-/// <summary>«Konto öffnen» (R-12, R-13): nur geschlossene Position; Rechnungen bleiben unverändert (F-05). Recht <c>manage</c>, Versionsmarke.</summary>
-public sealed class ReopenRentLineHandler(IRentAccountLineRepository lines, ICurrentUser currentUser)
+/// <summary>
+/// «Konto öffnen» (R-12, R-13): nur geschlossene Position; Rechnungen bleiben unverändert (F-05). Recht <c>manage</c>,
+/// Versionsmarke; nur Art «Miete» im Bereich des Benutzers (R-20, R-21).
+/// </summary>
+public sealed class ReopenRentLineHandler(
+    IRentAccountLineRepository lines,
+    IRentAccountReadStore store,
+    IWarehouseNames names,
+    ICurrentUser currentUser)
     : ICommandHandler<ReopenRentLine>
 {
     public async Task<Result> Handle(ReopenRentLine command, CancellationToken cancellationToken)
@@ -139,7 +157,7 @@ public sealed class ReopenRentLineHandler(IRentAccountLineRepository lines, ICur
             return access;
         }
 
-        var loaded = await RentLineCommands.LoadAsync(lines, command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
+        var loaded = await RentLineCommands.LoadAsync(new RentLineAccess(lines, store, names, currentUser), command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailed)
         {
             return loaded.ToResult();
@@ -162,10 +180,13 @@ public sealed class ReopenRentLineHandler(IRentAccountLineRepository lines, ICur
 /// «Offener Saldo Verkauf» (R-14 bis R-19): nur offene Position mit Saldo &gt; 0 (sonst Meldung, F-03, F-06);
 /// genau ein Verkaufsartikel (R-15); zuerst die Verkaufsposition im Auftrag (fremdes Schreiben vor dem eigenen,
 /// wiederholbar mit derselben abgeleiteten Id, R-19), dann Journal «Verkauf» und Schliessen mit Grund «Verkauf»
-/// (R-17, R-18), dann die Seriennummern. Recht <c>edit</c>, Versionsmarke. Liefert die Id der Verkaufsposition.
+/// (R-17, R-18), dann die Seriennummern. Recht <c>edit</c>, Versionsmarke; nur Art «Miete» im Bereich des Benutzers
+/// (R-20, R-21). Liefert die Id der Verkaufsposition.
 /// </summary>
 public sealed class SellRentBalanceHandler(
     IRentAccountLineRepository lines,
+    IRentAccountReadStore store,
+    IWarehouseNames names,
     IRentOrderDirectory orders,
     IRentItemPricing pricing,
     IRentSerialNumbers serialNumbers,
@@ -183,7 +204,7 @@ public sealed class SellRentBalanceHandler(
             return Result.Fail<Guid>(access.Errors);
         }
 
-        var loaded = await RentLineCommands.LoadAsync(lines, command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
+        var loaded = await RentLineCommands.LoadAsync(new RentLineAccess(lines, store, names, currentUser), command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
         if (loaded.IsFailed)
         {
             return Result.Fail<Guid>(loaded.Errors);
@@ -259,14 +280,39 @@ public sealed class SellRentBalanceHandler(
     }
 }
 
+/// <summary>Was die Befehle der Maske zum Laden einer Position brauchen (ohne eigene Registrierung).</summary>
+/// <param name="Lines">Positionen mit Journal (verfolgt, für die Änderung).</param>
+/// <param name="Store">Lesesicht der Maske: nur Konten der Art «Miete» (R-20) und die Geschwister für den Bereich (R-21).</param>
+/// <param name="Names">Bereich des Benutzers.</param>
+/// <param name="CurrentUser">Angemeldeter Benutzer.</param>
+public sealed record RentLineAccess(IRentAccountLineRepository Lines, IRentAccountReadStore Store, IWarehouseNames Names, ICurrentUser CurrentUser);
+
 /// <summary>Gemeinsames der Befehle der Maske.</summary>
 public static class RentLineCommands
 {
-    /// <summary>Lädt die Position mit Journal und prüft die Versionsmarke (R-10, R-13; 409 bei Konflikt).</summary>
-    public static async Task<Result<RentAccountLine>> LoadAsync(IRentAccountLineRepository lines, Guid lineId, uint expectedVersion, CancellationToken cancellationToken)
+    /// <summary>
+    /// Lädt die Position mit Journal und prüft die Versionsmarke (R-10, R-13; 409 bei Konflikt). Wie Laden, Journal und
+    /// Druck sieht der Befehl nur Positionen von Konten der Art «Miete» (R-20; Art 2 bucht nur das Kundenlager,
+    /// Gesamtplan 2.2) im Bereich des Benutzers (R-21: die Position oder eine Position derselben Zeile aus Konto,
+    /// Auftrag und Artikel trifft Auftrags- oder Dispositionsbereich). Alles andere ist «nicht gefunden», auch vor der
+    /// Prüfung der Versionsmarke.
+    /// </summary>
+    public static async Task<Result<RentAccountLine>> LoadAsync(RentLineAccess access, Guid lineId, uint expectedVersion, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(lines);
-        var line = lineId == Guid.Empty ? null : await lines.GetWithEntriesAsync(RentAccountLineId.From(lineId), cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(access);
+        var view = lineId == Guid.Empty ? null : await access.Store.FindLineAsync(lineId, cancellationToken).ConfigureAwait(false);
+        if (view is null)
+        {
+            return Result.Fail<RentAccountLine>(RentalErrors.LineNotFound(lineId));
+        }
+
+        var department = await RentAccountSelection.RestrictedDepartmentAsync(access.CurrentUser, access.Names, cancellationToken).ConfigureAwait(false);
+        if (!await RentAccountSelection.IsVisibleAsync(view.Line, department, access.Store, cancellationToken).ConfigureAwait(false))
+        {
+            return Result.Fail<RentAccountLine>(RentalErrors.LineNotFound(lineId));
+        }
+
+        var line = await access.Lines.GetWithEntriesAsync(RentAccountLineId.From(lineId), cancellationToken).ConfigureAwait(false);
         if (line is null)
         {
             return Result.Fail<RentAccountLine>(RentalErrors.LineNotFound(lineId));
