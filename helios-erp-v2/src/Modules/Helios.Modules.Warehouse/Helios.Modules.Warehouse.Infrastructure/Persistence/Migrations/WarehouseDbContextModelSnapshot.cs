@@ -21,6 +21,7 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "9.0.7")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Helios.Modules.Warehouse.Domain.CustomerStorage.CustomerGood", b =>
@@ -152,9 +153,23 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "CustomerId", "LabelNumber")
                         .HasDatabaseName("ix_customer_goods_tenant_id_customer_id_label_number");
 
+                    b.HasIndex(new[] { "Description" }, "ix_customer_goods_description_trgm")
+                        .HasDatabaseName("ix_customer_goods_description_trgm")
+                        .HasFilter("is_deleted = false");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "Description" }, "ix_customer_goods_description_trgm"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "Description" }, "ix_customer_goods_description_trgm"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex(new[] { "LocationId" }, "ix_customer_goods_location")
                         .HasDatabaseName("ix_customer_goods_location")
                         .HasFilter("location_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "Owner" }, "ix_customer_goods_owner_trgm")
+                        .HasDatabaseName("ix_customer_goods_owner_trgm")
+                        .HasFilter("is_deleted = false");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "Owner" }, "ix_customer_goods_owner_trgm"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "Owner" }, "ix_customer_goods_owner_trgm"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex(new[] { "RentAccountLineId" }, "ix_customer_goods_rent_account_line")
                         .HasDatabaseName("ix_customer_goods_rent_account_line")
@@ -1119,6 +1134,11 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                     b.Property<int>("EntryCount")
                         .HasColumnType("integer")
                         .HasColumnName("entry_count");
+
+                    b.Property<decimal?>("FixedPricePerPeriod")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("fixed_price_per_period");
 
                     b.Property<bool>("HasSerialNumbers")
                         .HasColumnType("boolean")

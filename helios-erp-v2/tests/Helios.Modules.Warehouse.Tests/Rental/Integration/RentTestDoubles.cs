@@ -303,7 +303,8 @@ internal sealed class RentTestReadStore(RentTestDatabase database) : IRentIntegr
                 line.EnteredAt,
                 line.LegacyBilledThrough,
                 line.LastInvoicedThrough,
-                line.Entries.Select(entry => new RentJournalMovementRow(entry.ValueDate, entry.MoveType, entry.Quantity)).ToList()))
+                line.Entries.Select(entry => new RentJournalMovementRow(entry.ValueDate, entry.MoveType, entry.Quantity)).ToList(),
+                line.FixedPricePerPeriod))
             .ToList());
 
     public Task<int> CountOpenRentItemsAsync(IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>

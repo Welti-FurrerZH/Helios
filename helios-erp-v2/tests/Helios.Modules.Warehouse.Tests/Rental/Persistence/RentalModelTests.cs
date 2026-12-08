@@ -90,6 +90,21 @@ public sealed class RentalModelTests
     }
 
     [Fact]
+    public void Festpreis_je_Periode_ist_ein_Betrag_mit_zwei_Stellen_und_darf_fehlen_C091()
+    {
+        using var context = CreateContext();
+        var lines = Entity<RentAccountLine>(DesignModel(context));
+        var property = lines.FindProperty(nameof(RentAccountLine.FixedPricePerPeriod))!;
+
+        Column(lines, nameof(RentAccountLine.FixedPricePerPeriod)).Should().Be("fixed_price_per_period");
+        lines.GetTableName().Should().Be("rent_account_lines");
+        property.GetPrecision().Should().Be(RentalValues.MoneyPrecision);
+        property.GetScale().Should().Be(RentalValues.MoneyScale);
+        property.IsNullable.Should().BeTrue();
+        lines.GetIndexes().Should().NotContain(index => index.Properties.Any(p => p.Name == nameof(RentAccountLine.FixedPricePerPeriod)));
+    }
+
+    [Fact]
     public void Mengen_haben_zwei_Stellen_und_Betraege_achtzehn()
     {
         using var context = CreateContext();

@@ -308,9 +308,14 @@ public sealed class LegacyInvoiceLinePeriodRow : IOrderLegacyRow
     /// <summary><c>intInvoiceDID</c>: die Position; 0 ohne.</summary>
     public int LineId { get; init; }
 
+    /// <summary><c>intInvoiceID</c>: die Rechnung; bleibt auch, wenn die Position neu angelegt wurde (Fehler E).</summary>
     public int InvoiceId { get; init; }
 
-    /// <summary>Die Position gibt es im Altsystem nicht (mehr).</summary>
+    /// <summary>
+    /// Die Position gibt es im Altsystem nicht (mehr): Das Altsystem legt Positionen beim Speichern neu an, die
+    /// Periode behält den alten Schlüssel. Die Übernahme ordnet sie nach <see cref="InvoiceLegacyOrphanPeriods"/>
+    /// einer Zeile derselben Rechnung zu (Fehler E).
+    /// </summary>
     public bool IsLineMissing { get; init; }
 
     /// <summary>Die Position ist im Altsystem gelöscht.</summary>
@@ -322,10 +327,16 @@ public sealed class LegacyInvoiceLinePeriodRow : IOrderLegacyRow
     /// <summary><c>intRentAccountDID</c>: Zeile des Mietkontos; bleibt als Zahl, bis das Mietkonto gebaut ist.</summary>
     public int RentAccountLineId { get; init; }
 
-    /// <summary><c>intPeriod</c>: im Altsystem ganzzahlig (F-23).</summary>
+    /// <summary>
+    /// <c>intPeriod</c>: im Altsystem der Faktor der Position, auf eine ganze Zahl gerundet (F-23); die
+    /// Übernahme setzt den Faktor ein, wenn seine Rundung diese Zahl ergibt (<see cref="InvoiceLegacyPeriods.Count"/>).
+    /// </summary>
     public decimal Period { get; init; }
 
     public decimal Quantity { get; init; }
+
+    // dtmDateFrom und dtmDateTo sind leer, wenn die Position beim Speichern kein Datum trug; die Übernahme
+    // ersetzt sie nach InvoiceLegacyPeriods.Dates und meldet jede solche Periode (Bericht Mietperioden, Fehler A).
     public DateTime? DateFrom { get; init; }
     public DateTime? DateTo { get; init; }
     public bool IsFinalInvoice { get; init; }

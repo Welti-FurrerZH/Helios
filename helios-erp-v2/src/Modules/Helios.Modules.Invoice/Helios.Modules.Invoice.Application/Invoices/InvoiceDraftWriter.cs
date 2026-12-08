@@ -2,6 +2,7 @@ using System.Globalization;
 using FluentResults;
 using Helios.Modules.Invoice.Application.Common;
 using Helios.Modules.Invoice.Application.Common.Ports;
+using Helios.Modules.Invoice.Application.Series;
 using Helios.Modules.Invoice.Domain.Invoices;
 using Helios.Shared.Application.Business;
 using Helios.Shared.Application.Errors;
@@ -20,12 +21,17 @@ namespace Helios.Modules.Invoice.Application.Invoices;
 /// </summary>
 /// <param name="Id">Die Rechnung; leer bei einer neuen.</param>
 /// <param name="ExpectedVersion">Versionsmarke des gelesenen Entwurfs; Pflicht bei einem bestehenden.</param>
+/// <param name="ConfirmAdvanceBilling">
+/// Reg. C-093: Der Benutzer hat bestätigt, dass Mietperioden mit einem «bis» mehr als 12 Monate nach heute
+/// verrechnet werden; gilt nur für diesen Aufruf.
+/// </param>
 public sealed record SaveInvoiceDraft(
     Guid? Id,
     uint? ExpectedVersion,
     InvoiceHeaderInput Header,
     IReadOnlyList<InvoiceLineInput> Lines,
-    IReadOnlyList<InvoiceAdvanceInput> Advances) : ICommand<InvoiceSavedDto>;
+    IReadOnlyList<InvoiceAdvanceInput> Advances,
+    bool ConfirmAdvanceBilling = false) : ICommand<InvoiceSavedDto>;
 
 /// <summary>Auftrag an den Speicherdienst; von der Maske «Rechnung» und von der Serienfakturierung benutzt.</summary>
 /// <param name="Id">Die Rechnung; leer bei einer neuen.</param>
@@ -42,6 +48,12 @@ public sealed record InvoiceDraftRequest(
     /// <see cref="Id"/> gesetzt und noch nicht gespeichert, entsteht sie mit dieser Id.
     /// </summary>
     public Guid? SeriesRunId { get; init; }
+
+    /// <summary>
+    /// Reg. C-093, nur Einzelrechnung: neue oder geänderte Mietperioden mit einem «bis» mehr als 12 Monate nach
+    /// heute sind bestätigt. Die Serie prüft ihre Perioden im Lauf (<c>AdvanceBilling.CheckRentPeriods</c>).
+    /// </summary>
+    public bool ConfirmAdvanceBilling { get; init; }
 }
 
 /// <summary>Speichert einen Entwurf nach Entwurf 5.4 (Reihenfolge nach Vertrag S-1).</summary>
@@ -66,7 +78,10 @@ public sealed class SaveInvoiceDraftHandler(IInvoiceDraftWriter writer) : IComma
                 command.ExpectedVersion,
                 command.Header ?? new InvoiceHeaderInput(),
                 command.Lines ?? [],
-                command.Advances ?? []),
+                command.Advances ?? [])
+            {
+                ConfirmAdvanceBilling = command.ConfirmAdvanceBilling,
+            },
             cancellationToken);
 }
 
@@ -271,6 +286,22 @@ public sealed class InvoiceDraftWriter(
         // auch bei einer Einzelrechnung (bisher prüfte nur die Serie, R-86). Zuerst ohne Sperre, damit
         // kein fremder Schreibaufruf geschieht; unter der Sperre in Schritt 3 noch einmal.
         var rentPeriods = InvoiceLinks.RentPeriods(headerData.Kind, composed.Lines);
+
+        // Reg. C-093 (Vorausfakturierung bis 12 Monate): Die Maske «Rechnung» übernimmt angekreuzte Etappen aus
+        // billable-lines, wo die Grenze schon gilt; geprüft wird hier, was der Client sonst schicken könnte.
+        // Unveränderte gespeicherte Perioden (auch übernommene Entwürfe bis 2042) bleiben ungeprüft.
+        if (request.SeriesRunId is null)
+        {
+            var advance = AdvanceBilling.CheckNewRentPeriods(
+                existing is null ? [] : InvoiceLinks.RentPeriodKeys(existing),
+                rentPeriods.Select(entry => new RentPeriodKey(entry.Period.RentAccountLineId!.Value, entry.Period.DateFrom, entry.Period.DateTo)),
+                clock.Today,
+                request.ConfirmAdvanceBilling);
+            if (advance.IsFailed)
+            {
+                return advance;
+            }
+        }
         if (saveGuard is not null && rentPeriods.Count > 0)
         {
             var free = await InvoiceLinks.EnsureRentPeriodsFreeAsync(saveGuard, invoiceId.Value, rentPeriods, cancellationToken).ConfigureAwait(false);
@@ -555,18 +586,34 @@ internal sealed record HoursPlan(IReadOnlyCollection<FeedbackFunction> Functions
 
 /// <summary>
 /// Was eine definitive Storno-Gutschrift (Reg. C-065) an einer Rechnung freigegeben hat: Auftragspositionen
-/// und Positionen aus der Rückmeldung. Diese meldet eine Wiederholung der Nachmeldung nicht erneut.
+/// und Positionen aus der Rückmeldung, dazu die Mietperioden (Reg. C-092, <see cref="RentPeriods"/>). Diese
+/// meldet eine Wiederholung der Nachmeldung nicht erneut.
 /// </summary>
 internal sealed record InvoiceCredits(IReadOnlySet<Guid> PositionIds, IReadOnlySet<HoursKey> HourKeys)
 {
     public static InvoiceCredits None { get; } = new(new HashSet<Guid>(), new HashSet<HoursKey>());
 
-    /// <summary>Die Freigaben aller definitiven Storno-Gutschriften in dieser Liste, je stornierte Rechnung.</summary>
+    /// <summary>
+    /// Reg. C-092: die Mietperioden der Rechnung, die eine definitive Storno-Gutschrift freigegeben hat
+    /// (<see cref="InvoiceLinks.CreditedRentPeriods"/>). Eine Wiederholung der Nachmeldung an das Mietkonto
+    /// (R-87) meldet sie nicht erneut als fakturiert.
+    /// </summary>
+    public IReadOnlySet<RentPeriodKey> RentPeriods { get; init; } = new HashSet<RentPeriodKey>();
+
+    /// <summary>
+    /// Die Freigaben aller definitiven Storno-Gutschriften in dieser Liste, je stornierte Rechnung. Die Mietperioden
+    /// (<see cref="RentPeriods"/>) brauchen die stornierte Rechnung in der Liste (Vergleich mit ihren Positionen,
+    /// Nachprüfung ST, offen 2); fehlt sie, gibt die Gutschrift hier keine Mietperiode frei.
+    /// </summary>
     public static IReadOnlyDictionary<Guid, InvoiceCredits> BySource(IEnumerable<InvoiceDocument> invoices)
     {
+        ArgumentNullException.ThrowIfNull(invoices);
+        var documents = invoices.ToList();
+        var byId = documents.GroupBy(invoice => invoice.Id.Value).ToDictionary(group => group.Key, group => group.First());
         var positions = new Dictionary<Guid, HashSet<Guid>>();
         var hours = new Dictionary<Guid, HashSet<HoursKey>>();
-        foreach (var creditNote in invoices)
+        var rent = new Dictionary<Guid, HashSet<RentPeriodKey>>();
+        foreach (var creditNote in documents)
         {
             if (!IsFinalCreditNote(creditNote))
             {
@@ -579,13 +626,43 @@ internal sealed record InvoiceCredits(IReadOnlySet<Guid> PositionIds, IReadOnlyS
                 sourcePositions = [];
                 positions[sourceId] = sourcePositions;
                 hours[sourceId] = [];
+                rent[sourceId] = [];
             }
 
             sourcePositions.UnionWith(InvoiceFinalizer.CreditedPositionIds(creditNote));
             hours[sourceId].UnionWith(InvoiceLinks.CreditedHourKeys(creditNote));
+            rent[sourceId].UnionWith(InvoiceLinks.CreditedRentPeriods(creditNote, byId.GetValueOrDefault(sourceId)));
         }
 
-        return positions.ToDictionary(entry => entry.Key, entry => new InvoiceCredits(entry.Value, hours[entry.Key]));
+        return positions.ToDictionary(
+            entry => entry.Key,
+            entry => new InvoiceCredits(entry.Value, hours[entry.Key]) { RentPeriods = rent[entry.Key] });
+    }
+
+    /// <summary>
+    /// R-86 mit Reg. C-092 im Speicher, für Aufrufer, die die Rechnungen schon geladen haben (Serienfakturierung):
+    /// die Mietperioden, die diese Rechnungen halten. Das sind die Perioden mit Mietkonto-Position auf Rechnungen
+    /// der Art «Rechnung», ohne die, die eine definitive Storno-Gutschrift unter <paramref name="documents"/>
+    /// mit einer unveränderten Abschrift freigibt (<see cref="InvoiceLinks.CreditedRentPeriods"/>); Gutschriften selbst
+    /// halten keine (ihre Abschrift trägt die Perioden ihrer Rechnung). Gleiche Regel
+    /// wie die Abfrage der Sperre (<c>InvoiceSaveGuard.BilledPeriodsQuery</c>); ob übernommene Rechnungen zählen,
+    /// entscheidet der Aufrufer mit der Auswahl der Rechnungen.
+    /// </summary>
+    /// <param name="documents">Die geladenen Rechnungen samt den Gutschriften dazu.</param>
+    public static IReadOnlyList<RentPeriodKey> HeldRentPeriods(IReadOnlyCollection<InvoiceDocument> documents)
+    {
+        ArgumentNullException.ThrowIfNull(documents);
+        var credits = BySource(documents);
+        return
+        [
+            .. documents
+                .Where(invoice => invoice.Kind == InvoiceKind.Invoice)
+                .SelectMany(invoice =>
+                {
+                    var freed = credits.GetValueOrDefault(invoice.Id.Value)?.RentPeriods;
+                    return InvoiceLinks.RentPeriodKeys(invoice).Where(key => freed is null || !freed.Contains(key));
+                }),
+        ];
     }
 
     /// <summary>
@@ -627,7 +704,7 @@ internal sealed record InvoiceCredits(IReadOnlySet<Guid> PositionIds, IReadOnlyS
             creditNotes.AddRange(await repository.ListWithLinesAsync([.. chunk.Select(InvoiceDocumentId.From)], cancellationToken).ConfigureAwait(false));
         }
 
-        return BySource(creditNotes.Where(note => note.SourceInvoiceId == source.Id.Value)).GetValueOrDefault(source.Id.Value) ?? None;
+        return BySource([.. creditNotes.Where(note => note.SourceInvoiceId == source.Id.Value), source]).GetValueOrDefault(source.Id.Value) ?? None;
     }
 
     private static bool IsFinalCreditNote(InvoiceDocument invoice) =>
@@ -691,6 +768,89 @@ internal static class InvoiceLinks
                     .Distinct(),
             ]
             : [];
+
+    /// <summary>
+    /// Reg. C-092 (Entscheid 08.12.2026): die Mietperioden, die eine definitive Storno-Gutschrift freigibt, als
+    /// Schlüssel (Mietkonto-Position, «von», «bis»). Frei wird die Periode der stornierten Rechnung
+    /// <paramref name="source"/> mit demselben Schlüssel. Die Abschrift kopiert die Perioden ihrer Zeile
+    /// (<see cref="InvoiceProposalSupport.CreditNoteOf"/>); eine Teil-Gutschrift (Zeilen entfernt) gibt nur ihre Perioden
+    /// frei. Gleiches Muster wie Reg. C-065 für die Auftragspositionen (<see cref="InvoiceFinalizer.CreditedPositionIds"/>),
+    /// aber ohne Blick auf die Herkunft der Zeile: Massgebend ist die Periode, wie in der Abfrage der Sperre
+    /// (<c>InvoiceSaveGuard.BilledPeriodsQuery</c>).
+    /// </summary>
+    /// <remarks>
+    /// Berichtigt (Nachprüfung ST, offen 2; Frage an den Auftraggeber, Ergänzung C-092): Frei wird eine Periode nur, wenn
+    /// die Zeile der Gutschrift eine unveränderte Abschrift der Zeile der Rechnung ist, die die Periode trägt
+    /// (<see cref="IsUnchangedCopy"/>). Eine Kulanz- oder Preisgutschrift über «Gutschrift aus Rechnung» mit geänderter
+    /// Menge, geändertem Preis oder Rabatt, aber gleichen Perioden ist kein Storno; sie gab bisher die ganze Periode frei,
+    /// und der nächste Serienlauf verrechnete sie ein zweites Mal. Übernommene Gutschriften geben nichts frei, wie im
+    /// Original (es zählt jede nicht gelöschte Periode).
+    /// </remarks>
+    /// <param name="creditNote">Die Gutschrift.</param>
+    /// <param name="source">Die stornierte Rechnung mit ihren Positionen; <c>null</c> oder eine andere: keine Freigabe.</param>
+    public static IReadOnlyCollection<RentPeriodKey> CreditedRentPeriods(InvoiceDocument creditNote, InvoiceDocument? source)
+    {
+        ArgumentNullException.ThrowIfNull(creditNote);
+        if (!FreesRentPeriods(creditNote) || source is null || source.Id.Value != creditNote.SourceInvoiceId || source.Kind != InvoiceKind.Invoice)
+        {
+            return [];
+        }
+
+        var origins = source.Lines
+            .SelectMany(line => line.Periods
+                .Where(period => period.RentAccountLineId is { } rentLine && rentLine != Guid.Empty)
+                .Select(period => (Key: new RentPeriodKey(period.RentAccountLineId!.Value, period.DateFrom, period.DateTo), Line: line)))
+            .ToList();
+        return
+        [
+            .. creditNote.Lines
+                .SelectMany(copy => copy.Periods
+                    .Where(period => period.RentAccountLineId is { } rentLine && rentLine != Guid.Empty)
+                    .Select(period => (Key: new RentPeriodKey(period.RentAccountLineId!.Value, period.DateFrom, period.DateTo), Copy: copy)))
+                .Where(entry => origins.Exists(origin => origin.Key == entry.Key && IsUnchangedCopy(creditNote, entry.Copy, source, origin.Line)))
+                .Select(entry => entry.Key)
+                .Distinct(),
+        ];
+    }
+
+    /// <summary>
+    /// Reg. C-092: Diese Gutschrift kann Mietperioden freigeben: Art «Gutschrift», definitiv, mit stornierter Rechnung und
+    /// im Nachbau gebucht (übernommene Gutschriften geben nichts frei, wie im Original).
+    /// </summary>
+    public static bool FreesRentPeriods(InvoiceDocument creditNote) =>
+        creditNote.Kind == InvoiceKind.CreditNote && creditNote.IsFinal && creditNote.SourceInvoiceId is not null && !creditNote.IsLegacy;
+
+    /// <summary>
+    /// Nachprüfung ST, offen 2: Die Zeile <paramref name="copy"/> der Gutschrift schreibt die Zeile <paramref name="origin"/>
+    /// der Rechnung unverändert ab: gleiche Menge, gleicher Faktor, gleicher Preis, gleicher Positionsrabatt, und die
+    /// Gesamtrabatte der Gutschrift sind die der Rechnung (wie <c>CreditNoteCopy</c> beim Rechnen). Dieselbe Regel in der
+    /// Abfrage der Sperre (<c>InvoiceSaveGuard.IsReleased</c>).
+    /// </summary>
+    public static bool IsUnchangedCopy(InvoiceDocument creditNote, InvoiceLine copy, InvoiceDocument source, InvoiceLine origin)
+    {
+        ArgumentNullException.ThrowIfNull(creditNote);
+        ArgumentNullException.ThrowIfNull(copy);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(origin);
+        return copy.Quantity == origin.Quantity
+            && copy.Factor == origin.Factor
+            && copy.UnitPrice == origin.UnitPrice
+            && copy.DiscountPercent == origin.DiscountPercent
+            && creditNote.DiscountPercent == source.DiscountPercent
+            && creditNote.Discount2Percent == source.Discount2Percent
+            && creditNote.Discount3Percent == source.Discount3Percent
+            && creditNote.Discount4Percent == source.Discount4Percent;
+    }
+
+    /// <summary>Die Perioden mit Mietkonto-Position einer Rechnung als Schlüssel, ohne Doppel.</summary>
+    public static IReadOnlyList<RentPeriodKey> RentPeriodKeys(InvoiceDocument invoice) =>
+        [
+            .. invoice.Lines
+                .SelectMany(line => line.Periods)
+                .Where(period => period.RentAccountLineId is { } rentLine && rentLine != Guid.Empty)
+                .Select(period => new RentPeriodKey(period.RentAccountLineId!.Value, period.DateFrom, period.DateTo))
+                .Distinct(),
+        ];
 
     /// <summary>
     /// Ordnet Etappe und Artikel den Funktionen der Ist-Zeilen zu, die frei sind oder schon an der

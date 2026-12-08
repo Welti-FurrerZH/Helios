@@ -1171,6 +1171,7 @@ Routen unter `api/v1/warehouse/goods` bzw. `api/v1/warehouse/goods-corrections`;
 |---|---|---|
 | `SearchCustomerGoods(Guid CustomerId, string? Search, int Page, int PageSize) : IQuery<PagedResult<CustomerGoodDto>>` | `goods.view` | `GET ?customerId=&search=&page=` |
 | `GetCustomerGood(Guid Id) : IQuery<CustomerGoodDto>` | `goods.view` | `GET {id}` |
+| `ListCustomerGoodsByIds(IReadOnlyList<Guid> Ids) : IQuery<IReadOnlyList<CustomerGoodDto>>` (1 bis 200 verschiedene Ids; Reihenfolge der Ids, fehlende und gelöschte fehlen) | `goods.view` | `POST by-ids` |
 | `CreateCustomerGoods(Guid CustomerId, int Count, bool IsCrate) : ICommand<IReadOnlyList<Guid>>` | `goods.edit` | `POST` |
 | `UpdateCustomerGoods(IReadOnlyList<CustomerGoodUpdate> Rows) : ICommand` | `goods.edit` | `PUT` |
 | `DeleteCustomerGoods(IReadOnlyList<GoodVersion> Goods) : ICommand<GoodsBatchResult>` | `goods.delete` | `POST delete` |

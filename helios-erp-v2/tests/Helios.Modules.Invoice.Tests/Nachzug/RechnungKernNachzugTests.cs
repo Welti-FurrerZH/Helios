@@ -4,6 +4,7 @@ using Helios.Modules.Invoice.Application.Common;
 using Helios.Modules.Invoice.Application.Common.Ports;
 using Helios.Modules.Invoice.Application.Invoices;
 using Helios.Modules.Invoice.Domain.Invoices;
+using Helios.Modules.Invoice.Infrastructure.Persistence.Invoices;
 using Helios.Modules.Invoice.Tests.Invoices;
 using Helios.Shared.Application.Errors;
 using Helios.Shared.Domain.Pricing;
@@ -342,11 +343,15 @@ internal sealed class DeletedDraftsRepository(FakeRepository inner) : IInvoiceRe
 }
 
 /// <summary>
-/// Schutz des Speicherns wie die Datenbank: Perioden der gespeicherten Rechnungen der Welt; dazu Perioden
-/// eines gleichzeitigen Laufs, die erst ab einem bestimmten Aufruf sichtbar sind (festgeschrieben).
+/// Schutz des Speicherns wie die Datenbank: Perioden der gespeicherten Rechnungen der Welt, die nach der
+/// Regel der Umsetzung ihre Perioden halten (<see cref="InvoiceSaveGuard.HoldsRentPeriods"/>, auch
+/// übernommene Entwürfe); dazu Perioden eines gleichzeitigen Laufs, die erst ab einem bestimmten Aufruf
+/// sichtbar sind (festgeschrieben).
 /// </summary>
 internal sealed class FakeSaveGuard(FakeRepository repository) : IInvoiceSaveGuard
 {
+    private static readonly Func<InvoiceDocument, bool> HoldsRentPeriods = InvoiceSaveGuard.HoldsRentPeriods.Compile();
+
     private int _listCalls;
 
     public List<string> Events { get; } = [];
@@ -370,7 +375,7 @@ internal sealed class FakeSaveGuard(FakeRepository repository) : IInvoiceSaveGua
         _listCalls++;
         Events.Add("list");
         var stored = repository.Stored.Values
-            .Where(invoice => invoice.Kind == InvoiceKind.Invoice && !invoice.IsLegacy && invoice.Id.Value != exceptInvoiceId)
+            .Where(invoice => HoldsRentPeriods(invoice) && invoice.Id.Value != exceptInvoiceId)
             .SelectMany(invoice => invoice.Lines
                 .SelectMany(line => line.Periods)
                 .Where(period => period.RentAccountLineId is { } id && rentAccountLineIds.Contains(id))

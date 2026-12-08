@@ -8,6 +8,12 @@
 -- übrigen zählt sie je Grund (Position im Altsystem gelöscht, Position fehlt, Position nicht
 -- übernommen, z. B. Rechnung vor dem Stichjahr). Sortiert nach intInvoiceItemPeriodID.
 --
+-- IsLineMissing = 1: Die Position gibt es nicht mehr, weil das Altsystem Positionen beim
+-- Speichern neu anlegt und die Periode den alten Schlüssel behält (Fehler E, rund 12'800
+-- Zeilen). Die Übernahme ordnet eine solche Periode über intInvoiceID, intItemID, intOrderID
+-- und, bei mehreren Zeilen, über dtmDateFrom, dtmDateTo und decQty einer Zeile derselben
+-- Rechnung zu (InvoiceLegacyOrphanPeriods).
+--
 -- Verweise als Schlüssel des Altsystems: intInvoiceDID (tblInvoiceDetail), intInvoiceID
 -- (tblInvoice), intOrderID (tblOrder), intItemID (tblItem). intRentAccountDID bleibt als Zahl
 -- erhalten, bis das Mietkonto gebaut ist. intPeriod ist im Altsystem ganzzahlig. intDocumentNo

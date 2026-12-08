@@ -1,10 +1,10 @@
 using System.Globalization;
 using Helios.Modules.Invoice.Infrastructure.Persistence;
+using Helios.Modules.Item.Infrastructure.Persistence;
 using Helios.Modules.SystemAdmin.Infrastructure.Persistence;
 using Helios.Modules.Warehouse.Domain.Rental;
 using Helios.Modules.Warehouse.Domain.Rental.Rules;
 using Helios.Modules.Warehouse.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Helios.LegacyImport;
@@ -69,8 +69,20 @@ public static class RentPeriodComparer
 /// Prüflauf der Mietperioden (Befehl <c>rent-period-check</c>; Entwurf Mietkonto 7.2, 7.6): rechnet für jede
 /// übernommene Rechnungsperiode mit Beginn 2025 oder 2026 die Periode nach 4.6 für denselben Zeitraum und
 /// nennt Anzahl und Summe der Abweichungen von Menge × Faktor. Schreibt nichts; nennt nur Anzahlen und alte
-/// Schlüssel. Grundlage der Antwort auf Frage 1. Nach <c>invoices</c>, <c>rent-accounts</c>, <c>rent-journal</c>.
+/// Schlüssel. Grundlage der Antwort auf Frage 1. Reihenfolge: <c>invoices --rebuild</c> (sonst bleiben übernommene,
+/// unberührte Rechnungen mit Ersatzdatum und gerundeter Periodenzahl stehen, Fehler A und D), <c>rent-accounts</c>,
+/// <c>rent-journal</c>, <c>rent-links</c>, dann dieser Prüflauf.
 /// </summary>
+/// <remarks>
+/// Neben dem bisherigen Vergleich je Periode (unverändert, «nachgeführt» = abweichend) die Messung nach dem Bericht
+/// zur Regel C-078, Abschnitt 8 (<see cref="RentPeriodCheckEvaluation"/>, <see cref="RentPeriodCheckSummary"/>):
+/// Altwert aus Menge × Faktor der Rechnungszeile, je Zeile einmal; Status, Entwürfe und Gutschriften getrennt;
+/// Mindestmenge (Serie je Periodenzeile, sonst nach der Einzelrechnung); Perioden ohne Datum aus
+/// <c>tblInvoiceItemPeriod.json</c> im Export-Ordner gesondert; Ende bis zur Rückgabe in derselben Zelle bzw. bis
+/// Zellende beim Abschluss ohne Rückgabe, nur für die letzte Periode der Position; Lücken zwischen verbuchten
+/// Perioden getrennt, Zeit nur durch Entwurf oder Gutschrift gedeckt daneben; verdeckte Fälle; Franken aus dem Total
+/// der Zeile nach allen Rabatten.
+/// </remarks>
 public static class RentPeriodCheck
 {
     public const string Command = "rent-period-check";
@@ -109,7 +121,7 @@ public static class RentPeriodCheck
         var detailsPath = DetailsPath(args);
         return OrderImportRunner.RunAsync(
             reportPath,
-            () => CheckAsync(services, tenantId, detailsPath, cancellationToken),
+            () => CheckAsync(services, exportDirectory, tenantId, detailsPath, cancellationToken),
             cancellationToken);
     }
 
@@ -128,7 +140,12 @@ public static class RentPeriodCheck
         return null;
     }
 
-    private static async Task<OrderImportReport> CheckAsync(IServiceProvider services, Guid tenantId, string? detailsPath, CancellationToken cancellationToken)
+    private static async Task<OrderImportReport> CheckAsync(
+        IServiceProvider services,
+        string exportDirectory,
+        Guid tenantId,
+        string? detailsPath,
+        CancellationToken cancellationToken)
     {
         OrderImportRunner.RequireTenant(tenantId);
         var systemAdmin = services.GetRequiredService<SystemAdminDbContext>();
@@ -136,68 +153,64 @@ public static class RentPeriodCheck
         var report = new OrderImportReport
         {
             Command = Command,
-            Tables = "invoice_line_periods (übernommen, Beginn 2025 und 2026) ↔ rent_account_lines, rent_journal_entries",
+            Tables = "invoice_line_periods (übernommen, Beginn 2025 und 2026), invoice_lines, invoices ↔ rent_account_lines, rent_journal_entries, items; tblInvoiceItemPeriod.json",
             DryRun = true,
             LegacyCompanyId = legacyCompanyId,
         };
 
         var run = new OrderImportRun(tenantId, dryRun: true, legacyCompanyId, report);
+        var undated = await RentPeriodCheckExport.UndatedPeriodsAsync(exportDirectory, cancellationToken);
         var invoices = services.GetRequiredService<InvoiceDbContext>();
         var warehouse = services.GetRequiredService<WarehouseDbContext>();
+        var items = services.GetRequiredService<ItemDbContext>();
         var lineIds = await RentImportLookups.LineIdsAsync(warehouse, tenantId, cancellationToken);
         var totals = new RentPeriodCheckTotals();
-        var details = detailsPath is null ? null : new RentPeriodCheckDetails();
+        var evaluation = new RentPeriodCheckEvaluation(undated);
         var after = 0;
         while (true)
         {
-            var periods = await RentImportLookups.CheckPeriodsQuery(invoices, tenantId, From, To, after)
-                .Select(period => new
-                {
-                    LegacyId = period.LegacyId!.Value,
-                    period.InvoiceId,
-                    period.IsFinalInvoice,
-                    period.RentAccountLineId,
-                    period.LegacyRentAccountLineId,
-                    period.DateFrom,
-                    period.DateTo,
-                    period.Quantity,
-                    period.Period,
-                })
-                .Take(BlockSize)
-                .ToListAsync(cancellationToken);
-            if (periods.Count == 0)
+            var rows = await RentPeriodCheckQueries.PeriodsAsync(invoices, tenantId, From, To, after, BlockSize, cancellationToken);
+            if (rows.Count == 0)
             {
                 break;
             }
 
-            after = periods[^1].LegacyId;
-            report.SourceRows += periods.Count;
-            var resolved = periods
-                .Select(period => (Period: new RentCheckedPeriod(period.LegacyId, period.DateFrom, period.DateTo, period.Quantity, period.Period),
-                    InvoiceId: period.InvoiceId.Value,
-                    period.IsFinalInvoice,
-                    LineId: period.RentAccountLineId ?? (period.LegacyRentAccountLineId is { } legacy && lineIds.TryGetValue(legacy, out var id) ? id : (Guid?)null)))
+            after = rows[^1].LegacyId;
+            report.SourceRows += rows.Count;
+            var resolved = rows
+                .Select(row => (Row: row,
+                    LineId: row.RentAccountLineId ?? (row.LegacyRentAccountLineId is { } legacy && lineIds.TryGetValue(legacy, out var id) ? id : (Guid?)null)))
                 .ToList();
             var lines = await RentImportLookups.LinesForCheckAsync(
                 warehouse,
                 tenantId,
                 resolved.Where(entry => entry.LineId is not null).Select(entry => entry.LineId!.Value).Distinct().ToList(),
                 cancellationToken);
-            foreach (var (period, invoiceId, isFinalInvoice, lineId) in resolved)
+            var minimums = await RentPeriodCheckQueries.MinQuantitiesAsync(
+                items,
+                tenantId,
+                lines.Values.Select(line => line.ItemId).Distinct().ToList(),
+                cancellationToken);
+            foreach (var (row, lineId) in resolved)
             {
                 var line = lineId is { } key && lines.TryGetValue(key, out var found) ? found : null;
+                var period = row.ToPeriod();
                 if (totals.Add(run, period, line) is { } comparison && line is not null)
                 {
-                    details?.Add(period, invoiceId, isFinalInvoice, line, comparison);
+                    evaluation.Add(period, row.IsFinalInvoice, row.Invoice, line, comparison, minimums.GetValueOrDefault(line.ItemId));
                 }
             }
         }
 
-        totals.Finish(run);
-        if (details is not null)
+        var result = evaluation.Evaluate();
+        totals.Summarize(run);
+        RentPeriodCheckSummary.Report(run, result, evaluation.KnowsUndated);
+        run.Finish();
+        if (detailsPath is not null)
         {
-            await details.WriteAsync(detailsPath!, cancellationToken);
-            report.Issues.Add($"Detailausgabe: {detailsPath} und {RentPeriodCheckDetails.LinesPath(detailsPath!)}.");
+            await RentPeriodCheckDetails.WriteAsync(detailsPath, evaluation, result, cancellationToken);
+            report.Issues.Add(
+                $"Detailausgabe: {detailsPath}, {RentPeriodCheckDetails.LinesPath(detailsPath)} und {RentPeriodCheckDetails.InvoiceLinesPath(detailsPath)}.");
         }
 
         return report;
@@ -255,7 +268,15 @@ internal sealed class RentPeriodCheckTotals
         return comparison;
     }
 
+    /// <summary>Zähler und Zeile des bisherigen Vergleichs, dann die Befunde in den Bericht.</summary>
     public void Finish(OrderImportRun run)
+    {
+        Summarize(run);
+        run.Finish();
+    }
+
+    /// <summary>Zähler und Zeile des bisherigen Vergleichs (je Periode, Menge × Periode der alten Periode), ohne die Befunde.</summary>
+    public void Summarize(OrderImportRun run)
     {
         ArgumentNullException.ThrowIfNull(run);
         run.Report.Count("Perioden verglichen", Checked);
@@ -265,6 +286,5 @@ internal sealed class RentPeriodCheckTotals
             $"Menge × Faktor: Altsystem {RentLegacyValues.Amount(LegacySum)}, Nachbau {RentLegacyValues.Amount(RebuiltSum)}; " +
             $"{Deviations} von {Checked} Perioden weichen ab, Summe der Abweichungen {RentLegacyValues.Amount(DifferenceSum)} " +
             $"(im Betrag {RentLegacyValues.Amount(AbsoluteDifferenceSum)}). «nachgeführt» = abweichend, «unverändert» = gleich."));
-        run.Finish();
     }
 }

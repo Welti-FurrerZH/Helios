@@ -14,10 +14,13 @@ public sealed class PrintingServiceCollectionExtensionsTests
         services.AddHeliosPrinting().Should().BeSameAs(services);
         services.AddHeliosPrinting(fontDirectory: Path.GetTempPath());
 
-        var descriptor = services.Should().ContainSingle().Which;
-        descriptor.ServiceType.Should().Be<IPdfRenderer>();
+        services.Should().HaveCount(2);
+        var descriptor = services.Should().ContainSingle(item => item.ServiceType == typeof(IPdfRenderer)).Which;
         descriptor.Lifetime.Should().Be(ServiceLifetime.Singleton);
         descriptor.ImplementationFactory!(null!).Should().BeOfType<MigraDocPdfRenderer>();
+        var merger = services.Should().ContainSingle(item => item.ServiceType == typeof(IPdfMerger)).Which;
+        merger.Lifetime.Should().Be(ServiceLifetime.Singleton);
+        merger.ImplementationType.Should().Be<PdfMerger>();
     }
 
     /// <summary>Verzeichnis der Dienste ohne Abhängigkeit zum Container.</summary>

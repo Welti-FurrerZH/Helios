@@ -12,17 +12,26 @@ using Microsoft.Net.Http.Headers;
 namespace Helios.Modules.Invoice.Api;
 
 /// <summary>Eine Rechnung des Vorschlags mit den Eingaben der Maske, zum Neurechnen.</summary>
-public sealed record CalculateSeriesInvoiceRequest(Guid DossierId, DateOnly PeriodEndDate, Guid VatCodeId, Guid? ResponsibleUserId, SeriesInvoiceInput? Invoice);
+/// <param name="ConfirmAdvanceBilling">Reg. C-093: Periodenende mehr als 12 Monate voraus bestätigt (nur für diesen Aufruf).</param>
+public sealed record CalculateSeriesInvoiceRequest(
+    Guid DossierId,
+    DateOnly PeriodEndDate,
+    Guid VatCodeId,
+    Guid? ResponsibleUserId,
+    SeriesInvoiceInput? Invoice,
+    bool ConfirmAdvanceBilling = false);
 
 /// <summary>Die angekreuzten Rechnungen eines Laufs, zum Speichern.</summary>
 /// <param name="ExpectedVersion">Versionsmarke des gelesenen Laufs; leer bei einem neuen.</param>
+/// <param name="ConfirmAdvanceBilling">Reg. C-093: Periodenende mehr als 12 Monate voraus bestätigt (nur für diesen Aufruf).</param>
 public sealed record SaveSeriesRunRequest(
     uint? ExpectedVersion,
     Guid DossierId,
     DateOnly PeriodEndDate,
     Guid VatCodeId,
     Guid? ResponsibleUserId,
-    IReadOnlyList<SeriesInvoiceInput>? Invoices);
+    IReadOnlyList<SeriesInvoiceInput>? Invoices,
+    bool ConfirmAdvanceBilling = false);
 
 /// <summary>Abschliessen eines Laufs.</summary>
 public sealed record FinalizeSeriesRunRequest(uint? ExpectedVersion);
@@ -30,7 +39,9 @@ public sealed record FinalizeSeriesRunRequest(uint? ExpectedVersion);
 /// <summary>
 /// Serienfakturierung (Paket R5; Entwurf «Rechnung» 5.9 und 8.4). Routen unter
 /// <c>api/v1/invoice/series</c>, Routennamen <c>InvoiceSeries.*</c>. Die Rechte prüfen die Abfragen
-/// und Befehle (<c>invoice.series.view</c>, <c>invoice.series.edit</c>).
+/// und Befehle (<c>invoice.series.view</c>, <c>invoice.series.edit</c>). Vorschlag, Rechnen, PDF des
+/// Vorschlags und Speichern lehnen ein Periodenende mehr als 12 Monate voraus ohne
+/// <c>confirmAdvanceBilling</c> mit 400 und dem Code <c>invoice.rent.advance_beyond_limit</c> ab (Reg. C-093).
 /// </summary>
 [Route("api/v1/invoice/series")]
 public sealed class InvoiceSeriesController(ISender sender) : ApiController(sender)
@@ -72,9 +83,10 @@ public sealed class InvoiceSeriesController(ISender sender) : ApiController(send
         [FromQuery] DateOnly periodEndDate,
         [FromQuery] Guid vatCodeId,
         [FromQuery] Guid? responsibleUserId,
-        CancellationToken cancellationToken)
+        [FromQuery] bool confirmAdvanceBilling = false,
+        CancellationToken cancellationToken = default)
     {
-        var result = await Sender.Send(new GetSeriesProposal(dossierId, periodEndDate, vatCodeId, responsibleUserId), cancellationToken);
+        var result = await Sender.Send(new GetSeriesProposal(dossierId, periodEndDate, vatCodeId, responsibleUserId, confirmAdvanceBilling), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
 
@@ -85,7 +97,7 @@ public sealed class InvoiceSeriesController(ISender sender) : ApiController(send
     {
         var invoice = body.Invoice ?? new SeriesInvoiceInput(Guid.Empty, null, null, false, null, null, null, null, null, 0, 0m, null);
         var result = await Sender.Send(
-            new CalculateSeriesInvoice(body.DossierId, body.PeriodEndDate, body.VatCodeId, body.ResponsibleUserId, invoice),
+            new CalculateSeriesInvoice(body.DossierId, body.PeriodEndDate, body.VatCodeId, body.ResponsibleUserId, invoice, body.ConfirmAdvanceBilling),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
@@ -161,9 +173,10 @@ public sealed class InvoiceSeriesController(ISender sender) : ApiController(send
         [FromQuery] DateOnly periodEndDate,
         [FromQuery] Guid vatCodeId,
         [FromQuery] Guid? responsibleUserId,
-        CancellationToken cancellationToken)
+        [FromQuery] bool confirmAdvanceBilling = false,
+        CancellationToken cancellationToken = default)
     {
-        var result = await Sender.Send(new GetSeriesProposalPdf(dossierId, periodEndDate, vatCodeId, responsibleUserId), cancellationToken);
+        var result = await Sender.Send(new GetSeriesProposalPdf(dossierId, periodEndDate, vatCodeId, responsibleUserId, confirmAdvanceBilling), cancellationToken);
         return result.IsSuccess ? PdfFile(result.Value) : Failure(result);
     }
 
@@ -213,7 +226,7 @@ public sealed class InvoiceSeriesController(ISender sender) : ApiController(send
     private async Task<IActionResult> SaveAsync(Guid? id, SaveSeriesRunRequest body, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(
-            new SaveSeriesRun(id, body.ExpectedVersion, body.DossierId, body.PeriodEndDate, body.VatCodeId, body.ResponsibleUserId, body.Invoices ?? []),
+            new SaveSeriesRun(id, body.ExpectedVersion, body.DossierId, body.PeriodEndDate, body.VatCodeId, body.ResponsibleUserId, body.Invoices ?? [], body.ConfirmAdvanceBilling),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }

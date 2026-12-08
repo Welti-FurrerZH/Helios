@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentResults;
 using Helios.Modules.Invoice.Domain.Calculation;
 using Helios.Modules.Invoice.Domain.Invoices;
@@ -28,6 +29,19 @@ public static class InvoiceErrors
     /// <summary>Recht fehlt.</summary>
     public const string ForbiddenRule = "invoice.invoice.forbidden";
 
+    /// <summary>
+    /// Reg. C-093: Das Periodenende liegt weiter in der Zukunft, als ohne Bestätigung verrechnet wird
+    /// (Serie und Einzelrechnung mit Mietperioden). Fester Code der Meldung: Die Oberfläche fragt nach und
+    /// wiederholt den Aufruf mit «ConfirmAdvanceBilling».
+    /// </summary>
+    public const string AdvanceBeyondLimitCode = "invoice.rent.advance_beyond_limit";
+
+    /// <summary>Feld der Meldung <see cref="AdvanceBeyondLimit"/>.</summary>
+    public const string PeriodEndDateProperty = "PeriodEndDate";
+
+    /// <summary>Feld der Meldung <see cref="AdvanceRentPeriodBeyondLimit"/>.</summary>
+    public const string RentPeriodDateToProperty = "DateTo";
+
     /// <summary>Die Rechnung gibt es nicht (oder nicht mehr).</summary>
     public static NotFoundError NotFound(Guid id) => new("Rechnung", id);
 
@@ -51,6 +65,50 @@ public static class InvoiceErrors
 
     /// <summary>R-71: Belastungs-Dossier fehlt, ist gelöscht, inaktiv oder abgeschlossen.</summary>
     public static BusinessRuleError TargetDossierInvalid() => Rule(TargetDossierInvalidRule, "Kein gültiges oder aktives Belastungs-Dossier!");
+
+    /// <summary>
+    /// Reg. C-093: Periodenende über der Grenze der Vorausfakturierung ohne Bestätigung. Eine
+    /// Validierungsmeldung (HTTP 400) zum Feld «PeriodEndDate» mit dem Code <see cref="AdvanceBeyondLimitCode"/>,
+    /// auch als Regel in den Metadaten.
+    /// </summary>
+    /// <param name="periodEnd">Das verlangte Periodenende.</param>
+    /// <param name="latest">Spätestes Periodenende ohne Bestätigung.</param>
+    /// <param name="months">Grenze in Monaten (die Konstante steht bei der Regel).</param>
+    public static ValidationError AdvanceBeyondLimit(DateOnly periodEnd, DateOnly latest, int months)
+    {
+        var error = new ValidationError(
+            PeriodEndDateProperty,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Das Periodenende {periodEnd.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)} liegt mehr als {months} Monate in der Zukunft (ohne Bestätigung bis {latest.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}). Verrechnet wird nur nach ausdrücklicher Bestätigung."),
+            periodEnd,
+            AdvanceBeyondLimitCode);
+        error.WithMetadata(BusinessRuleError.RuleMetadataKey, AdvanceBeyondLimitCode);
+        return error;
+    }
+
+    /// <summary>
+    /// Reg. C-093: Das «bis» einer angekreuzten Mietperiode (in der Serie das geänderte «Datum (Bis)» einer
+    /// Mietzeile) liegt über der Grenze der Vorausfakturierung, ohne Bestätigung. Derselbe Code wie
+    /// <see cref="AdvanceBeyondLimit"/>, damit die Oberfläche gleich nachfragt; das Feld ist «DateTo».
+    /// </summary>
+    /// <param name="orderNumber">Auftrag der Rechnung; <c>null</c>, wenn die Meldung keinen nennen soll.</param>
+    /// <param name="dateTo">Das späteste «bis» der Mietperioden.</param>
+    /// <param name="latest">Spätestes «bis» ohne Bestätigung.</param>
+    /// <param name="months">Grenze in Monaten (die Konstante steht bei der Regel).</param>
+    public static ValidationError AdvanceRentPeriodBeyondLimit(int? orderNumber, DateOnly dateTo, DateOnly latest, int months)
+    {
+        var order = orderNumber is { } number ? string.Create(CultureInfo.InvariantCulture, $"Auftrag {number}: ") : string.Empty;
+        var error = new ValidationError(
+            RentPeriodDateToProperty,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{order}Eine Mietperiode endet am {dateTo.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)} («Datum (Bis)»), mehr als {months} Monate in der Zukunft (ohne Bestätigung bis {latest.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}). Verrechnet wird nur nach ausdrücklicher Bestätigung."),
+            dateTo,
+            AdvanceBeyondLimitCode);
+        error.WithMetadata(BusinessRuleError.RuleMetadataKey, AdvanceBeyondLimitCode);
+        return error;
+    }
 
     /// <summary>R-74: Gründe aus dem Aggregat, die das Abschliessen verhindern.</summary>
     public static IReadOnlyList<IError> FromObstacles(IEnumerable<InvoiceFinalizeObstacle> obstacles)

@@ -71,6 +71,17 @@ public sealed class RentLinkAdaptersTests : IDisposable
     }
 
     [Fact]
+    public async Task Festpreis_je_Periode_reist_mit_der_Periode_C091()
+    {
+        PeriodsAre(Period(Guid.NewGuid()) with { FixedPricePerPeriod = 250m }, Period(Guid.NewGuid()));
+
+        var result = await Source.ListOpenPeriodsAsync(Dossier, null, PeriodEnd, CancellationToken.None);
+
+        result.Select(period => period.FixedPricePerPeriod).Should().Equal(250m, null);
+        result.Should().OnlyContain(period => period.Quantity == 3m, "die Menge bleibt die tatsächliche");
+    }
+
+    [Fact]
     public async Task Mehr_als_200_Auftraege_in_Teilen_ohne_Auftraege_der_Liste_keine_Abfrage()
     {
         PeriodsAre(Period(Guid.NewGuid()));

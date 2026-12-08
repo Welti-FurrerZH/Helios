@@ -362,6 +362,9 @@ internal sealed class InvoiceImportTargets
     }
 }
 
+/// <summary>Der alte Schlüssel einer Periode (<c>intInvoiceItemPeriodID</c>) mit ihrer Rechnung.</summary>
+internal sealed record InvoicePeriodLegacyKey(InvoiceDocumentId InvoiceId, int? LegacyId);
+
 /// <summary>Zugriffe der Übernahme auf die Tabellen der Rechnung.</summary>
 internal static class InvoiceImportStore
 {
@@ -433,6 +436,54 @@ internal static class InvoiceImportStore
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(entry => entry.TenantId == tenantId && wanted.Contains(entry.InvoiceId));
+    }
+
+    /// <summary>
+    /// Die alten Schlüssel (<c>intInvoiceItemPeriodID</c>) der Perioden der genannten Rechnungen, je Rechnung: Trägt eine
+    /// unveränderte Rechnung genau die Perioden, die der Export ihr heute gibt (eigene und zugeordnete verwaiste, Fehler E)?
+    /// Über den Index der Perioden nach Rechnung.
+    /// </summary>
+    public static IQueryable<InvoicePeriodLegacyKey> PeriodLegacyIdsQuery(DbContext context, Guid tenantId, IReadOnlyCollection<Guid> invoiceIds)
+    {
+        var wanted = invoiceIds.Select(InvoiceDocumentId.From).ToList();
+        return context.Set<InvoiceLinePeriod>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(period => period.TenantId == tenantId && wanted.Contains(period.InvoiceId) && period.LegacyId != null)
+            .Select(period => new InvoicePeriodLegacyKey(period.InvoiceId, period.LegacyId));
+    }
+
+    /// <summary>Die alten Schlüssel der Perioden je genannter Rechnung (<see cref="PeriodLegacyIdsQuery"/>); eine Rechnung ohne fehlt.</summary>
+    public static async Task<Dictionary<Guid, HashSet<int>>> PeriodLegacyIdsAsync(
+        DbContext context,
+        Guid tenantId,
+        IReadOnlyCollection<Guid> invoiceIds,
+        CancellationToken cancellationToken)
+    {
+        if (invoiceIds.Count == 0)
+        {
+            return [];
+        }
+
+        var keys = await PeriodLegacyIdsQuery(context, tenantId, invoiceIds).ToListAsync(cancellationToken);
+        var map = new Dictionary<Guid, HashSet<int>>();
+        foreach (var key in keys)
+        {
+            if (key.LegacyId is not { } legacyId)
+            {
+                continue;
+            }
+
+            if (!map.TryGetValue(key.InvoiceId.Value, out var ids))
+            {
+                ids = [];
+                map[key.InvoiceId.Value] = ids;
+            }
+
+            ids.Add(legacyId);
+        }
+
+        return map;
     }
 
     /// <summary>Gutschriften des neuen Systems (nicht gelöscht), die aus einer der genannten Rechnungen entstanden; je Gutschrift die Quelle.</summary>

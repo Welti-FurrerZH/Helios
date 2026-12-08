@@ -84,6 +84,7 @@ public interface IRentIntegrationReadStore
 /// <param name="LegacyBilledThrough">Fakturiert bis im Altsystem (7.4).</param>
 /// <param name="LastInvoicedThrough">Fakturiert bis laut Nachmeldung der Rechnung (R-40).</param>
 /// <param name="Movements">Das Journal der Position.</param>
+/// <param name="FixedPricePerPeriod">«Festpreis je Periode» der Position (Reg. C-091), sonst <c>null</c>.</param>
 public sealed record RentPeriodSourceRow(
     Guid LineId,
     Guid OrderId,
@@ -95,7 +96,8 @@ public sealed record RentPeriodSourceRow(
     DateTimeOffset EnteredAt,
     DateOnly? LegacyBilledThrough,
     DateOnly? LastInvoicedThrough,
-    IReadOnlyList<RentJournalMovementRow> Movements);
+    IReadOnlyList<RentJournalMovementRow> Movements,
+    decimal? FixedPricePerPeriod = null);
 
 /// <summary>Eine Journalzeile, wie die Periodenrechnung sie braucht.</summary>
 /// <param name="ValueDate">Valuta.</param>

@@ -96,7 +96,8 @@ internal sealed class RentIntegrationReadStore(WarehouseDbContext context) : IRe
                 line.EnteredAt,
                 line.LegacyBilledThrough,
                 line.LastInvoicedThrough,
-                movements.TryGetValue(line.Id, out var list) ? list : []))
+                movements.TryGetValue(line.Id, out var list) ? list : [],
+                line.FixedPricePerPeriod))
             .ToList();
     }
 
@@ -193,7 +194,8 @@ internal sealed class RentIntegrationReadStore(WarehouseDbContext context) : IRe
                 line.IsWarehouseRent,
                 line.EnteredAt,
                 line.LegacyBilledThrough,
-                line.LastInvoicedThrough))
+                line.LastInvoicedThrough,
+                line.FixedPricePerPeriod))
             .Take(RowLimit);
     }
 
@@ -322,7 +324,8 @@ internal sealed class RentIntegrationReadStore(WarehouseDbContext context) : IRe
         bool IsWarehouseRent,
         DateTimeOffset EnteredAt,
         DateOnly? LegacyBilledThrough,
-        DateOnly? LastInvoicedThrough);
+        DateOnly? LastInvoicedThrough,
+        decimal? FixedPricePerPeriod);
 
     internal sealed record PeriodMovement(RentAccountLineId LineId, DateOnly ValueDate, RentMoveType MoveType, decimal Quantity);
 

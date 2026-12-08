@@ -8,7 +8,7 @@ namespace Helios.Shared.Printing;
 public static class PrintingServiceCollectionExtensions
 {
     /// <summary>
-    /// Registriert <see cref="IPdfRenderer"/>. <paramref name="fontDirectory"/>: Ordner mit
+    /// Registriert <see cref="IPdfRenderer"/> und <see cref="IPdfMerger"/>. <paramref name="fontDirectory"/>: Ordner mit
     /// Schriftdateien für Systeme ohne Windows-Schriften (Einstellung
     /// <c>Helios:Printing:FontDirectory</c>).
     /// </summary>
@@ -21,6 +21,7 @@ public static class PrintingServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddSingleton<IPdfRenderer>(_ => new MigraDocPdfRenderer(fontDirectory));
+        services.TryAddSingleton<IPdfMerger, PdfMerger>();
         return services;
     }
 }

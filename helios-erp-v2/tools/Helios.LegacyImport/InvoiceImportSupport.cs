@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
 using Helios.Modules.Invoice.Domain.Calculation;
 using Helios.Modules.Invoice.Domain.Invoices;
 
@@ -43,6 +44,16 @@ public sealed record InvoiceImportOptions(int FromYear, bool Rebuild, IReadOnlyC
     public const string RebuildOption = "--rebuild";
 
     public const string AdvanceAccountsOption = "--advance-accounts";
+
+    /// <summary>Schalter der Detailausgabe zu den Perioden ohne Position (Fehler E; <see cref="OrphanDetailsPath"/>).</summary>
+    public const string OrphanDetailsOption = "--orphan-details";
+
+    /// <summary>
+    /// <c>--orphan-details &lt;datei.csv&gt;</c>: je Periode ohne Position im Altsystem (Fehler E) eine Zeile mit Ergebnis,
+    /// Zeile und Grund (<see cref="InvoiceLegacyOrphanPeriods.DetailsText"/>); der Bericht nennt höchstens
+    /// <see cref="OrderFindings.MaxIdsPerIssue"/> Schlüssel je Befund. Ohne Angabe keine Datei.
+    /// </summary>
+    public string? OrphanDetailsPath { get; init; }
 
     public const int MinimumYear = 1900;
 
@@ -89,7 +100,18 @@ public sealed record InvoiceImportOptions(int FromYear, bool Rebuild, IReadOnlyC
             }
         }
 
-        return new InvoiceImportOptions(fromYear, arguments.Contains(RebuildOption, StringComparer.Ordinal), accounts);
+        string? details = null;
+        if (ValueOf(arguments, OrphanDetailsOption, out var detailsText))
+        {
+            details = string.IsNullOrWhiteSpace(detailsText)
+                ? throw new ArgumentException($"{OrphanDetailsOption} erwartet einen Dateinamen, z. B. «{OrphanDetailsOption} fehler-e.csv».", nameof(arguments))
+                : detailsText.Trim();
+        }
+
+        return new InvoiceImportOptions(fromYear, arguments.Contains(RebuildOption, StringComparer.Ordinal), accounts)
+        {
+            OrphanDetailsPath = details,
+        };
     }
 
     /// <summary>Der Wert nach dem letzten Vorkommen des Schalters; <c>false</c>, wenn der Schalter fehlt.</summary>
@@ -330,6 +352,539 @@ public static class InvoiceLegacyValues
     public static long CounterValue(long? legacyCounter, long highestLegacyNumber, long currentValue) =>
         Math.Max(Math.Max(legacyCounter ?? 0L, highestLegacyNumber), Math.Max(currentValue, 0L));
 }
+
+/// <summary>Woher ein Datum einer übernommenen Periode stammt (Bericht Mietperioden 08.12.2026, Fehler A).</summary>
+public enum InvoiceLegacyDateSource
+{
+    /// <summary>Die Periode selbst (<c>tblInvoiceItemPeriod</c>).</summary>
+    Period,
+
+    /// <summary>Die Position (<c>tblInvoiceDetail.dtmDateFrom</c> bzw. <c>dtmDateTo</c>).</summary>
+    Line,
+
+    /// <summary>Das Periodenende der Rechnung (<c>tblInvoice.dtmPeriodEndDate</c>, Stichtag des Laufs).</summary>
+    InvoicePeriodEnd,
+
+    /// <summary>Das Rechnungsdatum, ersatzweise das Erstelldatum (Rechnung ohne Periodenende).</summary>
+    InvoiceDate,
+
+    /// <summary>Der Tag nach dem spätesten «bis» der früheren Perioden derselben Mietkonto-Position.</summary>
+    PreviousPeriod,
+
+    /// <summary>Der Tag nach «bis», zurückgerechnet um die Periodenzahl in halben Monaten (aufgerundet).</summary>
+    PeriodCount,
+}
+
+/// <summary>Woher die Periodenzahl einer übernommenen Periode stammt (F-23).</summary>
+public enum InvoiceLegacyPeriodCountSource
+{
+    /// <summary>Die gespeicherte Zahl; sie ist zugleich der Faktor der Position.</summary>
+    Stored,
+
+    /// <summary>Der Faktor der Position; seine Rundung ergibt die gespeicherte Zahl.</summary>
+    LineFactor,
+
+    /// <summary>Die gespeicherte Zahl; sie ist nicht der gerundete Faktor der Position (Befund).</summary>
+    Mismatch,
+}
+
+/// <summary>«von» und «bis» einer übernommenen Periode mit ihrer Herkunft.</summary>
+/// <param name="DateFrom">«von».</param>
+/// <param name="DateTo">«bis».</param>
+/// <param name="FromSource">Herkunft von «von».</param>
+/// <param name="ToSource">Herkunft von «bis».</param>
+public readonly record struct InvoiceLegacyPeriodDates(
+    DateOnly DateFrom,
+    DateOnly DateTo,
+    InvoiceLegacyDateSource FromSource,
+    InvoiceLegacyDateSource ToSource)
+{
+    /// <summary>Die Periode hat im Altsystem kein «von».</summary>
+    public bool IsFromMissing => FromSource != InvoiceLegacyDateSource.Period;
+
+    /// <summary>Die Periode hat im Altsystem kein «bis».</summary>
+    public bool IsToMissing => ToSource != InvoiceLegacyDateSource.Period;
+}
+
+/// <summary>Eine Periode mit Mietkonto-Position für <see cref="InvoiceLegacyPeriods.DraftOverlaps"/>.</summary>
+/// <param name="PeriodId"><c>intInvoiceItemPeriodID</c>.</param>
+/// <param name="InvoiceId"><c>intInvoiceID</c> der Rechnung.</param>
+/// <param name="RentAccountLineId"><c>intRentAccountDID</c>.</param>
+/// <param name="DateFrom">«von», wie die Übernahme es setzt (<see cref="InvoiceLegacyPeriods.Dates"/>).</param>
+/// <param name="DateTo">«bis», wie die Übernahme es setzt.</param>
+/// <param name="IsDraft">Periode eines übernommenen Entwurfs; sonst einer verbuchten Rechnung.</param>
+public readonly record struct InvoiceLegacyRentSpan(int PeriodId, int InvoiceId, int RentAccountLineId, DateOnly DateFrom, DateOnly DateTo, bool IsDraft);
+
+/// <summary>
+/// Reine Regeln für die Perioden der Mietpositionen (<c>tblInvoiceItemPeriod</c>; Bericht Mietperioden
+/// 08.12.2026, Fehler A, C und D). Das Altsystem schreibt beim Speichern einer Rechnung Datum von, Datum
+/// bis, Periodenzahl und Menge der Position in jede ihrer Perioden
+/// (<c>usp_INVO_SaveInvoice.sql:1003-1009</c>, <c>usp_INVOv3_SaveInvoiceSeries.sql:952-958</c>):
+/// Eine Periode ohne Datum stammt also von einer Position ohne Datum, und die Periodenzahl ist der
+/// Faktor der Position, gerundet auf die Spalte <c>intPeriod decimal(10,0)</c>.
+/// </summary>
+public static class InvoiceLegacyPeriods
+{
+    /// <summary>Höchstens so viele Monate leitet <see cref="Dates"/> aus der Periodenzahl ab (100 Jahre).</summary>
+    public const int MaxDerivedMonths = 1200;
+
+    /// <summary>Erster Tag des zweiten Halbmonats (C-078: Halbmonate 1.–15. und 16.–Monatsende).</summary>
+    public const int HalfMonthStart = 16;
+
+    /// <summary>
+    /// Endet die Periode eines übernommenen Entwurfs mehr als so viele Monate nach dem Periodenende der
+    /// Rechnung, nennt der Bericht sie (Fehler C: ein Entwurf hält seine Perioden gegen eine zweite Rechnung).
+    /// </summary>
+    public const int DraftFarAheadMonths = 12;
+
+    /// <summary>
+    /// Periodenzahl (F-23): Das Altsystem legt den Faktor der Position (<c>decHRPeriod decimal(18,2)</c>)
+    /// in <c>intPeriod decimal(10,0)</c> ab; SQL Server rundet dabei kaufmännisch (halbe weg von null),
+    /// aus 0.5 wird 1, aus 0.25 wird 0. Ergibt die Rundung des Faktors die gespeicherte Zahl, gilt der
+    /// Faktor (die Zahl vor der Rundung). Sonst bleibt die gespeicherte Zahl: Dann hat ein anderer Weg
+    /// die Periode geschrieben oder die Position wurde danach geändert; der Befehl meldet sie.
+    /// </summary>
+    /// <param name="storedPeriod"><c>tblInvoiceItemPeriod.intPeriod</c>.</param>
+    /// <param name="lineFactor"><c>tblInvoiceDetail.decHRPeriod</c> der Position der Periode.</param>
+    public static (decimal Period, InvoiceLegacyPeriodCountSource Source) Count(decimal storedPeriod, decimal lineFactor)
+    {
+        if (lineFactor == storedPeriod)
+        {
+            return (storedPeriod, InvoiceLegacyPeriodCountSource.Stored);
+        }
+
+        return Math.Round(lineFactor, 0, MidpointRounding.AwayFromZero) == storedPeriod
+            ? (lineFactor, InvoiceLegacyPeriodCountSource.LineFactor)
+            : (storedPeriod, InvoiceLegacyPeriodCountSource.Mismatch);
+    }
+
+    /// <summary>
+    /// «von» und «bis» einer Periode (Fehler A). Bisher setzte die Übernahme bei fehlendem Datum still den
+    /// Stichtag als «von» = «bis»; «fakturiert bis» und der Prüflauf sahen dann eine Periode von einem Tag.
+    /// </summary>
+    /// <remarks>
+    /// <list type="bullet">
+    /// <item>
+    /// «bis»: das der Periode, sonst das der Position, sonst das Periodenende der Rechnung (Stichtag des
+    /// Laufs), sonst das Rechnungsdatum. Dieselbe Reihenfolge wie der Export von «fakturiert bis» am
+    /// Mietkonto (<c>COALESCE(IIP.dtmDateTo, ID.dtmDateTo, I.dtmPeriodEndDate)</c>), damit Rechnung und
+    /// Mietkonto dasselbe Ende sehen.
+    /// </item>
+    /// <item>
+    /// «von»: das der Periode, sonst das der Position, wenn es nicht nach «bis» liegt. Sonst abgeleitet als
+    /// das Spätere aus (a) dem Tag nach dem spätesten «bis» der früheren Perioden derselben
+    /// Mietkonto-Position – so bestimmt das Altsystem den Beginn einer neuen Periode
+    /// (<c>usp_INVOv3_InitInvoiceMakeRentItem.sql:284</c>) – und (b) dem Tag nach «bis», zurückgerechnet
+    /// um die Periodenzahl. (a) verhindert, dass die Periode eine bereits verrechnete überdeckt; (b) begrenzt sie auf die Länge, die das Altsystem verrechnet hat, damit eine
+    /// Lücke davor nicht als verrechnet gilt. Ohne Periodenzahl (0 oder kleiner) gilt «von» = «bis».
+    /// </item>
+    /// <item>
+    /// Zurückgerechnet wird in halben Monaten (C-078: Halbmonat 0.5, angebrochen zählt ganz, also auf
+    /// 0.5 aufgerundet): die ganzen Monate mit <see cref="DateOnly.AddMonths"/> (vom 01.04. ein Monat
+    /// zurück der 01.03., vom 16.04. der 16.03.), ein übriger halber Monat bis zum Beginn des Halbmonats
+    /// (1. oder 16.), in dem der Vortag liegt. Aus «bis» 31.03. und 0.5 wird «von» 16.03., aus 1.5 der
+    /// 16.02.; aus «bis» 19.04. und 1.5 der 16.03. (16.03.–19.04. berührt drei Halbmonate).
+    /// </item>
+    /// <item>
+    /// Liegt ein ersetztes «bis» vor dem «von» der Periode, gilt «bis» = «von» (sonst wäre die Periode leer).
+    /// </item>
+    /// </list>
+    /// </remarks>
+    /// <param name="periodFrom">«von» der Periode; leer, wenn das Altsystem keines nennt.</param>
+    /// <param name="periodTo">«bis» der Periode.</param>
+    /// <param name="lineFrom">«von» der Position.</param>
+    /// <param name="lineTo">«bis» der Position.</param>
+    /// <param name="invoicePeriodEnd">Periodenende der Rechnung; leer, wenn das Altsystem keines nennt.</param>
+    /// <param name="invoiceDate">Rechnungsdatum (ersatzweise Erstelldatum) der Rechnung.</param>
+    /// <param name="period">Periodenzahl nach <see cref="Count"/>.</param>
+    /// <param name="latestBefore">Das späteste «bis» der übrigen Perioden derselben Mietkonto-Position vor dem genannten Tag.</param>
+    public static InvoiceLegacyPeriodDates Dates(
+        DateOnly? periodFrom,
+        DateOnly? periodTo,
+        DateOnly? lineFrom,
+        DateOnly? lineTo,
+        DateOnly? invoicePeriodEnd,
+        DateOnly invoiceDate,
+        decimal period,
+        Func<DateOnly, DateOnly?> latestBefore)
+    {
+        ArgumentNullException.ThrowIfNull(latestBefore);
+        var (to, toSource) = periodTo is { } ownTo ? (ownTo, InvoiceLegacyDateSource.Period)
+            : lineTo is { } positionTo ? (positionTo, InvoiceLegacyDateSource.Line)
+            : invoicePeriodEnd is { } end ? (end, InvoiceLegacyDateSource.InvoicePeriodEnd)
+            : (invoiceDate, InvoiceLegacyDateSource.InvoiceDate);
+
+        if (periodFrom is { } ownFrom)
+        {
+            return new InvoiceLegacyPeriodDates(ownFrom, toSource != InvoiceLegacyDateSource.Period && to < ownFrom ? ownFrom : to, InvoiceLegacyDateSource.Period, toSource);
+        }
+
+        if (lineFrom is { } positionFrom && positionFrom <= to)
+        {
+            return new InvoiceLegacyPeriodDates(positionFrom, to, InvoiceLegacyDateSource.Line, toSource);
+        }
+
+        var byCount = FromCount(to, period);
+        return latestBefore(to) is { } previous && previous < to && previous.AddDays(1) >= byCount
+            ? new InvoiceLegacyPeriodDates(previous.AddDays(1), to, InvoiceLegacyDateSource.PreviousPeriod, toSource)
+            : new InvoiceLegacyPeriodDates(byCount, to, InvoiceLegacyDateSource.PeriodCount, toSource);
+    }
+
+    /// <summary>
+    /// Der Tag nach <paramref name="to"/>, zurückgerechnet um die Periodenzahl in halben Monaten
+    /// (aufgerundet; Regel in <see cref="Dates"/>). Am Rand des Kalenders bleibt <paramref name="to"/>.
+    /// </summary>
+    private static DateOnly FromCount(DateOnly to, decimal period)
+    {
+        if (period <= 0m || to == DateOnly.MaxValue)
+        {
+            return to;
+        }
+
+        var halves = (int)Math.Ceiling(Math.Min(period, MaxDerivedMonths) * 2m);
+        var months = halves / 2;
+        var start = to.AddDays(1);
+        if (start.Year * 12 + start.Month - months <= 12)
+        {
+            return to;
+        }
+
+        var from = start.AddMonths(-months);
+        if (halves % 2 == 0)
+        {
+            return from;
+        }
+
+        if (from == DateOnly.MinValue)
+        {
+            return to;
+        }
+
+        var dayBefore = from.AddDays(-1);
+        return new DateOnly(dayBefore.Year, dayBefore.Month, dayBefore.Day >= HalfMonthStart ? HalfMonthStart : 1);
+    }
+
+    /// <summary>
+    /// Perioden übernommener Entwürfe, die sich mit einer anderen Periode derselben Mietkonto-Position
+    /// überschneiden (Bericht Mietperioden 08.12.2026, Fehler C; Tage einschliesslich, wie die Sperre
+    /// <c>InvoiceLinks.EnsureRentPeriodsFreeAsync</c>). Verglichen wird nur mit Perioden anderer Rechnungen:
+    /// <list type="bullet">
+    /// <item>
+    /// mit einer verbuchten: Die Sperre lässt übernommene verbuchte Rechnungen weg, ihre Zeit trägt
+    /// «fakturiert bis» am Mietkonto. Wird der Entwurf in Helios abgeschlossen, ist die Periode doppelt
+    /// verrechnet; keine Prüfung des Nachbaus bemerkt es.
+    /// </item>
+    /// <item>
+    /// mit einem anderen übernommenen Entwurf: Speichern lehnt die zweite ab, «Abschliessen» ohne
+    /// vorheriges Speichern prüft die Perioden nicht (Nachprüfung RU, offen 1).
+    /// </item>
+    /// </list>
+    /// </summary>
+    /// <param name="spans">Die Perioden mit Mietkonto-Position: übernommene Entwürfe und verbuchte Rechnungen.</param>
+    /// <returns>Die Schlüssel der Entwurfsperioden je Fall, aufsteigend; eine Periode kann in beiden stehen.</returns>
+    public static (IReadOnlyList<int> WithBooked, IReadOnlyList<int> WithDraft) DraftOverlaps(IEnumerable<InvoiceLegacyRentSpan> spans)
+    {
+        ArgumentNullException.ThrowIfNull(spans);
+        var withBooked = new SortedSet<int>();
+        var withDraft = new SortedSet<int>();
+        foreach (var group in spans.GroupBy(span => span.RentAccountLineId))
+        {
+            var list = group.ToList();
+            foreach (var draft in list.Where(span => span.IsDraft))
+            {
+                foreach (var other in list)
+                {
+                    if (other.InvoiceId == draft.InvoiceId || other.DateFrom > draft.DateTo || draft.DateFrom > other.DateTo)
+                    {
+                        continue;
+                    }
+
+                    (other.IsDraft ? withDraft : withBooked).Add(draft.PeriodId);
+                }
+            }
+        }
+
+        return ([.. withBooked], [.. withDraft]);
+    }
+}
+
+/// <summary>Ergebnis der Zuordnung einer Periode ohne Position im Altsystem (Bericht Mietperioden, Fehler E).</summary>
+public enum InvoiceLegacyOrphanOutcome
+{
+    /// <summary>Der Zeile <see cref="InvoiceLegacyOrphanMatch.LineId"/> derselben Rechnung zugeordnet.</summary>
+    Assigned,
+
+    /// <summary>Keine nicht gelöschte Zeile der Rechnung mit demselben Artikel (und, falls die Periode einen trägt, demselben Auftrag).</summary>
+    NoLine,
+
+    /// <summary>Mehrere solche Zeilen, und nicht genau eine trägt Zeitraum und Menge der Periode.</summary>
+    Ambiguous,
+
+    /// <summary>Die gefundene Zeile trägt schon eine eigene Periode derselben Mietkonto-Position; die verwaiste ist ihre Vorgängerin.</summary>
+    Superseded,
+
+    /// <summary>
+    /// Mehrere verwaiste Perioden derselben Mietkonto-Position fielen auf dieselbe Zeile, und eine andere trägt als einzige
+    /// Zeitraum und Menge der Zeile; diese ist ihre Vorgängerin.
+    /// </summary>
+    SupersededByOrphan,
+
+    /// <summary>
+    /// Mehrere verwaiste Perioden derselben Mietkonto-Position fielen auf dieselbe Zeile, und keine oder mehr als eine
+    /// trägt Zeitraum und Menge der Zeile.
+    /// </summary>
+    AmbiguousRentLine,
+}
+
+/// <summary>Zuordnung einer Periode ohne Position im Altsystem.</summary>
+/// <param name="PeriodId"><c>intInvoiceItemPeriodID</c>.</param>
+/// <param name="Outcome">Ergebnis.</param>
+/// <param name="LineId"><c>intInvoiceDID</c> der gefundenen Zeile; 0 ohne.</param>
+public readonly record struct InvoiceLegacyOrphanMatch(int PeriodId, InvoiceLegacyOrphanOutcome Outcome, int LineId);
+
+/// <summary>
+/// Perioden, deren Position es im Altsystem nicht mehr gibt (Bericht Mietperioden 08.12.2026, Fehler E;
+/// Export-Spalte <c>IsLineMissing</c>). Herkunft: Speichern einer bestehenden Rechnung gibt jeder Zeile einen neuen
+/// Schlüssel, weil der alte schon besteht (<c>usp_INVO_SaveInvoice.sql:391-416</c>), löscht die alten Zeilen
+/// (<c>:534</c>) und legt sie neu an. Perioden entstehen dabei nur aus <c>tblInvoiceItemPeriod_Tmp</c>, also nur,
+/// wenn die Mietpositionen neu ermittelt wurden (<c>:964-998</c>). Die gespeicherten Perioden behalten den alten
+/// Zeilenschlüssel und ihre Rechnung (<c>intInvoiceID</c>); das Altsystem zählt sie weiter für «fakturiert bis»
+/// (<c>usp_INVOv3_InitInvoiceMakeRentItem.sql:264-284</c>, LEFT JOIN auf die Zeile).
+/// </summary>
+/// <remarks>
+/// Regeln von <see cref="Match"/>, je Periode und nur innerhalb ihrer Rechnung:
+/// <list type="number">
+/// <item>
+/// Kandidaten sind die nicht gelöschten Zeilen mit demselben Artikel (<c>intItemID</c>) und, wenn die Periode
+/// einen Auftrag trägt, demselben Auftrag. Keine: nicht zugeordnet.
+/// </item>
+/// <item>Genau ein Kandidat: diese Zeile.</item>
+/// <item>
+/// Mehrere: nur die Zeile, die als einzige genau den Zeitraum («von» und «bis», beide datiert) und die Menge der
+/// Periode trägt (<see cref="Fits"/>). Begründung: Bei jedem Speichern schreibt das Altsystem Datum von, Datum bis
+/// und Menge der Zeile in ihre Perioden (<c>usp_INVO_SaveInvoice.sql:1003-1009</c>). Die verwaiste Periode trägt
+/// also die Werte ihrer alten Zeile beim letzten Speichern, und die neu angelegte Nachfolgerin einer unveränderten
+/// Zeile trägt dieselben. Der Zeitraum allein genügt nicht (mehrere Mietpositionen desselben Artikels können
+/// denselben Zeitraum mit anderer Menge haben), die Menge allein auch nicht (eine geänderte Zeile träfe zufällig
+/// eine andere). Die Periodenzahl zählt nicht mit, weil Pauschalen den Faktor der Zeile von Hand ändern (C-091).
+/// Trägt keine oder mehr als eine Zeile beides: mehrdeutig, nicht übernommen.
+/// </item>
+/// <item>
+/// Trägt die gefundene Zeile schon eine eigene Periode derselben Mietkonto-Position (<c>intRentAccountDID</c>),
+/// wurden die Mietpositionen beim letzten Speichern neu ermittelt: Die verwaiste ist die überholte Vorgängerin (die
+/// neue beginnt nach ihr, <c>usp_INVOv3_InitInvoiceMakeRentItem.sql:284</c>), ihre Zeit verrechnet die Zeile nicht
+/// mehr. Sie wird nicht übernommen; sonst zählte der Prüflauf die Mietposition an der Zeile doppelt, und eine
+/// Gutschrift schriebe sie doppelt ab.
+/// </item>
+/// <item>
+/// Fallen zwei oder mehr verwaiste Perioden derselben Mietkonto-Position auf dieselbe Zeile, kommt nur die eine an die
+/// Zeile, die als einzige Zeitraum und Menge der Zeile trägt (<see cref="Fits"/>); die übrigen sind ihre überholten
+/// Vorgängerinnen (<see cref="InvoiceLegacyOrphanOutcome.SupersededByOrphan"/>). Begründung: Eine Zeile trägt je
+/// Mietkonto-Position nur einen Zeitraum, weil das Altsystem beim Speichern den Zeitraum der Zeile in jede ihrer Perioden
+/// schreibt (<c>usp_INVO_SaveInvoice.sql:1003-1009</c>). Mehrere verwaiste derselben Position entstehen, wenn die Miete
+/// zwischen zwei Speicherungen neu ermittelt wurde: Die neue Periode beginnt nach der alten, weil diese weiter als
+/// verrechnet zählt (<c>usp_INVOv3_InitInvoiceMakeRentItem.sql:264-284</c>), und die Zeile verrechnet nur die neue. Die
+/// neue trägt die Werte der Zeile beim letzten Speichern, die alten nicht; auch wenn sie sich nicht überschneiden, käme
+/// sonst Zeit an die Zeile, die sie nie verrechnet hat (doppelt im Prüflauf und in der Abschrift einer Gutschrift,
+/// fälschlich frei nach einem Storno, C-092). Trägt keine oder mehr als eine Zeitraum und Menge der Zeile (die Zeile
+/// wurde danach von Hand geändert), ist nicht sicher, welche gilt: keine wird übernommen
+/// (<see cref="InvoiceLegacyOrphanOutcome.AmbiguousRentLine"/>). Perioden ohne Mietkonto-Position zählen für Sperre und
+/// «fakturiert bis» nicht und kommen ohne diese Prüfung an die Zeile.
+/// </item>
+/// </list>
+/// Die Zuordnung hängt nur am Export, nicht an früheren Läufen oder am Stichjahr: Jeder Lauf ergibt dieselbe.
+/// </remarks>
+public static class InvoiceLegacyOrphanPeriods
+{
+    /// <summary>Die Periode zeigt auf keine Position, die es im Altsystem gibt (<c>intInvoiceDID</c> leer oder <c>IsLineMissing</c>).</summary>
+    public static bool IsOrphan(LegacyInvoiceLinePeriodRow period)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+        return period.LineId <= 0 || period.IsLineMissing;
+    }
+
+    /// <summary>Ordnet die verwaisten Perioden einer Rechnung ihren Zeilen zu (Regeln in der Beschreibung der Klasse).</summary>
+    /// <param name="lines">Die Zeilen der Rechnung; gelöschte zählen nicht.</param>
+    /// <param name="orphans">Die verwaisten, nicht gelöschten Perioden der Rechnung.</param>
+    /// <param name="linkedPeriods">Die eigenen (nicht verwaisten) Perioden einer Zeile nach <c>intInvoiceDID</c>.</param>
+    /// <returns>Je Periode ein Ergebnis, nach <c>intInvoiceItemPeriodID</c> aufsteigend.</returns>
+    public static IReadOnlyList<InvoiceLegacyOrphanMatch> Match(
+        IReadOnlyList<LegacyInvoiceLineRow> lines,
+        IReadOnlyList<LegacyInvoiceLinePeriodRow> orphans,
+        Func<int, IReadOnlyList<LegacyInvoiceLinePeriodRow>> linkedPeriods)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(orphans);
+        ArgumentNullException.ThrowIfNull(linkedPeriods);
+        var active = lines.Where(line => !line.IsDeleted).ToList();
+        var byId = new Dictionary<int, LegacyInvoiceLinePeriodRow>();
+        var results = new SortedDictionary<int, InvoiceLegacyOrphanMatch>();
+        foreach (var orphan in orphans)
+        {
+            byId[orphan.Id] = orphan;
+            results[orphan.Id] = MatchOne(active, orphan, linkedPeriods);
+        }
+
+        // Je Zeile und Mietkonto-Position höchstens eine (Regel 5): die einzige, die Zeitraum und Menge der Zeile trägt.
+        var groups = results.Values
+            .Where(match => match.Outcome == InvoiceLegacyOrphanOutcome.Assigned && byId[match.PeriodId].RentAccountLineId > 0)
+            .GroupBy(match => (match.LineId, byId[match.PeriodId].RentAccountLineId))
+            .Select(group => group.ToList())
+            .Where(group => group.Count > 1)
+            .ToList();
+        foreach (var group in groups)
+        {
+            var line = active.First(candidate => candidate.Id == group[0].LineId);
+            var fitting = group.Where(match => Fits(line, byId[match.PeriodId])).ToList();
+            foreach (var match in group)
+            {
+                var outcome = fitting.Count != 1 ? InvoiceLegacyOrphanOutcome.AmbiguousRentLine
+                    : match.PeriodId == fitting[0].PeriodId ? InvoiceLegacyOrphanOutcome.Assigned
+                    : InvoiceLegacyOrphanOutcome.SupersededByOrphan;
+                results[match.PeriodId] = match with { Outcome = outcome };
+            }
+        }
+
+        return [.. results.Values];
+    }
+
+    /// <summary>
+    /// Die Periode ist überholt: Die Zeile verrechnet ihre Zeit nicht (<see cref="InvoiceLegacyOrphanOutcome.Superseded"/>,
+    /// <see cref="InvoiceLegacyOrphanOutcome.SupersededByOrphan"/>); die übrigen nicht zugeordneten können sie verrechnen.
+    /// </summary>
+    public static bool IsSuperseded(InvoiceLegacyOrphanOutcome outcome) =>
+        outcome is InvoiceLegacyOrphanOutcome.Superseded or InvoiceLegacyOrphanOutcome.SupersededByOrphan;
+
+    /// <summary>
+    /// Die Zeile trägt genau den Zeitraum («von» und «bis», beide datiert) und die Menge der Periode, wie das
+    /// Altsystem sie beim Speichern aus der Zeile in die Periode schreibt (<c>usp_INVO_SaveInvoice.sql:1003-1009</c>).
+    /// </summary>
+    public static bool Fits(LegacyInvoiceLineRow line, LegacyInvoiceLinePeriodRow period)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(period);
+        return OrderLegacyValues.Date(period.DateFrom) is { } from
+            && OrderLegacyValues.Date(period.DateTo) is { } to
+            && OrderLegacyValues.Date(line.DateFrom) == from
+            && OrderLegacyValues.Date(line.DateTo) == to
+            && line.Quantity == period.Quantity;
+    }
+
+    /// <summary>Grund im Bericht für eine nicht zugeordnete Periode.</summary>
+    public static string Reason(InvoiceLegacyOrphanOutcome outcome) => outcome switch
+    {
+        InvoiceLegacyOrphanOutcome.NoLine => "keine Zeile der Rechnung mit demselben Artikel (und Auftrag)",
+        InvoiceLegacyOrphanOutcome.Ambiguous =>
+            "mehrdeutig, mehrere Zeilen der Rechnung mit demselben Artikel (und Auftrag) und nicht genau eine mit ihrem Zeitraum und ihrer Menge",
+        InvoiceLegacyOrphanOutcome.Superseded =>
+            "überholt, die Zeile trägt bereits eine eigene Periode derselben Mietkonto-Position (intRentAccountDID)",
+        InvoiceLegacyOrphanOutcome.SupersededByOrphan =>
+            "überholt, eine andere Periode ohne Position derselben Mietkonto-Position (intRentAccountDID) trägt Zeitraum und Menge der Zeile",
+        InvoiceLegacyOrphanOutcome.AmbiguousRentLine =>
+            "mehrdeutig, mehrere Perioden ohne Position derselben Mietkonto-Position fielen auf dieselbe Zeile und nicht genau eine trägt deren Zeitraum und Menge",
+        _ => "zugeordnet",
+    };
+
+    /// <summary>Kopf der Detailausgabe (<c>--orphan-details</c>; <see cref="DetailsText"/>).</summary>
+    public const string DetailsHeader = "period_legacy_id;invoice_legacy_id;rent_account_line_legacy_id;item_legacy_id;invoice_state;result;line_legacy_id;reason";
+
+    /// <summary>
+    /// Die Detailausgabe: je Periode ohne Position eine Zeile, nach Schlüssel aufsteigend. Nur Schlüssel, Zustand und
+    /// Ergebnis, keine Namen und keine Beträge; Trennzeichen «;», UTF-8 ohne BOM, Zeilenende LF.
+    /// </summary>
+    public static string DetailsText(IEnumerable<InvoiceLegacyOrphanDetail> details)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+        var text = new StringBuilder(DetailsHeader).Append('\n');
+        foreach (var detail in details.OrderBy(entry => entry.PeriodId))
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{detail.PeriodId};{detail.InvoiceId};{detail.RentAccountLineId};{detail.ItemId};")
+                .Append(detail.InvoiceState).Append(';')
+                .Append(detail.Result).Append(';')
+                .Append(detail.LineId > 0 ? detail.LineId.ToString(CultureInfo.InvariantCulture) : string.Empty).Append(';')
+                .Append(detail.Reason.Replace(';', ',')).Append('\n');
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>Schreibt die Detailausgabe (<see cref="DetailsText"/>); legt den Ordner an.</summary>
+    public static async Task WriteDetailsAsync(string path, IEnumerable<InvoiceLegacyOrphanDetail> details, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        await File.WriteAllTextAsync(path, DetailsText(details), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Eine Zeile des Berichts mit jeder Zuordnung als Paar «Periode → Zeile», nach Periode aufsteigend; wie die
+    /// übrigen Befunde höchstens <see cref="OrderFindings.MaxIdsPerIssue"/> Paare, danach die Anzahl der übrigen.
+    /// </summary>
+    public static string DescribeAssignments(string text, IEnumerable<(int PeriodId, int LineId)> pairs)
+    {
+        ArgumentNullException.ThrowIfNull(pairs);
+        var list = pairs.OrderBy(pair => pair.PeriodId).ToList();
+        var shown = string.Join(
+            ", ",
+            list.Take(OrderFindings.MaxIdsPerIssue).Select(pair => string.Create(CultureInfo.InvariantCulture, $"{pair.PeriodId} → {pair.LineId}")));
+        var rest = list.Count > OrderFindings.MaxIdsPerIssue
+            ? string.Create(CultureInfo.InvariantCulture, $" … und {list.Count - OrderFindings.MaxIdsPerIssue} weitere")
+            : string.Empty;
+        return string.Create(CultureInfo.InvariantCulture, $"{list.Count} × {text} (intInvoiceItemPeriodID → intInvoiceDID: {shown}{rest}).");
+    }
+
+    private static InvoiceLegacyOrphanMatch MatchOne(
+        List<LegacyInvoiceLineRow> lines,
+        LegacyInvoiceLinePeriodRow orphan,
+        Func<int, IReadOnlyList<LegacyInvoiceLinePeriodRow>> linkedPeriods)
+    {
+        var candidates = orphan.ItemId <= 0
+            ? []
+            : lines.Where(line => line.ItemId == orphan.ItemId && (orphan.OrderId <= 0 || line.OrderId == orphan.OrderId)).ToList();
+        if (candidates.Count == 0)
+        {
+            return new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.NoLine, 0);
+        }
+
+        var fitting = candidates.Count == 1 ? candidates : candidates.Where(line => Fits(line, orphan)).ToList();
+        if (fitting.Count != 1)
+        {
+            return new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.Ambiguous, 0);
+        }
+
+        var target = fitting[0];
+        var isSuperseded = orphan.RentAccountLineId > 0
+            && linkedPeriods(target.Id).Any(period => !period.IsDeleted && period.RentAccountLineId == orphan.RentAccountLineId);
+        return new InvoiceLegacyOrphanMatch(
+            orphan.Id,
+            isSuperseded ? InvoiceLegacyOrphanOutcome.Superseded : InvoiceLegacyOrphanOutcome.Assigned,
+            target.Id);
+    }
+}
+
+/// <summary>Eine Zeile der Detailausgabe zu den Perioden ohne Position (<see cref="InvoiceLegacyOrphanPeriods.DetailsText"/>).</summary>
+/// <param name="PeriodId"><c>intInvoiceItemPeriodID</c>.</param>
+/// <param name="InvoiceId"><c>intInvoiceID</c>; 0 ohne.</param>
+/// <param name="RentAccountLineId"><c>intRentAccountDID</c>; 0 ohne.</param>
+/// <param name="ItemId"><c>intItemID</c>.</param>
+/// <param name="InvoiceState">«Entwurf», «verbucht», «Gutschrift» oder leer, wenn die Rechnung nicht im Export steht.</param>
+/// <param name="Result">«zugeordnet», «zugeordnet, unverändert» oder «nicht übernommen».</param>
+/// <param name="LineId"><c>intInvoiceDID</c> der Zeile, an die sie kam bzw. käme; 0 ohne.</param>
+/// <param name="Reason">Grund wie im Bericht.</param>
+public sealed record InvoiceLegacyOrphanDetail(
+    int PeriodId,
+    int InvoiceId,
+    int RentAccountLineId,
+    int ItemId,
+    string InvoiceState,
+    string Result,
+    int LineId,
+    string Reason);
 
 /// <summary>
 /// Liest die Positionen (<c>tblInvoiceDetail.json</c>, sortiert nach Rechnung) neben den Rechnungen

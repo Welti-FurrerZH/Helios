@@ -37,20 +37,44 @@ internal sealed record RentImportOrder(
 /// <summary>Eine übernommene Etappe.</summary>
 internal sealed record RentImportTask(Guid Id, Guid OrderId, int Number, Guid? SchedulingDepartmentId, bool IsDeleted);
 
+/// <summary>Eine bereits übernommene Position: was ein weiterer Lauf an «fakturiert bis» nachführt.</summary>
+/// <param name="Id">Id der Position.</param>
+/// <param name="LegacyBilledThrough">Heutiges «fakturiert bis» aus dem Altsystem.</param>
+/// <param name="IsWarehouseRent">«Lagermiete» der Momentaufnahme (Raster, R-33).</param>
+/// <param name="IsDeleted">Im neuen System gelöscht: Die Übernahme lässt sie unberührt.</param>
+internal sealed record RentImportExistingLine(Guid Id, DateOnly? LegacyBilledThrough, bool IsWarehouseRent, bool IsDeleted)
+{
+    /// <summary>Raster der Position: Lagermiete in Monaten, sonst Halbmonate.</summary>
+    public RentGridKind Grid => IsWarehouseRent ? RentGridKind.Month : RentGridKind.HalfMonth;
+}
+
+/// <summary>Eine bereits übernommene Position, wie <see cref="RentImportLookups.ExistingLinesQuery"/> sie liest.</summary>
+internal sealed record RentImportExistingLineRow(
+    int LegacyId,
+    RentAccountLineId Id,
+    DateOnly? LegacyBilledThrough,
+    bool IsWarehouseRent,
+    bool IsDeleted);
+
 /// <summary>Was ein Block von Positionen nachschlägt.</summary>
 /// <param name="Orders">Alter Schlüssel des Auftrags → Auftrag.</param>
 /// <param name="Tasks">Alter Schlüssel der Etappe → Etappe.</param>
 /// <param name="FirstTasks">Id des Auftrags → erste nicht gelöschte Etappe (Ersatz, wenn die Etappe fehlt).</param>
 /// <param name="Positions">Alter Schlüssel der Auftragsposition → Id und gelöscht.</param>
 /// <param name="DossierNumbers">Id des Dossiers → Nummer.</param>
-/// <param name="ExistingLines">Alte Schlüssel bereits übernommener Positionen.</param>
+/// <param name="ExistingLines">Bereits übernommene Positionen nach altem Schlüssel.</param>
 internal sealed record RentLineBlockLookups(
     IReadOnlyDictionary<int, RentImportOrder> Orders,
     IReadOnlyDictionary<int, RentImportTask> Tasks,
     IReadOnlyDictionary<Guid, RentImportTask> FirstTasks,
     IReadOnlyDictionary<int, OrderTarget> Positions,
     IReadOnlyDictionary<Guid, long?> DossierNumbers,
-    IReadOnlySet<int> ExistingLines);
+    IReadOnlyDictionary<int, RentImportExistingLine> ExistingLines);
+
+/// <summary>Neues «fakturiert bis» einer bereits übernommenen Position.</summary>
+/// <param name="LineId">Id der Position.</param>
+/// <param name="LegacyBilledThrough">Neuer Wert (auch leer).</param>
+internal readonly record struct RentBilledThroughChange(Guid LineId, DateOnly? LegacyBilledThrough);
 
 /// <summary>Die Konten im neuen System vor dem Lauf.</summary>
 /// <param name="ByLegacyId">Bereits übernommene Konten (auch gelöschte): alter Schlüssel → Id.</param>
@@ -63,6 +87,9 @@ internal sealed record RentExistingAccounts(
 
 internal static class RentImportLookups
 {
+    /// <summary>So viele Positionen ändert eine Anweisung von <see cref="UpdateBilledThroughInChunksAsync"/> höchstens.</summary>
+    public const int UpdateChunkSize = 1000;
+
     /// <summary>Momentaufnahme je Artikel aus dem Artikelstamm des Nachbaus (auch gelöschte Artikel).</summary>
     public static async Task<IReadOnlyDictionary<int, RentImportItem>> ItemsAsync(ItemDbContext context, Guid tenantId, CancellationToken cancellationToken)
     {
@@ -306,22 +333,100 @@ internal static class RentImportLookups
         return map;
     }
 
-    /// <summary>Alte Schlüssel der bereits übernommenen Positionen unter den genannten.</summary>
-    public static async Task<HashSet<int>> ExistingLinesAsync(WarehouseDbContext context, Guid tenantId, IReadOnlyCollection<int> legacyIds, CancellationToken cancellationToken)
+    /// <summary>Die bereits übernommenen Positionen unter den genannten alten Schlüsseln (auch gelöschte).</summary>
+    public static async Task<Dictionary<int, RentImportExistingLine>> ExistingLinesAsync(WarehouseDbContext context, Guid tenantId, IReadOnlyCollection<int> legacyIds, CancellationToken cancellationToken)
     {
         if (legacyIds.Count == 0)
         {
             return [];
         }
 
-        var wanted = legacyIds.ToList();
-        var found = await context.Set<RentAccountLine>()
+        var found = await ExistingLinesQuery(context, tenantId, legacyIds.ToList()).ToListAsync(cancellationToken);
+        return ToExistingLines(found);
+    }
+
+    /// <summary>
+    /// Was <see cref="ExistingLinesAsync"/> liest: eigener Mandant, auch gelöschte Positionen (gelöscht wird
+    /// mitgelesen, damit die Übernahme sie unberührt lässt), mit «fakturiert bis» und «Lagermiete» (Raster).
+    /// </summary>
+    public static IQueryable<RentImportExistingLineRow> ExistingLinesQuery(WarehouseDbContext context, Guid tenantId, List<int> legacyIds) =>
+        context.Set<RentAccountLine>()
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(line => line.TenantId == tenantId && line.LegacyId != null && wanted.Contains(line.LegacyId!.Value))
-            .Select(line => line.LegacyId!.Value)
-            .ToListAsync(cancellationToken);
-        return [.. found];
+            .Where(line => line.TenantId == tenantId && line.LegacyId != null && legacyIds.Contains(line.LegacyId!.Value))
+            .Select(line => new RentImportExistingLineRow(line.LegacyId!.Value, line.Id, line.LegacyBilledThrough, line.IsWarehouseRent, line.IsDeleted));
+
+    /// <summary>Die gelesenen Positionen nach altem Schlüssel; bei doppeltem Schlüssel gilt die erste.</summary>
+    public static Dictionary<int, RentImportExistingLine> ToExistingLines(IEnumerable<RentImportExistingLineRow> rows)
+    {
+        var map = new Dictionary<int, RentImportExistingLine>();
+        foreach (var row in rows)
+        {
+            map.TryAdd(row.LegacyId, new RentImportExistingLine(row.Id.Value, row.LegacyBilledThrough, row.IsWarehouseRent, row.IsDeleted));
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// Führt «fakturiert bis» bereits übernommener Positionen nach (Befehl «rent-accounts», Prüfbericht
+    /// Mietperioden, Fehler A bis C), ohne die Positionen zu laden; Aufteilung nach
+    /// <see cref="UpdateBilledThroughInChunksAsync"/>, Ziel nach <see cref="BilledThroughTargetsQuery"/>. Der Wert
+    /// stammt nur aus dem Altsystem; das neue System ändert ihn nie (es führt <c>LastInvoicedThrough</c>), darum
+    /// wird er ohne Prüfung der Änderung ersetzt.
+    /// </summary>
+    /// <returns>Anzahl geänderter Positionen.</returns>
+    public static Task<int> UpdateBilledThroughAsync(
+        WarehouseDbContext context,
+        Guid tenantId,
+        IReadOnlyList<RentBilledThroughChange> changes,
+        CancellationToken cancellationToken) =>
+        UpdateBilledThroughInChunksAsync(
+            changes,
+            (value, ids, token) => BilledThroughTargetsQuery(context, tenantId, ids)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(line => line.LegacyBilledThrough, value), token),
+            UpdateChunkSize,
+            cancellationToken);
+
+    /// <summary>
+    /// Die Positionen, deren «fakturiert bis» eine Anweisung von <see cref="UpdateBilledThroughAsync"/> setzt:
+    /// die genannten Ids im eigenen Mandanten, ohne die im neuen System gelöschten (die bleiben unberührt).
+    /// Die Filter des Modells sind aufgehoben und hier ausdrücklich gesetzt, weil das Werkzeug ohne
+    /// angemeldeten Mandanten läuft.
+    /// </summary>
+    public static IQueryable<RentAccountLine> BilledThroughTargetsQuery(WarehouseDbContext context, Guid tenantId, List<RentAccountLineId> ids) =>
+        context.Set<RentAccountLine>()
+            .IgnoreQueryFilters()
+            .Where(line => line.TenantId == tenantId && !line.IsDeleted && ids.Contains(line.Id));
+
+    /// <summary>
+    /// Teilt die Änderungen in Anweisungen: eine je neuem Wert (auch leer) und je höchstens
+    /// <paramref name="chunkSize"/> Positionen, in der Reihenfolge des ersten Auftretens.
+    /// </summary>
+    /// <param name="changes">Die Änderungen.</param>
+    /// <param name="execute">Setzt den Wert für die genannten Positionen; liefert die Anzahl geänderter.</param>
+    /// <param name="chunkSize">Höchstens so viele Positionen je Anweisung.</param>
+    /// <param name="cancellationToken">Abbruch.</param>
+    /// <returns>Summe der geänderten Positionen.</returns>
+    public static async Task<int> UpdateBilledThroughInChunksAsync(
+        IReadOnlyList<RentBilledThroughChange> changes,
+        Func<DateOnly?, List<RentAccountLineId>, CancellationToken, Task<int>> execute,
+        int chunkSize,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(execute);
+        ArgumentOutOfRangeException.ThrowIfLessThan(chunkSize, 1);
+        var updated = 0;
+        foreach (var group in changes.GroupBy(change => change.LegacyBilledThrough))
+        {
+            foreach (var chunk in group.Select(change => RentAccountLineId.From(change.LineId)).Chunk(chunkSize))
+            {
+                updated += await execute(group.Key, [.. chunk], cancellationToken);
+            }
+        }
+
+        return updated;
     }
 
     /// <summary>

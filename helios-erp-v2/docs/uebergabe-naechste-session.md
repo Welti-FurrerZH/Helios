@@ -1,10 +1,39 @@
-# Übergabe für die nächste Session (Stand 08.12.2026)
+# Übergabe für die nächste Session (Stand 08.12.2026, abends)
 
 Kurzfassung für den Neustart. Die Einzelheiten stehen im Bauauftrag (`docs/geschaeft/_auftrag-bau.md`,
-Abschnitte «Stand nach Lager-Welle W1» und «Stand nach Lager-Welle W2»), im Register
-(`docs/abweichungen-vom-original.md`, A-109 bis A-120, C-078 bis C-089) und in den Entwürfen.
+Abschnitte «Stand nach Lager-Welle W1», «W2» und «W3 und den Mietkorrekturen»), im Register
+(`docs/abweichungen-vom-original.md`, A-109 bis A-132, C-078 bis C-095) und in den Entwürfen.
 
-## Stand 08.12.2026 (gilt vor allem Folgenden)
+## Stand 08.12.2026, abends (gilt vor allem Folgenden)
+
+- **Lager-Welle W3** (LB, LD, KV, KS, KG, PZ) fertig: gebaut, je Paket nachgeprüft und nachgebessert,
+  zusammengeführt. Migration `WarehouseRentFixedPriceAndGoodsSearch`. 10'031 Tests grün, Typprüfung grün.
+  Register A-124 bis A-129.
+- **Mietkorrekturen** fertig: Übernahmefehler A–D, verwaiste Perioden (PE, A-131), C-091 Festpreis je Periode,
+  C-092 Storno gibt Perioden frei (ST), C-093 Vorausfakturierung mit Rückfrage über 12 Monaten (VF), R-86 der Serie
+  wie die Sperre (A-130). Daten neu übernommen und geprüft; Zahlen im Bauauftrag.
+- **Browser** geprüft: «Lager» mit «Artikel-Lagerung» und «Drucken», Mietkonto mit «Festpreis», Serienfakturierung
+  mit Rückfrage. Dabei drei Kleinigkeiten der Serienmaske behoben (A-132, Dialogbreite).
+- **Mietperioden**: neuer Prüflauf, 900 von 8'490 Perioden weichen ab; Regel C-078 +188'615.52 CHF (bestätigt,
+  bleibt). Der Bericht `output/analysis/mietperioden/bericht-mietperioden.md` (nicht im Git) ist mit den neuen
+  Zahlen nachzuführen. Listen für den Fachbereich: 183 Entwurfsperioden «Zeit nicht gesperrt», 19 Entwurfsperioden
+  über einer verbuchten Periode, 128 Güter am Lager ohne gültige Lagermiet-Position.
+- **Als Nächstes**: W3-Nachzug (Liste im Bauauftrag), dann Lager-Welle W4 (KO, LN, PL, PO nach Gesamtplan 4.5,
+  `scripts/workflows/lager-welle.js`), davor im WMS-Entwurf F-14 (Handbuchung am Desktop mit Seriennummern, VW-4
+  entfällt) und Q-WK-2 (Paletten wie bisher zählen) nachführen; danach das WMS als Bereich `Wms` im Lagermodul.
+- **Generalprobe der Übernahme** steht aus: Die Entwicklungsdatenbank ist ein gemischter Stand (Stammdaten 12.11.,
+  Dossiers und Aufträge 25./26.11., Rechnungen 26.11., Lager, Mietkonti, Mietjournal, Güter 08.12.2026). Vor der
+  Abnahme alle Tabellen am selben Tag exportieren und in der festen Reihenfolge übernehmen.
+- **Nachtläufe Mietkonto**: «automatisch schliessen» und «Mietverlauf» bleiben aus, bis der Auftraggeber freigibt.
+- **Entscheide 08.12.2026**: C-078 bestätigt, C-090 bis C-095 (gleicher Tag, Pauschalen als Festpreis, Storno gibt
+  Perioden frei, Vorausfakturierung bis 12 Monate, negative Salden im Altsystem korrigieren, WMS-Gruppe A).
+- **Offene Fragen an den Auftraggeber**: C-092 – genügt «unveränderte Abschrift» als Merkmal eines Stornos, oder
+  braucht es ein Kennzeichen «Storno»; C-093 – soll die Bestätigung der Vorausfakturierung im Rechnungsjournal
+  stehen (heute nur im Protokoll); mehrdeutige verwaiste Perioden (1'492 + 241) paaren; Serien Januar 2026;
+  WMS-Fragen der Gruppen B und C.
+- Tests gegen die lokale PostgreSQL: `scripts/test-postgres.ps1` (im normalen Lauf übersprungen).
+
+## Stand 08.12.2026, mittags (überholt, siehe oben)
 
 - **Lager-Welle W2** (KK, LZ, LS, LU, MM, MT) fertig: aus dem unterbrochenen Stand fortgesetzt, je Paket
   nachgeprüft und nachgebessert, zusammengeführt, 9'331 Tests grün, Migrationen `WarehouseCustomerStorage` und
@@ -20,9 +49,13 @@ Abschnitte «Stand nach Lager-Welle W1» und «Stand nach Lager-Welle W2»), im 
 - **Als Nächstes**: Entscheid zu den Mietperioden, dann Lager-Welle W3 (LB, LD, KV, KS, KG, PZ; Zusammenführen LB,
   LD, KS, KG, KV, PZ, danach die Einfügestellen in `WarehousePage.tsx`) und W4 nach Gesamtplan 4.5, mit
   `scripts/workflows/lager-welle.js`. Hinweise an W3 im Bauauftrag («Für W3»).
-- Der Zweig `wip/lager-w2` ist durch `main` überholt; löschen nur nach Rückfrage.
+- Der Zweig `wip/lager-w2` ist gelöscht (08.12.2026, mit Zustimmung des Auftraggebers).
 - **Nachtläufe Mietkonto**: «automatisch schliessen» und «Mietverlauf» bleiben aus, bis der Auftraggeber freigibt.
-- **Offene Fragen**: A-108 (Storno-Gutschrift und Mietperioden), C-013, WMS-Fragen der Gruppe A.
+- **Entscheide 08.12.2026**: C-078 bestätigt, C-090 bis C-095 (gleicher Tag, Pauschalen als Festpreis, Storno gibt
+  Perioden frei, Vorausfakturierung bis 12 Monate, negative Salden im Altsystem korrigieren, WMS-Gruppe A).
+  Zu bauen: C-091 (läuft), C-092, C-093; im WMS-Entwurf vor W4 nachzuführen: F-14 (Handbuchung am Desktop mit
+  Seriennummern, VW-4 entfällt) und Q-WK-2 (Paletten wie bisher zählen).
+- **Offene Fragen**: Januar-Serien 2026 (nach dem neuen Prüflauf); WMS-Fragen der Gruppen B und C.
 
 ## Stand 02.12.2026: Pause wegen Wochenlimit (überholt, siehe oben)
 
@@ -102,8 +135,8 @@ Dokumente in `docs/geschaeft/`: `wms-gliederung.md` (Übersicht, §7 Bauwellen, 
 
 ## Offene Fragen aus der Rechnung
 
-- Gibt eine Storno-Gutschrift die Mietperioden ihrer Rechnung wieder frei? Heute nicht (Serie und
-  Einzelrechnung gleich); wirkt erst mit dem Mietkonto.
+- Storno-Gutschrift und Mietperioden: entschieden und gebaut (C-092, 08.12.2026); offen ist nur das Merkmal
+  «Storno» (siehe oben).
 - C-013: Ersatz durch die QR-IBAN der Firma nur bei CHF-Rechnungen über eine CHF-Bank (bitte bestätigen).
 
 ## Offen, keinem Paket zugeteilt

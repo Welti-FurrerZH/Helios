@@ -216,7 +216,7 @@ public sealed class GetRentalCapabilitiesHandler(
 }
 
 /// <summary>Welche Aktionen der Benutzer auf Positionen ausführen darf (R-10, R-13, R-19).</summary>
-/// <param name="CanManage">Recht <c>manage</c>: Buchung, schliessen, öffnen.</param>
+/// <param name="CanManage">Recht <c>manage</c>: Buchung, schliessen, öffnen, Festpreis je Periode.</param>
 /// <param name="CanSell">Recht <c>edit</c> und Auftrag samt Preisfindung angeschlossen.</param>
 public sealed record RentLineRights(bool CanManage, bool CanSell);
 
@@ -285,7 +285,10 @@ public static class RentAccountMapping
             rights.CanManage && RentLineRules.CanClose(line),
             rights.CanManage && RentLineRules.CanReopen(line),
             rights.CanSell && RentLineRules.CanSell(line),
-            rights.CanManage && RentLineRules.CanBook(line));
+            rights.CanManage && RentLineRules.CanBook(line),
+            line.IsWarehouseRent,
+            line.FixedPricePerPeriod,
+            rights.CanManage && RentLineRules.CanSetFixedPrice(line));
     }
 
     /// <summary>Eine Journalzeile mit Nummer und Text ihres Artikels (beim Verkauf der Verkaufsartikel).</summary>

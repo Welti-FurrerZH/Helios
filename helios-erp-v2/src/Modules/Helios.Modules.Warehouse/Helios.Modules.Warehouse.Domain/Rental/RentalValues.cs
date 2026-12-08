@@ -193,6 +193,12 @@ public static class RentalValues
 
     public const int MoneyScale = 2;
 
+    /// <summary>
+    /// Grösster «Festpreis je Periode» (Reg. C-091). Die Grenze hält auch Festpreis × Periodenzahl einer
+    /// Rechnungszeile weit unter <c>numeric(18,2)</c>.
+    /// </summary>
+    public const decimal FixedPriceMax = 99_999_999.99m;
+
     /// <summary>Höchstlänge eines neuen Journaltexts. Übernommene Texte (<c>nvarchar(max)</c>) bleiben ungekürzt.</summary>
     public const int TextMaxLength = 1000;
 
@@ -245,6 +251,21 @@ public static class RentalValues
 
         return quantity;
     }
+
+    /// <summary>
+    /// Reg. C-091: Ein «Festpreis je Periode» ist nicht negativ (0 heisst «ohne Verrechnung»), hat höchstens zwei
+    /// Nachkommastellen und ist höchstens <see cref="FixedPriceMax"/>.
+    /// </summary>
+    public static bool IsValidFixedPrice(decimal value) =>
+        value >= 0m && decimal.Round(value, MoneyScale) == value && value <= FixedPriceMax;
+
+    /// <summary>Prüft einen «Festpreis je Periode» nach <see cref="IsValidFixedPrice"/>; sonst Regel <see cref="RentalRules.FixedPriceInvalid"/>.</summary>
+    public static decimal FixedPrice(decimal value) =>
+        IsValidFixedPrice(value)
+            ? value
+            : throw new BusinessRuleViolationException(
+                RentalRules.FixedPriceInvalid,
+                $"Der Festpreis je Periode darf nicht negativ sein, höchstens zwei Nachkommastellen haben und höchstens {FixedPriceMax} betragen.");
 
     /// <summary>Eine Summe von Mengen muss in <c>numeric(10,2)</c> passen.</summary>
     public static decimal CheckedTotal(decimal total) =>
@@ -329,6 +350,9 @@ public static class RentalRules
 
     /// <summary>Buchungstext zu lang.</summary>
     public const string TextTooLong = "warehouse.rent.text_too_long";
+
+    /// <summary>Reg. C-091: «Festpreis je Periode» negativ, mit mehr als zwei Nachkommastellen oder zu gross.</summary>
+    public const string FixedPriceInvalid = "warehouse.rent.fixed_price_invalid";
 
     /// <summary>R-04: Dieselbe Journalzeile (Id) besteht schon.</summary>
     public const string EntryDuplicate = "warehouse.rent.entry_duplicate";

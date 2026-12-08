@@ -23,7 +23,13 @@ namespace Helios.Modules.Warehouse.Application.Rental.Integration;
 /// <para>
 /// Fakturiert bis (R-31, Gesamtplan 3.6) ist das Späteste aus <c>LegacyBilledThrough</c>,
 /// <c>LastInvoicedThrough</c> und dem «bis», das die Rechnung über <see cref="IRentInvoicedPeriods"/>
-/// meldet (auch Entwürfe). Ohne diesen Port gelten nur die beiden ersten (Entwurf 6.1).
+/// meldet (auch Entwürfe). Ohne diesen Port gelten nur die beiden ersten (Entwurf 6.1). Reg. C-092: Perioden, die
+/// eine Storno-Gutschrift freigegeben hat, meldet die Rechnung nicht mehr, und die beiden eigenen Felder gehen mit
+/// der Nachmeldung der Gutschrift zurück (<see cref="ReleaseRentInvoiced"/>); die Perioden werden wieder angeboten.
+/// </para>
+/// <para>
+/// Reg. C-091: Jede Periode trägt den «Festpreis je Periode» ihrer Position; die Menge bleibt die tatsächliche. Wie
+/// die Rechnung daraus Festpreis × Periodenzahl macht, entscheidet sie (R-39: Preis bleibt bei der Rechnung).
 /// </para>
 /// </remarks>
 public sealed class ListOpenRentPeriodsHandler(
@@ -88,7 +94,8 @@ public sealed class ListOpenRentPeriodsHandler(
                     segment.DateFrom,
                     segment.DateTo,
                     segment.IsFinal,
-                    segment.HasReturns));
+                    segment.HasReturns,
+                    source.FixedPricePerPeriod));
             }
         }
 

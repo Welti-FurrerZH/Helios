@@ -11,8 +11,8 @@ using Microsoft.Net.Http.Headers;
 namespace Helios.Modules.Warehouse.Api.Rental.Accounts;
 
 /// <summary>
-/// Maske «Mietkonto» (Entwurf Mietkonto 8.5 «M2»): Suche, Laden, Journal, Buchung, schliessen, öffnen, Verkauf,
-/// Druck, Fähigkeiten; dazu die Debitor-Sperre des Auftrags (<c>orders/{orderId}/open-goods</c>, VM-5). Die Rechte
+/// Maske «Mietkonto» (Entwurf Mietkonto 8.5 «M2»): Suche, Laden, Journal, Buchung, schliessen, öffnen, Festpreis je
+/// Periode (Reg. C-091), Verkauf, Druck, Fähigkeiten; dazu die Debitor-Sperre des Auftrags (<c>orders/{orderId}/open-goods</c>, VM-5). Die Rechte
 /// prüfen die Handler.
 /// </summary>
 [Route("api/v1/warehouse/rent-accounts")]
@@ -92,6 +92,16 @@ public sealed class RentAccountsController(ISender sender) : ApiController(sende
         return result.IsSuccess ? NoContent() : Failure(result);
     }
 
+    /// <summary>«Festpreis je Periode» setzen oder mit <c>null</c> entfernen (Reg. C-091).</summary>
+    [HttpPut("lines/{id:guid}/fixed-price", Name = "RentAccounts.SetFixedPrice")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> SetFixedPrice(Guid id, [FromBody] RentFixedPriceRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var result = await Sender.Send(new SetRentLineFixedPrice(id, request.Version, request.FixedPricePerPeriod), cancellationToken);
+        return result.IsSuccess ? NoContent() : Failure(result);
+    }
+
     /// <summary>«Offener Saldo Verkauf» (R-14 bis R-19); liefert die Id der Verkaufsposition.</summary>
     [HttpPost("lines/{id:guid}/sale", Name = "RentAccounts.Sell")]
     [ProducesResponseType<RentSaleResponse>(StatusCodes.Status200OK)]
@@ -156,6 +166,9 @@ public sealed record RentLineVersionRequest(uint Version);
 
 /// <summary>Dialog «Güter»: Typ 1 Lieferung, 2 Rücknahme; Menge; Valuta; Buchungstext.</summary>
 public sealed record RentBookingRequest(uint Version, int MoveType, decimal Quantity, DateOnly? ValueDate, string? Text);
+
+/// <summary>Dialog «Festpreis je Periode»: Versionsmarke und CHF je Periode; <c>null</c> entfernt den Festpreis.</summary>
+public sealed record RentFixedPriceRequest(uint Version, decimal? FixedPricePerPeriod);
 
 /// <summary>Die angelegte Verkaufsposition.</summary>
 public sealed record RentSaleResponse(Guid PositionId);

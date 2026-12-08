@@ -19,12 +19,14 @@ namespace Helios.Modules.Invoice.Application.Rental;
 /// </summary>
 /// <remarks>
 /// Gelesen wird über <see cref="IInvoiceSaveGuard.ListBilledRentPeriodsAsync"/> (Index auf der
-/// Mietkonto-Position, gebündelt): Es zählen dieselben Perioden wie beim Speichern und in der Serie
-/// (R-86), also auch Entwürfe und Rechnungen mit einer Storno-Gutschrift; übernommene Rechnungen nicht,
-/// deren Zeit trägt im Mietkonto <c>LegacyBilledThrough</c> (Gesamtplan 3.6, Reg. C-067). Abweichung vom
-/// Entwurf (VM-4, R-42 nahm stornierte Rechnungen aus): Ob eine Storno-Gutschrift die Perioden freigibt,
-/// ist eine offene Frage an den Auftraggeber (Reg. A-108); bis zum Entscheid gilt hier dieselbe Regel wie
-/// in der Rechnung, damit das Mietkonto keine Periode anbietet, die Serie und Einzelrechnung ablehnen.
+/// Mietkonto-Position, gebündelt): Es zählen dieselben Perioden wie beim Speichern einer Einzelrechnung
+/// und einer Rechnung der Serie (R-86), also auch Entwürfe; ohne übernommene verbuchte Rechnungen, deren
+/// Zeit trägt im Mietkonto <c>LegacyBilledThrough</c> (Gesamtplan 3.6, Reg. C-067); übernommene Entwürfe
+/// (Status 35) zählen (<c>InvoiceSaveGuard.HoldsRentPeriods</c>). Entscheid Reg. C-092 (08.12.2026, wie VM-4
+/// und R-42 des Entwurfs): Eine Periode, die eine definitive Storno-Gutschrift ihrer Rechnung auf einer
+/// unveränderten Abschrift trägt (eine Kulanzgutschrift gibt nichts frei), ist wieder frei und zählt nicht; das
+/// Mietkonto setzt sein eigenes «fakturiert bis» über die Nachmeldung der Gutschrift zurück
+/// (<c>IInvoiceRentSource.ReleaseCreditedAsync</c>, mit allen freien Perioden der Position, <c>RentReleasePlan</c>).
 /// </remarks>
 /// <param name="RentAccountLineIds">1 bis 200 Positionen des Mietkontos.</param>
 public sealed record ListRentLineBillings(IReadOnlyList<Guid> RentAccountLineIds) : IQuery<IReadOnlyList<RentLineBillingDto>>;
@@ -92,7 +94,7 @@ public sealed class ListRentLineBillingsHandler(
             return Result.Ok<IReadOnlyList<RentLineBillingDto>>([]);
         }
 
-        // R-86: Jede gelesene Periode zählt, auch auf einer stornierten Rechnung (offene Frage, Reg. A-108).
+        // R-86: Jede gelesene Periode zählt; was eine Storno-Gutschrift freigegeben hat, liest die Sperre nicht (Reg. C-092).
         var latest = RentLineBillingRules.Latest(periods);
         var finals = await FinalPeriodsAsync(latest, cancellationToken).ConfigureAwait(false);
 

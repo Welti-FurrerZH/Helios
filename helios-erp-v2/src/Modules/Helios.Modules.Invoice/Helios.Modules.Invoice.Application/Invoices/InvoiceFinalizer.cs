@@ -1,6 +1,7 @@
 using FluentResults;
 using Helios.Modules.Invoice.Application.Common;
 using Helios.Modules.Invoice.Application.Common.Ports;
+using Helios.Modules.Invoice.Application.Rental;
 using Helios.Modules.Invoice.Application.Ledger;
 using Helios.Modules.Invoice.Application.Printing;
 using Helios.Modules.Invoice.Domain.Calculation;
@@ -56,7 +57,8 @@ public sealed class InvoiceFinalizer(
     ILogger<InvoiceFinalizer> logger,
     IInvoicePdfArchive? pdfArchive = null,
     IInvoiceFeedbackSource? feedback = null,
-    IInvoiceReadStore? readStore = null) : IInvoiceFinalizer
+    IInvoiceReadStore? readStore = null,
+    IInvoiceSaveGuard? saveGuard = null) : IInvoiceFinalizer
 {
     /// <summary>Typgruppe der Zahlungskonditionen.</summary>
     public const int PaymentTermTypeGroup = 1273;
@@ -66,6 +68,14 @@ public sealed class InvoiceFinalizer(
 
     public const string RentFollowUpWarning =
         "Das Mietkonto konnte nicht nachgeführt werden; der Abgleich holt es nach.";
+
+    /// <summary>
+    /// Reg. C-092 (Nachprüfung ST, offen 1 und 3): Eine freigegebene Mietperiode liegt im Mietkonto noch vor «fakturiert
+    /// bis» (eine spätere Periode ist weiter verrechnet, oder das «bis» der Übernahme weicht ab) und wird darum nicht von
+    /// selbst wieder angeboten.
+    /// </summary>
+    public const string RentReleaseGapWarning =
+        "Mindestens eine freigegebene Mietperiode liegt im Mietkonto noch vor «fakturiert bis» und wird nicht von selbst wieder angeboten; bitte von Hand verrechnen.";
 
     public const string ArchiveWarning = "Das PDF der Rechnung konnte nicht abgelegt werden.";
 
@@ -151,12 +161,31 @@ public sealed class InvoiceFinalizer(
 
         var (debtor, payment, slip) = snapshots.Value;
 
+        // Nachprüfung der Rechnungsübernahme (offen 1): Ein übernommener Entwurf (IsLegacy, Status 35) lässt sich
+        // abschliessen, ohne je im Nachbau gespeichert zu werden; die Sperre gegen Doppelfaktura (R-86) prüfte bisher
+        // nur das Speichern (InvoiceDraftWriter). Zwei übernommene Entwürfe derselben Periode wären so beide verbucht
+        // worden. Entwürfe des Nachbaus sind beim Speichern unter der Sperre geprüft und halten ihre Perioden seither.
+        IReadOnlyList<(InvoiceLineData Line, InvoiceLinePeriodData Period)> legacyRentPeriods =
+            invoice.IsLegacy && saveGuard is not null ? InvoiceLinks.RentPeriods(headerData.Kind, composed.Lines) : [];
+
         // Schritt 2: eine Transaktion im eigenen Kontext. Scheitert sie, ist keine Nummer verbraucht (R-60; F-18).
         var now = clock.UtcNow;
         var userId = currentUser.Id?.Value ?? Guid.Empty;
         var finalized = await transaction.ExecuteAsync(
             async token =>
             {
+                // Wie InvoiceDraftWriter Schritt 3: Sperre je Auftrag und Mietkonto-Position bis zum Ende der
+                // Transaktion, dann die Prüfung gegen die gespeicherten Rechnungen; scheitert sie, kein Abschluss.
+                if (legacyRentPeriods.Count > 0)
+                {
+                    await saveGuard!.LockOrdersAsync(InvoiceLinks.RentLockIds(legacyRentPeriods), token).ConfigureAwait(false);
+                    var free = await InvoiceLinks.EnsureRentPeriodsFreeAsync(saveGuard, invoice.Id.Value, legacyRentPeriods, token).ConfigureAwait(false);
+                    if (free.IsFailed)
+                    {
+                        return Result.Fail<long>(free.Errors);
+                    }
+                }
+
                 var number = await numbers.NextAsync(token).ConfigureAwait(false);
                 var reference = Reference(slip, number, debtor.CustomerNumber);
                 if (reference.IsFailed)
@@ -209,13 +238,15 @@ public sealed class InvoiceFinalizer(
     /// <summary>
     /// Schritte 3 bis 5 (wiederholbar): Auftragspositionen und Auftragskopf auf 45 (R-75); Ist-Zeilen der
     /// Rückmeldung je Etappe und Funktion bestätigen (45); bei einer Storno-Gutschrift die Positionen
-    /// und Ist-Zeilen der stornierten Rechnung freigeben (Reg. C-065); fakturierte Mietperioden melden;
-    /// PDF ablegen. Fehler und Ausnahmen der Ports sind Warnungen; der Abgleich 5.10 holt sie nach.
+    /// und Ist-Zeilen der stornierten Rechnung freigeben (Reg. C-065), ebenso ihre Mietperioden im Mietkonto
+    /// (Reg. C-092); fakturierte Mietperioden melden; PDF ablegen. Fehler und Ausnahmen der Ports sind
+    /// Warnungen; der Abgleich 5.10 holt sie nach.
     /// </summary>
     /// <param name="invoice">Die definitive Rechnung.</param>
     /// <param name="isRepeat">
     /// Wiederholung auf einer schon definitiven Rechnung: Was eine definitive Storno-Gutschrift
-    /// inzwischen freigegeben hat, wird nicht erneut als fakturiert gemeldet (Prüfung Ablauf B3).
+    /// inzwischen freigegeben hat (Auftragspositionen, Ist-Zeilen, Mietperioden), wird nicht erneut als
+    /// fakturiert gemeldet (Prüfung Ablauf B3, Reg. C-092).
     /// </param>
     /// <param name="cancellationToken">Abbruchsignal.</param>
     internal async Task<IReadOnlyList<string>> FollowUpAsync(InvoiceDocument invoice, bool isRepeat, CancellationToken cancellationToken)
@@ -299,8 +330,44 @@ public sealed class InvoiceFinalizer(
                 warnings).ConfigureAwait(false);
         }
 
-        var periods = InvoicedRentPeriods(invoice);
-        if (periods.Count > 0)
+        // Reg. C-092: Die Storno-Gutschrift gibt die Mietperioden der stornierten Rechnung im Mietkonto frei
+        // («fakturiert bis» zurück, Abschlussrechnung wieder offen). Die Sperre (R-86) zählt sie schon nicht mehr.
+        // Berichtigt (Nachprüfung ST, offen 1 bis 3): gemeldet werden alle freien Perioden der betroffenen Positionen
+        // mit ihrer stornierten Rechnung (RentReleasePlan), nur aus unveränderten Abschriften; was danach noch vor
+        // «fakturiert bis» liegt, wird nicht von selbst angeboten und gibt eine Warnung.
+        if (rent.IsAvailable && InvoiceLinks.FreesRentPeriods(invoice) && InvoiceLinks.RentPeriodKeys(invoice).Count > 0)
+        {
+            await StepAsync(
+                async () =>
+                {
+                    var released = await RentReleasePlan.ForAsync(repository, saveGuard, invoice, cancellationToken).ConfigureAwait(false);
+                    if (released.Count == 0)
+                    {
+                        return Result.Ok();
+                    }
+
+                    var outcome = await rent.ReleaseCreditedAsync(invoice.SourceInvoiceId!.Value, released, cancellationToken).ConfigureAwait(false);
+                    if (outcome.IsSuccess && outcome.Value.StillBilledCount > 0)
+                    {
+                        warnings.Add(RentReleaseGapWarning);
+                    }
+
+                    return outcome.ToResult();
+                },
+                invoiceId,
+                "Die Freigabe der Mietperioden der Gutschrift",
+                RentFollowUpWarning,
+                warnings).ConfigureAwait(false);
+        }
+
+        // R-87; eine Wiederholung meldet nicht erneut, was eine Storno-Gutschrift freigegeben hat (Reg. C-092).
+        // Ohne Kenntnis der Gutschriften keine Nachmeldung: Sie setzte «fakturiert bis» wieder vor.
+        var periods = InvoicedRentPeriods(invoice, credits);
+        if (periods.Count > 0 && !creditsKnown)
+        {
+            warnings.Add(RentFollowUpWarning);
+        }
+        else if (periods.Count > 0)
         {
             await StepAsync(
                 () => rent.ConfirmInvoicedAsync(invoiceId, periods, cancellationToken),
@@ -360,11 +427,21 @@ public sealed class InvoiceFinalizer(
 
     /// <summary>R-87: die fakturierten Mietperioden der Rechnung für die Nachmeldung an das Mietkonto (wiederholbar).</summary>
     internal static IReadOnlyCollection<InvoicedRentPeriod> InvoicedRentPeriods(InvoiceDocument invoice) =>
+        InvoicedRentPeriods(invoice, InvoiceCredits.None);
+
+    /// <summary>
+    /// R-87 ohne die Perioden, die eine definitive Storno-Gutschrift freigegeben hat (Reg. C-092,
+    /// <see cref="InvoiceCredits.RentPeriods"/>): Eine Wiederholung der Nachmeldung (Abschliessen einer definitiven
+    /// Rechnung, Abgleich 5.10) setzte «fakturiert bis» sonst wieder auf die stornierte Periode und schlösse die
+    /// Position erneut.
+    /// </summary>
+    internal static IReadOnlyCollection<InvoicedRentPeriod> InvoicedRentPeriods(InvoiceDocument invoice, InvoiceCredits credits) =>
         [
             .. invoice.Lines
                 .Where(line => line.Origin == InvoiceLineOrigin.RentAccount)
                 .SelectMany(line => line.Periods)
-                .Where(period => period.RentAccountLineId is not null)
+                .Where(period => period.RentAccountLineId is not null
+                    && !credits.RentPeriods.Contains(new RentPeriodKey(period.RentAccountLineId.Value, period.DateFrom, period.DateTo)))
                 .Select(period => new InvoicedRentPeriod(
                     period.RentAccountLineId!.Value,
                     period.Quantity,

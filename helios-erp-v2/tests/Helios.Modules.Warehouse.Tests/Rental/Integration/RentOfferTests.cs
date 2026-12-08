@@ -58,6 +58,21 @@ public sealed class RentOfferTests
     }
 
     [Fact]
+    public async Task Perioden_tragen_den_Festpreis_der_Position_und_die_tatsaechliche_Menge_C091()
+    {
+        var line = RentTestData.Line(_database, _account, _task, _rentItem, 40m, new DateOnly(2026, 11, 3));
+        line.SetFixedPricePerPeriod(300m);
+        var other = RentTestData.Line(_database, _account, _task, _items.Add(RentLineRules.RentGroupType), 2m, new DateOnly(2026, 11, 3));
+
+        var result = await PeriodHandler().Handle(new ListOpenRentPeriods(_dossierId, null, new DateOnly(2026, 11, 30)), CancellationToken.None);
+
+        var fixedPeriod = result.Value.Single(period => period.RentAccountLineId == line.Id.Value);
+        fixedPeriod.FixedPricePerPeriod.Should().Be(300m);
+        fixedPeriod.Quantity.Should().Be(40m);
+        result.Value.Single(period => period.RentAccountLineId == other.Id.Value).FixedPricePerPeriod.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Fakturiert_bis_ist_das_Spaeteste_aus_Position_und_Rechnung()
     {
         var line = RentTestData.Line(_database, _account, _task, _rentItem, 2m, new DateOnly(2026, 11, 3));

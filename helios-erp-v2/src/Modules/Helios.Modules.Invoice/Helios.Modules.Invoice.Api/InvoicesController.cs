@@ -25,7 +25,8 @@ public sealed record SaveInvoiceRequest(
     InvoiceHeaderInput? Header,
     IReadOnlyList<InvoiceLineInput>? Lines,
     IReadOnlyList<InvoiceAdvanceInput>? Advances,
-    uint? Version = null);
+    uint? Version = null,
+    bool ConfirmAdvanceBilling = false);
 
 /// <summary>Anfrage «Abschliessen» mit der Versionsmarke des gelesenen Entwurfs.</summary>
 public sealed record FinalizeInvoiceRequest(uint? ExpectedVersion, uint? Version = null);
@@ -163,12 +164,19 @@ public sealed class InvoicesController(ISender sender) : ApiController(sender)
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
 
-    /// <summary>«Etappe ankreuzen»: Vorschlag der Positionen.</summary>
+    /// <summary>
+    /// «Etappe ankreuzen»: Vorschlag der Positionen. Mit Mietperioden und einem Periodenende mehr als
+    /// 12 Monate voraus nur mit <paramref name="confirmAdvanceBilling"/>, sonst 400 mit dem Code
+    /// <c>invoice.rent.advance_beyond_limit</c> (Reg. C-093); die Bestätigung gilt nur für diesen Aufruf.
+    /// </summary>
     [HttpPost("billable-lines", Name = "Invoices.BillableLines")]
     [ProducesResponseType<BillableLinesDto>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> BillableLines([FromBody] BillableLinesRequest body, CancellationToken cancellationToken)
+    public async Task<IActionResult> BillableLines(
+        [FromBody] BillableLinesRequest body,
+        [FromQuery] bool confirmAdvanceBilling = false,
+        CancellationToken cancellationToken = default)
     {
-        var result = await Sender.Send(new GetBillableLines(body), cancellationToken);
+        var result = await Sender.Send(new GetBillableLines(body, confirmAdvanceBilling), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
 
@@ -187,7 +195,7 @@ public sealed class InvoicesController(ISender sender) : ApiController(sender)
     public async Task<IActionResult> Create([FromBody] SaveInvoiceRequest body, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(
-            new SaveInvoiceDraft(null, null, body.Header ?? new InvoiceHeaderInput(), body.Lines ?? [], body.Advances ?? []),
+            new SaveInvoiceDraft(null, null, body.Header ?? new InvoiceHeaderInput(), body.Lines ?? [], body.Advances ?? [], body.ConfirmAdvanceBilling),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
@@ -198,7 +206,7 @@ public sealed class InvoicesController(ISender sender) : ApiController(sender)
     public async Task<IActionResult> Update(Guid id, [FromBody] SaveInvoiceRequest body, CancellationToken cancellationToken)
     {
         var result = await Sender.Send(
-            new SaveInvoiceDraft(id, body.ExpectedVersion ?? body.Version, body.Header ?? new InvoiceHeaderInput(), body.Lines ?? [], body.Advances ?? []),
+            new SaveInvoiceDraft(id, body.ExpectedVersion ?? body.Version, body.Header ?? new InvoiceHeaderInput(), body.Lines ?? [], body.Advances ?? [], body.ConfirmAdvanceBilling),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }

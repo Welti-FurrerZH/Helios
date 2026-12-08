@@ -100,6 +100,9 @@ internal sealed class RentAccountLineConfiguration : IEntityTypeConfiguration<Re
         builder.Property(line => line.EntryCount).IsRequired();
         builder.Property(line => line.SaleCount).IsRequired();
 
+        // Reg. C-091: «Festpreis je Periode», numeric(18,2), leer = Menge × Preis.
+        builder.Property(line => line.FixedPricePerPeriod).HasPrecision(RentalValues.MoneyPrecision, RentalValues.MoneyScale);
+
         builder.Ignore(line => line.Balance);
         builder.Ignore(line => line.Reference);
         builder.Ignore(line => line.Item);

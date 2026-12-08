@@ -102,50 +102,64 @@ internal static class InvoiceLineProposal
                 });
             }
 
-            // (3): Mietpositionen mit Perioden aus dem Mietkonto.
+            // (3): Mietpositionen mit Perioden aus dem Mietkonto. Perioden ohne Festpreis je Etappe und Artikel
+            // in einer Zeile wie bisher; eine Position mit «Festpreis je Periode» (Reg. C-091) in einer eigenen
+            // Zeile, weil ihr Betrag nicht von der Menge abhängt (RentFixedPrice).
             foreach (var item in taskRent.GroupBy(line => line.ItemId))
             {
-                var periods = item.OrderBy(period => period.DateFrom).ToList();
-                var match = taskPositions.FirstOrDefault(position =>
-                    position.ItemId == item.Key && !covered.Contains(position.PositionId) && IsRent(position.Kind));
-                if (match is not null)
+                var periods = item.Where(period => period.FixedPricePerPeriod is null).OrderBy(period => period.DateFrom).ToList();
+                if (periods.Count > 0)
                 {
-                    covered.Add(match.PositionId);
+                    var match = TakeRentPosition(taskPositions, covered, item.Key);
+                    var rented = periods.Max(period => period.Quantity);
+                    var factor = rented == 0m ? 0m : MoneyRounding.Round2(periods.Sum(period => period.Quantity * period.Period) / rented);
+
+                    // R-82: mindestens die Mindestmenge des Artikels, wie die Serie (Original
+                    // usp_INVOv2_InitNewInvoiceDetail.sql:587, Befund serie/B4). Stunden/Periode und die Perioden
+                    // für das Mietkonto behalten die tatsächliche Menge.
+                    var quantity = SeriesRules.RentQuantity(rented, context.Items?.GetValueOrDefault(item.Key)?.MinQuantity ?? 0m);
+                    result.Add(FromRent(meta, match, context, item.Key, periods) with
+                    {
+                        Quantity = quantity,
+                        Factor = factor,
+                    });
                 }
 
-                var rented = periods.Max(period => period.Quantity);
-                var factor = rented == 0m ? 0m : MoneyRounding.Round2(periods.Sum(period => period.Quantity * period.Period) / rented);
-
-                // R-82: mindestens die Mindestmenge des Artikels, wie die Serie (Original
-                // usp_INVOv2_InitNewInvoiceDetail.sql:587, Befund serie/B4). Stunden/Periode und die Perioden
-                // für das Mietkonto behalten die tatsächliche Menge.
-                var quantity = SeriesRules.RentQuantity(rented, context.Items?.GetValueOrDefault(item.Key)?.MinQuantity ?? 0m);
-                var dateFrom = periods[0].DateFrom;
-                result.Add(FromSource(meta, match, context, dateFrom) with
+                foreach (var fixedLine in item.Where(period => period.FixedPricePerPeriod is not null).GroupBy(period => period.RentAccountLineId))
                 {
-                    Origin = InvoiceLineOrigin.RentAccount,
-                    ItemId = item.Key,
-                    Kind = match?.Kind ?? PriceLineKind.Rent,
-                    Quantity = quantity,
-                    Factor = factor,
-                    DateFrom = dateFrom,
-                    DateTo = periods.Max(period => period.DateTo),
-                    IsFinalInvoice = periods.Exists(period => period.IsFinalInvoice),
-                    HasReturns = periods.Exists(period => period.HasReturns),
-                    Periods =
-                    [
-                        .. periods.Select(period => new InvoiceLinePeriodInput(
-                            null,
-                            period.OrderId,
-                            period.ItemId,
-                            period.RentAccountLineId,
-                            period.Period,
-                            period.Quantity,
-                            period.DateFrom,
-                            period.DateTo,
-                            period.IsFinalInvoice)),
-                    ],
-                });
+                    var fixedPeriods = fixedLine.OrderBy(period => period.DateFrom).ToList();
+                    var match = TakeRentPosition(taskPositions, covered, item.Key);
+
+                    // Art und Rabatt wie bei den Zeilen der Rückmeldung (1), (2): aus der Mietposition des Auftrags derselben
+                    // Etappe und desselben Artikels, auch wenn eine andere Zeile sie schon besetzt (etwa eine zweite
+                    // Mietkonto-Position dieses Artikels); besetzt wird sie nur einmal. Ohne eine solche gilt die Art des
+                    // Artikels, damit Lagermiete auch dann Lagermiete bleibt (R-25, Reihenfolge R-90).
+                    var priced = match ?? taskPositions.FirstOrDefault(position => position.ItemId == item.Key && IsRent(position.Kind));
+                    var catalogItem = context.Items?.GetValueOrDefault(item.Key);
+
+                    // Menge 1, Stunden/Periode = Perioden, Preis = Festpreis (RentFixedPrice); ohne Mindestmenge (R-82)
+                    // und ohne Preisliste (R-23). «Rabattberechtigt» und «Pauschalpreis» wie beim Zusammenstellen
+                    // (InvoiceComposer): mit besetzter Auftragsposition aus ihr, ohne aus dem Artikel. Die Perioden behalten
+                    // die tatsächliche Menge.
+                    var kind = priced?.Kind ?? catalogItem?.Kind ?? PriceLineKind.Rent;
+                    var isFlatPrice = match?.IsFlatPrice ?? catalogItem?.IsFlatPrice ?? priced?.IsFlatPrice ?? false;
+                    var periodCount = fixedPeriods.Sum(period => period.Period);
+                    result.Add(FromRent(meta, priced, context, item.Key, fixedPeriods) with
+                    {
+                        OrderPositionId = match?.PositionId,
+                        Kind = kind,
+                        IsDiscountAllowed = match?.IsDiscountAllowed ?? catalogItem?.IsDiscountAllowed ?? priced?.IsDiscountAllowed ?? true,
+                        IsFlatPrice = isFlatPrice,
+                        Quantity = RentFixedPrice.Quantity,
+                        Factor = periodCount,
+                        UnitPrice = RentFixedPrice.UnitPrice(
+                            fixedPeriods[0].FixedPricePerPeriod!.Value,
+                            periodCount,
+                            RentFixedPrice.FactorCounts(kind, isFlatPrice)),
+                        // Der Festpreis ist in CHF: Den Fremdwährungspreis rechnet das Zusammenstellen zum Kurs der Rechnung (R-46).
+                        UnitPriceForeign = 0m,
+                    });
+                }
             }
 
             // (4), (5): Auftragspositionen.
@@ -183,6 +197,57 @@ internal static class InvoiceLineProposal
         kind is PriceLineKind.Service or PriceLineKind.Rent or PriceLineKind.WarehouseRent or PriceLineKind.Other;
 
     private static bool IsRent(PriceLineKind kind) => kind is PriceLineKind.Rent or PriceLineKind.WarehouseRent;
+
+    /// <summary>Die erste noch freie Auftragsposition der Art Miete oder Lagermiete mit diesem Artikel; sie wird besetzt.</summary>
+    private static BillablePosition? TakeRentPosition(List<BillablePosition> taskPositions, HashSet<Guid> covered, Guid itemId)
+    {
+        var match = taskPositions.FirstOrDefault(position =>
+            position.ItemId == itemId && !covered.Contains(position.PositionId) && IsRent(position.Kind));
+        if (match is not null)
+        {
+            covered.Add(match.PositionId);
+        }
+
+        return match;
+    }
+
+    /// <summary>
+    /// Gemeinsame Angaben einer Mietzeile aus dem Mietkonto (R-20 Stufe 3): Zeitraum und Stichtag ab der ersten
+    /// Periode, Abschluss und Rücklieferung, die Perioden mit der tatsächlichen Menge. Menge und Stunden/Periode
+    /// setzt der Aufrufer; eine Zeile mit Festpreis auch Auftragsposition und Art.
+    /// </summary>
+    private static InvoiceLineInput FromRent(
+        BillablePosition meta,
+        BillablePosition? match,
+        InvoiceLineProposalContext context,
+        Guid itemId,
+        List<RentPeriodLine> periods)
+    {
+        var dateFrom = periods[0].DateFrom;
+        return FromSource(meta, match, context, dateFrom) with
+        {
+            Origin = InvoiceLineOrigin.RentAccount,
+            ItemId = itemId,
+            Kind = match?.Kind ?? PriceLineKind.Rent,
+            DateFrom = dateFrom,
+            DateTo = periods.Max(period => period.DateTo),
+            IsFinalInvoice = periods.Exists(period => period.IsFinalInvoice),
+            HasReturns = periods.Exists(period => period.HasReturns),
+            Periods =
+            [
+                .. periods.Select(period => new InvoiceLinePeriodInput(
+                    null,
+                    period.OrderId,
+                    period.ItemId,
+                    period.RentAccountLineId,
+                    period.Period,
+                    period.Quantity,
+                    period.DateFrom,
+                    period.DateTo,
+                    period.IsFinalInvoice)),
+            ],
+        };
+    }
 
     /// <summary>
     /// Gemeinsame Angaben einer vorgeschlagenen Position: Auftrag, Etappe, Preis (R-23, R-46), Rabatt

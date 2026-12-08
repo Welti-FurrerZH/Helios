@@ -10,7 +10,11 @@ using Helios.Shared.Domain.Text;
 namespace Helios.Modules.Invoice.Application.Series;
 
 /// <summary>Die Angaben des Dialogs «Neue Serie erstellen» (R-80).</summary>
-public sealed record SeriesRequest(Guid DossierId, DateOnly PeriodEndDate, Guid VatCodeId, Guid? ResponsibleUserId);
+/// <param name="ConfirmAdvanceBilling">
+/// Reg. C-093: Das Periodenende darf mehr als <see cref="AdvanceBilling.MaxMonthsAhead"/> Monate in der
+/// Zukunft liegen; die Bestätigung gilt nur für diesen Aufruf.
+/// </param>
+public sealed record SeriesRequest(Guid DossierId, DateOnly PeriodEndDate, Guid VatCodeId, Guid? ResponsibleUserId, bool ConfirmAdvanceBilling = false);
 
 /// <summary>Eine Rechnung des Vorschlags: wie die Maske sie zeigt und wie sie gespeichert würde.</summary>
 /// <param name="Header">Kopf für das Speichern (Paket R2).</param>
@@ -23,13 +27,18 @@ public sealed record SeriesBuiltInvoice(
     IReadOnlyList<string> Blocking);
 
 /// <summary>Ergebnis des Vorschlags für ein Dossier.</summary>
+/// <param name="ConfirmedAdvanceThrough">
+/// Reg. C-093: Mit Bestätigung über der Grenze der Vorausfakturierung verrechnet bis zu diesem Datum
+/// (Periodenende oder «bis» einer angekreuzten Mietperiode); <c>null</c>, wenn keine Bestätigung nötig war.
+/// </param>
 public sealed record SeriesBuild(
     InvoiceDossier Dossier,
     string BaseCurrencyIsoCode,
     bool CanEditValueDate,
     Guid ResponsibleUserId,
     IReadOnlyList<SeriesBuiltInvoice> Invoices,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    DateOnly? ConfirmedAdvanceThrough = null);
 
 /// <summary>
 /// Baut den Vorschlag der Serienfakturierung (R-81, R-82, R-83): je Auftrag des Dossiers mit offenen
@@ -77,6 +86,14 @@ public sealed class SeriesProposalBuilder(
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        // Reg. C-093: Jeder Aufruf, der Mietperioden bis zum Periodenende berechnet (Vorschlag, Rechnen, PDF,
+        // Speichern), prüft die Grenze der Vorausfakturierung hier, bevor etwas gelesen oder angelegt wird.
+        var advance = AdvanceBilling.Check(request.PeriodEndDate, clock.Today, request.ConfirmAdvanceBilling);
+        if (advance.IsFailed)
+        {
+            return Result.Fail<SeriesBuild>(advance.Errors);
+        }
 
         var dossier = await dossiers.GetAsync(request.DossierId, ct);
         if (dossier is null || dossier.IsDeleted)
@@ -137,7 +154,24 @@ public sealed class SeriesProposalBuilder(
             built.Add(await BuildInvoiceAsync(context, request, responsible, canEditValueDate, header, periodsByOrder[header.OrderId], input, ct));
         }
 
-        return Result.Ok(new SeriesBuild(dossier, baseCurrency?.IsoCode ?? string.Empty, canEditValueDate, responsible, built, warnings));
+        // Reg. C-093 (Nachprüfung VF, offen 1): Das «Datum (Bis)» einer Mietzeile ist in der Maske änderbar und wird zum
+        // «bis» ihrer Periode, das schon als Entwurf «fakturiert bis» bestimmt (R-31, VM-4). Die Grenze gilt darum auch
+        // für das späteste «bis» der angekreuzten Mietperioden, mit derselben Bestätigung – vor jedem Speichern.
+        foreach (var invoice in built)
+        {
+            var rentAdvance = AdvanceBilling.CheckRentPeriods(invoice.Dto.OrderNumber, invoice.SelectedLines, clock.Today, request.ConfirmAdvanceBilling);
+            if (rentAdvance.IsFailed)
+            {
+                return Result.Fail<SeriesBuild>(rentAdvance.Errors);
+            }
+        }
+
+        var confirmedThrough = AdvanceBilling.ConfirmedBeyondLimit(
+            request.PeriodEndDate,
+            built.SelectMany(invoice => invoice.SelectedLines),
+            clock.Today,
+            request.ConfirmAdvanceBilling);
+        return Result.Ok(new SeriesBuild(dossier, baseCurrency?.IsoCode ?? string.Empty, canEditValueDate, responsible, built, warnings, confirmedThrough));
     }
 
     // ---- Stammdaten für alle Rechnungen des Vorschlags, gebündelt gelesen -----------------------
@@ -414,7 +448,8 @@ public sealed class SeriesProposalBuilder(
     /// schon fakturierten Mietperioden (R-86). Gelesen werden die Entwürfe, die Rechnungen mit einem
     /// Periodenende ab der ersten offenen Periode, die letzte Serienrechnung (ihr Zahlteil) und, ohne
     /// Serienrechnung, die Einzelrechnungen von der neuesten an, bis eine eine Mietposition des Auftrags
-    /// trägt; übernommene Rechnungen kennen die Mietkonto-Position nicht und zählen nur für R-81.
+    /// trägt. Für R-86 zählen dieselben Rechnungen wie bei der Sperre (<see cref="HoldsRentPeriods"/>);
+    /// übernommene definitive Rechnungen zählen nur für R-81, ihre Perioden deckt «fakturiert bis» am Mietkonto.
     /// </summary>
     private async Task<Dictionary<Guid, OrderHistory>> LoadHistoryAsync(
         Dictionary<Guid, IReadOnlyList<RentPeriodLine>> periodsByOrder,
@@ -433,7 +468,7 @@ public sealed class SeriesProposalBuilder(
             rowsByOrder[orderId] = rows;
 
             var earliest = periods.Min(period => period.DateFrom);
-            foreach (var row in rows.Where(row => !row.IsLegacy && (row.Status == InvoiceStatus.Draft || row.PeriodEndDate >= earliest)))
+            foreach (var row in rows.Where(row => IsRentPeriodCandidate(row, earliest)))
             {
                 toLoad.Add(row.Id);
             }
@@ -493,14 +528,13 @@ public sealed class SeriesProposalBuilder(
             PaymentSlipKind? slip = previous is not null && documentsById.TryGetValue(previous.Id, out var previousDocument)
                 ? previousDocument.PaymentSlipKind
                 : null;
-            IReadOnlyList<BilledRentPeriod> billed =
+            IReadOnlyList<BilledRentPeriod> billed = HeldPeriods(
             [
                 .. rows
-                    .Where(row => !row.IsLegacy)
+                    .Where(HoldsRentPeriods)
                     .Select(row => documentsById.GetValueOrDefault(row.Id))
-                    .OfType<InvoiceDocument>()
-                    .SelectMany(BilledPeriods),
-            ];
+                    .OfType<InvoiceDocument>(),
+            ]);
             history[orderId] = new OrderHistory(previous, slip, billed);
         }
 
@@ -524,7 +558,7 @@ public sealed class SeriesProposalBuilder(
 
         var earliest = wanted.Min(period => period.DateFrom);
         var ids = (await invoices.ListByOrderAsync(orderId, ct))
-            .Where(row => !row.IsLegacy && (row.Status == InvoiceStatus.Draft || row.PeriodEndDate >= earliest))
+            .Where(row => IsRentPeriodCandidate(row, earliest))
             .Select(row => row.Id)
             .ToHashSet();
         if (ids.Count == 0)
@@ -534,7 +568,7 @@ public sealed class SeriesProposalBuilder(
 
         var documentsById = new Dictionary<Guid, InvoiceDocument>();
         await LoadDocumentsAsync(ids, documentsById, ct);
-        var billed = documentsById.Values.SelectMany(BilledPeriods).ToList();
+        var billed = HeldPeriods([.. documentsById.Values]);
         return wanted.Exists(period => SeriesRules.IsBilled(period.RentAccountLineId!.Value, period.DateFrom, period.DateTo, billed));
     }
 
@@ -552,11 +586,25 @@ public sealed class SeriesProposalBuilder(
     private static bool HasRentLine(InvoiceDocument document, Guid orderId) =>
         document.Lines.Any(line => line.OrderId == orderId && line.Kind is PriceLineKind.Rent or PriceLineKind.WarehouseRent);
 
-    private static IEnumerable<BilledRentPeriod> BilledPeriods(InvoiceDocument document) =>
-        document.Lines
-            .SelectMany(line => line.Periods)
-            .Where(period => period.RentAccountLineId is not null)
-            .Select(period => new BilledRentPeriod(period.RentAccountLineId!.Value, period.DateFrom, period.DateTo));
+    /// <summary>
+    /// R-86 wie die Sperre beim Speichern (<c>InvoiceSaveGuard.HoldsRentPeriods</c>, Fehler C): Mietperioden
+    /// halten die Rechnungen aus Helios und die übernommenen Entwürfe. Gutschriften werden mitgelesen, weil eine
+    /// definitive Storno-Gutschrift die Perioden ihrer Rechnung freigibt (Reg. C-092); selbst halten sie keine.
+    /// </summary>
+    private static bool HoldsRentPeriods(InvoiceSummaryRow row) =>
+        row.Kind == InvoiceKind.CreditNote || !row.IsLegacy || row.Status == InvoiceStatus.Draft;
+
+    /// <summary>Die Rechnungen, die für R-86 gelesen werden: Entwürfe und Rechnungen bis zur ersten offenen Periode zurück, dazu alle Gutschriften.</summary>
+    private static bool IsRentPeriodCandidate(InvoiceSummaryRow row, DateOnly earliest) =>
+        HoldsRentPeriods(row)
+        && (row.Kind == InvoiceKind.CreditNote || row.Status == InvoiceStatus.Draft || row.PeriodEndDate >= earliest);
+
+    /// <summary>Die gehaltenen Mietperioden ohne die, die eine definitive Storno-Gutschrift freigegeben hat (Reg. C-092).</summary>
+    private static List<BilledRentPeriod> HeldPeriods(IReadOnlyCollection<InvoiceDocument> documents) =>
+    [
+        .. InvoiceCredits.HeldRentPeriods(documents)
+            .Select(key => new BilledRentPeriod(key.RentAccountLineId, key.DateFrom, key.DateTo)),
+    ];
 
     // ---- Eine Rechnung ----------------------------------------------------------------------------
 
@@ -824,18 +872,32 @@ public sealed class SeriesProposalBuilder(
             }
         }
 
+        // Je Periode eine Zeile. Reg. C-091: Die Perioden einer Position mit «Festpreis je Periode» bilden eine Zeile wie in
+        // der Einzelrechnung (InvoiceLineProposal), weil ihr Betrag nicht von der Menge abhängt: Ein Mengenwechsel trennt
+        // sie nicht, und der Betrag wird einmal gerundet, R2(Perioden × Festpreis), nicht je Teilstück (Halbmonat 0.5).
+        var units = periods
+            .Where(period => period.FixedPricePerPeriod is null)
+            .Select(period => (IReadOnlyList<RentPeriodLine>)[period])
+            .Concat(periods
+                .Where(period => period.FixedPricePerPeriod is not null)
+                .GroupBy(period => period.RentAccountLineId)
+                .Select(group => (IReadOnlyList<RentPeriodLine>)[.. group.OrderBy(period => period.DateFrom)]));
+
         // Reihenfolge der Maske: nach Artikelnummer, dann nach Beginn der Periode (beim Speichern ordnet die Rechnung nach R-90).
         var lines = new List<Line>();
         InvoiceLineInput? firstRent = null;
-        foreach (var period in periods.OrderBy(entry => itemById.GetValueOrDefault(entry.ItemId)?.Number, StringComparer.Ordinal).ThenBy(entry => entry.DateFrom))
+        foreach (var unit in units.OrderBy(entry => itemById.GetValueOrDefault(entry[0].ItemId)?.Number, StringComparer.Ordinal).ThenBy(entry => entry[0].DateFrom))
         {
+            var period = unit[0];
             if (!itemById.TryGetValue(period.ItemId, out var item))
             {
                 problems.Add("Ein Artikel einer Mietposition ist nicht mehr vorhanden; die Position fehlt im Vorschlag.");
                 continue;
             }
 
-            var key = SeriesRules.RentLineKey(period.RentAccountLineId, period.DateFrom, period.DateTo);
+            var periodSum = unit.Sum(entry => entry.Period);
+            var dateTo = unit.Max(entry => entry.DateTo);
+            var key = SeriesRules.RentLineKey(period.RentAccountLineId, period.DateFrom, dateTo);
             var edit = edits.GetValueOrDefault(key);
 
             // Die Auftragsposition derselben Etappe mit demselben Artikel, gleich in welchem Status (Befund serie/B1).
@@ -845,18 +907,30 @@ public sealed class SeriesProposalBuilder(
             // Menge; mit der Eingabe der Maske übernimmt sie beim Speichern die Menge der Position (Apply), wie das
             // Original (usp_INVO_SaveInvoice.sql:1005-1011).
             var quantity = SeriesRules.RentQuantity(period.Quantity, item.MinQuantity);
-
-            // Preis: Auftragsposition, wenn ≠ 0, sonst Preisliste des Auftrags, sonst des Kunden (R-23).
-            var price = position is { UnitPrice: not 0m }
-                ? position.UnitPrice
-                : await items.FindPriceAsync(
-                    new InvoicePriceRequest(item.Id, pricing.PriceDate, quantity, order.PriceListId ?? customer?.PriceListId, context.Dossier.DepartmentId),
-                    ct) ?? 0m;
-            var priceForeign = !isForeign
-                ? price
-                : position is { UnitPrice: not 0m, UnitPriceForeign: not 0m } && pricing.UsesOrderCurrency
-                    ? position.UnitPriceForeign
-                    : CurrencyConversion.ToForeign(price, rate);
+            decimal price;
+            decimal priceForeign;
+            if (period.FixedPricePerPeriod is { } fixedPrice)
+            {
+                // Reg. C-091 «Festpreis je Periode»: Menge 1, Stunden/Periode = Summe der Perioden, Preis = Festpreis in CHF,
+                // ohne Mindestmenge und ohne Preisliste; den Fremdwährungspreis gibt der Kurs der Rechnung (RentFixedPrice).
+                quantity = RentFixedPrice.Quantity;
+                price = RentFixedPrice.UnitPrice(fixedPrice, periodSum, RentFixedPrice.FactorCounts(item.Kind, item.IsFlatPrice));
+                priceForeign = isForeign ? CurrencyConversion.ToForeign(price, rate) : price;
+            }
+            else
+            {
+                // Preis: Auftragsposition, wenn ≠ 0, sonst Preisliste des Auftrags, sonst des Kunden (R-23).
+                price = position is { UnitPrice: not 0m }
+                    ? position.UnitPrice
+                    : await items.FindPriceAsync(
+                        new InvoicePriceRequest(item.Id, pricing.PriceDate, quantity, order.PriceListId ?? customer?.PriceListId, context.Dossier.DepartmentId),
+                        ct) ?? 0m;
+                priceForeign = !isForeign
+                    ? price
+                    : position is { UnitPrice: not 0m, UnitPriceForeign: not 0m } && pricing.UsesOrderCurrency
+                        ? position.UnitPriceForeign
+                        : CurrencyConversion.ToForeign(price, rate);
+            }
 
             // R-24: Gesamtrabatt des Auftrags, wenn > 0, sonst Rabatt der Auftragsposition.
             var discount = order.DiscountPercent > 0m ? order.DiscountPercent : position?.DiscountPercent ?? 0m;
@@ -883,7 +957,7 @@ public sealed class SeriesProposalBuilder(
                 Kind = item.Kind,
                 LedgerAccountId = item.LedgerAccountId,
                 Quantity = quantity,
-                Factor = period.Period,
+                Factor = periodSum,
                 UnitPrice = price,
                 UnitPriceForeign = priceForeign,
                 DiscountPercent = discount,
@@ -891,13 +965,13 @@ public sealed class SeriesProposalBuilder(
                 // Stichtag der Mietposition ist ihr «Datum (Von)» (R-41).
                 ServiceDate = period.DateFrom,
                 DateFrom = period.DateFrom,
-                DateTo = period.DateTo,
-                IsFinalInvoice = period.IsFinalInvoice,
-                HasReturns = period.HasReturns,
-                Periods = [new InvoiceLinePeriodInput(null, order.OrderId, item.Id, period.RentAccountLineId, period.Period, period.Quantity, period.DateFrom, period.DateTo, period.IsFinalInvoice)],
+                DateTo = dateTo,
+                IsFinalInvoice = unit.Any(entry => entry.IsFinalInvoice),
+                HasReturns = unit.Any(entry => entry.HasReturns),
+                Periods = [.. unit.Select(entry => new InvoiceLinePeriodInput(null, order.OrderId, item.Id, entry.RentAccountLineId, entry.Period, entry.Quantity, entry.DateFrom, entry.DateTo, entry.IsFinalInvoice))],
             };
             firstRent ??= line;
-            lines.Add(new Line(key, edit?.IsSelected ?? true, edit is null ? line : Apply(line, edit, isForeign, rate, rentPeriod: period), item.Number));
+            lines.Add(new Line(key, edit?.IsSelected ?? true, edit is null ? line : Apply(line, edit, isForeign, rate, rentPeriods: unit), item.Number));
         }
 
         // Gebühren des Auftrags (Artikelgruppe der Art 4, etwa die Versicherung) auf jeder Serienrechnung
@@ -955,7 +1029,7 @@ public sealed class SeriesProposalBuilder(
                 DateFrom = firstRent.DateFrom,
                 DateTo = firstRent.DateTo,
             };
-            lines.Add(new Line(key, edit?.IsSelected ?? true, edit is null ? line : Apply(line, edit, isForeign, rate, rentPeriod: null), item.Number));
+            lines.Add(new Line(key, edit?.IsSelected ?? true, edit is null ? line : Apply(line, edit, isForeign, rate, rentPeriods: null), item.Number));
         }
 
         // Positionen von Hand (Dialog «Neue Rechnungsposition erstellen», R-27).
@@ -985,14 +1059,15 @@ public sealed class SeriesProposalBuilder(
                 LedgerAccountId = item.LedgerAccountId,
                 VatCodeId = vatCodeId,
             };
-            lines.Add(new Line(edit.Key, edit.IsSelected, Apply(line, edit, isForeign, rate, rentPeriod: null), item.Number));
+            lines.Add(new Line(edit.Key, edit.IsSelected, Apply(line, edit, isForeign, rate, rentPeriods: null), item.Number));
         }
 
         return lines;
     }
 
     /// <summary>Legt die Eingaben der Maske über eine Zeile: nur die Felder, die R-83 änderbar nennt.</summary>
-    private static InvoiceLineInput Apply(InvoiceLineInput line, SeriesLineInput edit, bool isForeign, decimal rate, RentPeriodLine? rentPeriod)
+    /// <param name="rentPeriods">Die Perioden einer Mietzeile (eine, mit Festpreis auch mehrere), sonst <c>null</c>.</param>
+    private static InvoiceLineInput Apply(InvoiceLineInput line, SeriesLineInput edit, bool isForeign, decimal rate, IReadOnlyList<RentPeriodLine>? rentPeriods)
     {
         var entered = Math.Max(0m, MoneyRounding.Round2(edit.UnitPrice));
         var foreignLeads = edit.IsPriceForeign && isForeign;
@@ -1000,7 +1075,7 @@ public sealed class SeriesProposalBuilder(
         var priceForeign = foreignLeads ? entered : isForeign ? CurrencyConversion.ToForeign(entered, rate) : entered;
         var quantity = MoneyRounding.Round2(edit.Quantity);
         var factor = MoneyRounding.Round2(edit.Factor);
-        var isRent = rentPeriod is not null;
+        var isRent = rentPeriods is { Count: > 0 };
         var dateFrom = isRent ? edit.DateFrom ?? line.DateFrom : line.DateFrom;
         var dateTo = isRent ? edit.DateTo ?? line.DateTo : line.DateTo;
         if (dateFrom is not null && dateTo is not null && dateTo < dateFrom)
@@ -1023,10 +1098,57 @@ public sealed class SeriesProposalBuilder(
             DateTo = dateTo,
             IsFinalInvoice = isRent && edit.IsFinalInvoice,
             TextBlock = RichText.Sanitize(edit.TextBlock),
-            Periods = rentPeriod is null
-                ? line.Periods
-                : [new InvoiceLinePeriodInput(null, line.OrderId, line.ItemId, rentPeriod.RentAccountLineId, factor, quantity, dateFrom ?? rentPeriod.DateFrom, dateTo ?? rentPeriod.DateTo, edit.IsFinalInvoice)],
+            Periods = isRent ? RentPeriodsOf(line, rentPeriods!, factor, quantity, dateFrom, dateTo, edit.IsFinalInvoice) : line.Periods,
         };
+    }
+
+    /// <summary>
+    /// Die Perioden einer Mietzeile nach der Eingabe der Maske. Ohne Festpreis eine Periode mit Stunden/Periode, Menge und
+    /// Zeitraum der Zeile (Original <c>usp_INVO_SaveInvoice.sql:1005-1011</c>). Mit «Festpreis je Periode» (Reg. C-091) ist
+    /// die Menge der Zeile 1 (RentFixedPrice), die Perioden behalten die tatsächliche Menge: Sind Stunden/Periode und
+    /// Zeitraum unverändert, bleiben die Perioden der Position, wie das Mietkonto sie geliefert hat; sonst eine Periode
+    /// mit der Eingabe und dem höchsten Bestand (R-35).
+    /// </summary>
+    private static List<InvoiceLinePeriodInput> RentPeriodsOf(
+        InvoiceLineInput line,
+        IReadOnlyList<RentPeriodLine> rentPeriods,
+        decimal factor,
+        decimal quantity,
+        DateOnly? dateFrom,
+        DateOnly? dateTo,
+        bool isFinalInvoice)
+    {
+        var first = rentPeriods[0];
+        var from = first.DateFrom;
+        var to = rentPeriods.Max(period => period.DateTo);
+        if (first.FixedPricePerPeriod is null)
+        {
+            return [new InvoiceLinePeriodInput(null, line.OrderId, line.ItemId, first.RentAccountLineId, factor, quantity, dateFrom ?? from, dateTo ?? to, isFinalInvoice)];
+        }
+
+        var unchanged = rentPeriods.Count > 1
+            && factor == rentPeriods.Sum(period => period.Period)
+            && (dateFrom ?? from) == from
+            && (dateTo ?? to) == to;
+        if (unchanged)
+        {
+            // «Abschlussrechnung» gehört zur letzten Periode, der mit dem Mietende (R-34).
+            return
+            [
+                .. rentPeriods.Select((period, index) => new InvoiceLinePeriodInput(
+                    null,
+                    line.OrderId,
+                    line.ItemId,
+                    period.RentAccountLineId,
+                    period.Period,
+                    period.Quantity,
+                    period.DateFrom,
+                    period.DateTo,
+                    index == rentPeriods.Count - 1 && isFinalInvoice)),
+            ];
+        }
+
+        return [new InvoiceLinePeriodInput(null, line.OrderId, line.ItemId, first.RentAccountLineId, factor, rentPeriods.Max(period => period.Quantity), dateFrom ?? from, dateTo ?? to, isFinalInvoice)];
     }
 
     // ---- Abbildung auf die Datensätze der Maske ---------------------------------------------------

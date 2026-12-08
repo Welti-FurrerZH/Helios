@@ -82,6 +82,9 @@ public sealed record RentOverviewRowDto(
     decimal Balance);
 
 /// <summary>Eine Position des Kontos mit den Aktionen, die der Benutzer auf ihr ausführen darf.</summary>
+/// <param name="IsWarehouseRent">Lagermiete: Periode ist der Monat (sonst der Halbmonat, C-078).</param>
+/// <param name="FixedPricePerPeriod">«Festpreis je Periode» in CHF (Reg. C-091); <c>null</c> = Menge × Preis.</param>
+/// <param name="CanSetFixedPrice">Recht <c>manage</c> und offene Position: Festpreis setzen oder entfernen.</param>
 public sealed record RentLineDto(
     Guid Id,
     uint Version,
@@ -103,7 +106,10 @@ public sealed record RentLineDto(
     bool CanClose,
     bool CanOpen,
     bool CanSell,
-    bool CanBook);
+    bool CanBook,
+    bool IsWarehouseRent,
+    decimal? FixedPricePerPeriod,
+    bool CanSetFixedPrice);
 
 /// <summary>Journal einer Position (R-25, alle Buchungen, F-02); <c>GET lines/{id}/journal</c>.</summary>
 public sealed record ListRentJournal(Guid LineId) : IQuery<IReadOnlyList<RentJournalEntryDto>>;
@@ -131,6 +137,12 @@ public sealed record CloseRentLine(Guid LineId, uint ExpectedVersion) : ICommand
 /// <summary>«Konto öffnen» (R-12, R-13); <c>POST lines/{id}/open</c>.</summary>
 public sealed record ReopenRentLine(Guid LineId, uint ExpectedVersion) : ICommand;
 
+/// <summary>
+/// «Festpreis je Periode» setzen oder mit <c>null</c> entfernen (Reg. C-091); <c>PUT lines/{id}/fixed-price</c>.
+/// </summary>
+/// <param name="FixedPricePerPeriod">CHF je Periode (Lagermiete Monat = 1, Mietartikel Halbmonat = 0.5); <c>null</c> = entfernen.</param>
+public sealed record SetRentLineFixedPrice(Guid LineId, uint ExpectedVersion, decimal? FixedPricePerPeriod) : ICommand;
+
 /// <summary>«Offener Saldo Verkauf» (R-14 bis R-19); liefert die Id der Verkaufsposition; <c>POST lines/{id}/sale</c>.</summary>
 public sealed record SellRentBalance(Guid LineId, uint ExpectedVersion) : ICommand<Guid>;
 
@@ -150,7 +162,7 @@ public sealed record GetRentalCapabilities : IQuery<RentalCapabilitiesDto>;
 /// <param name="Invoices">Rechnung angeschlossen («fakturiert bis»).</param>
 /// <param name="SerialNumbers">Seriennummern im Lager (R-72).</param>
 /// <param name="CanEdit">Recht <c>warehouse.rentaccounts.edit</c> (Verkauf).</param>
-/// <param name="CanManage">Recht <c>warehouse.rentaccounts.manage</c> (Buchung, schliessen, öffnen).</param>
+/// <param name="CanManage">Recht <c>warehouse.rentaccounts.manage</c> (Buchung, schliessen, öffnen, Festpreis je Periode).</param>
 /// <param name="IsAdministrator">Bereich der Suche frei wählbar.</param>
 /// <param name="DefaultDepartmentId">Bereich des Benutzers (Vorgabe der Suche).</param>
 /// <param name="MaxSelection">Höchstens so viele Zeilen laden «Ok» und der Druck (Einstellung <c>MaxSelection</c>, R-25).</param>

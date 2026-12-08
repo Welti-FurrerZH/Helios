@@ -92,6 +92,8 @@ internal sealed class CustomerGoodConfiguration : IEntityTypeConfiguration<Custo
 
     /// <summary>Güter einer Lagermiete-Zeile (R-KL-16).</summary>
     public const string LineIndexName = "ix_customer_goods_rent_account_line";
+    public const string OwnerSearchIndexName = "ix_customer_goods_owner_trgm";
+    public const string DescriptionSearchIndexName = "ix_customer_goods_description_trgm";
 
     public const string LocationFilter = "location_id IS NOT NULL";
 
@@ -132,6 +134,16 @@ internal sealed class CustomerGoodConfiguration : IEntityTypeConfiguration<Custo
 
         // Etiketten-Nr. je Kunde (A-KL-16, kein eindeutiger Index: übernommene Doppel bleiben) und Liste je Kunde (R-KL-34).
         builder.HasIndex(good => new { good.TenantId, good.CustomerId, good.LabelNumber });
+
+        // Teilwortsuche (ILIKE '%…%') nach Eigentümer und Bezeichnung: Trigramm-Indizes (Lager-Welle W3, KS/KG).
+        builder.HasIndex(good => good.Owner, OwnerSearchIndexName)
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops")
+            .HasFilter(CustomerStorageModelBuilding.NotDeletedFilter);
+        builder.HasIndex(good => good.Description, DescriptionSearchIndexName)
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops")
+            .HasFilter(CustomerStorageModelBuilding.NotDeletedFilter);
 
         builder.HasIndex(good => good.RentAccountLineId, LineIndexName).HasFilter(LineFilter);
         builder.HasIndex(good => good.LocationId, StoredAtIndexName).HasFilter(LocationFilter);

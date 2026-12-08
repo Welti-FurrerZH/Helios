@@ -1,4 +1,5 @@
 import { api, ApiError, type ApiErrorDetail } from '../../../lib/api'
+import { formatDossierNumber } from '../../project/dossiers/dossierApi'
 
 // Serienfakturierung (Original: Context «InvoiceSeries», `xsInvoiceSeriesManager`; Entwurf
 // docs/geschaeft/rechnung-entwurf.md 2.2, 4.15, 5.9). Die Oberfläche rechnet nichts selbst:
@@ -237,6 +238,8 @@ export interface SeriesProposalParams {
   periodEndDate: string
   vatCodeId: string
   responsibleUserId: string | null
+  /** Reg. C-093: Periodenende mehr als 12 Monate voraus bestätigt; der Server prüft es bei jedem Aufruf. */
+  confirmAdvanceBilling?: boolean
 }
 
 export interface SeriesSearchParams {
@@ -297,7 +300,13 @@ function queryOf(values: Record<string, string | number | boolean | null | undef
 }
 
 const proposalQuery = (params: SeriesProposalParams): string =>
-  queryOf({ dossierId: params.dossierId, periodEndDate: params.periodEndDate, vatCodeId: params.vatCodeId, responsibleUserId: params.responsibleUserId })
+  queryOf({
+    dossierId: params.dossierId,
+    periodEndDate: params.periodEndDate,
+    vatCodeId: params.vatCodeId,
+    responsibleUserId: params.responsibleUserId,
+    confirmAdvanceBilling: params.confirmAdvanceBilling === true ? true : undefined,
+  })
 
 export const seriesApi = {
   capabilities: () => api<SeriesCapabilities>(`${base}/capabilities`),
@@ -307,13 +316,13 @@ export const seriesApi = {
 
   /** Rechnet eine Rechnung des Vorschlags mit den Eingaben der Maske neu; speichert nichts. */
   calculate: (params: SeriesProposalParams, invoice: SeriesInvoiceInput) =>
-    api<SeriesInvoice>(`${base}/calculate`, { method: 'POST', body: { ...params, invoice } }),
+    api<SeriesInvoice>(`${base}/calculate`, { method: 'POST', body: { ...params, confirmAdvanceBilling: params.confirmAdvanceBilling === true, invoice } }),
 
   /** Speichert die angekreuzten Rechnungen, jede für sich; das Ergebnis nennt je Rechnung Erfolg oder Grund. */
   save: (runId: string | null, version: number | null, params: SeriesProposalParams, invoices: SeriesInvoiceInput[]) =>
     api<SeriesRunResult>(runId === null ? base : `${base}/${runId}`, {
       method: runId === null ? 'POST' : 'PUT',
-      body: { expectedVersion: version, ...params, invoices },
+      body: { expectedVersion: version, ...params, confirmAdvanceBilling: params.confirmAdvanceBilling === true, invoices },
     }),
 
   /** Schliesst jede gespeicherte Rechnung des Laufs einzeln ab; wiederholbar. */
@@ -387,9 +396,9 @@ const amountFormat = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, 
 /** Betrag mit zwei Stellen und Tausendertrennung («1’234.50»). */
 export const formatAmount = (value: number): string => amountFormat.format(value)
 
-/** Dossier-Nr. mit Punkten («1.500.001»), wie sie Dossier und Rechnung zeigen. */
+/** Dossier-Nr. in der Schreibweise aller Masken («226.11.04.003», wie `udf_PROJ_FormatProjectNo`). */
 export function formatDossierNo(value: number | null | undefined): string {
-  return value === null || value === undefined || value === 0 ? '' : String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return formatDossierNumber(value ?? null)
 }
 
 /** Zahl aus einer Eingabe («1'234.5», «12,5»); `null`, wenn sie keine Zahl ist. */

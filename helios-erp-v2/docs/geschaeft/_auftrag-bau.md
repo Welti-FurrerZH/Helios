@@ -377,6 +377,73 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
   LB und LD in `WarehousePage.tsx` setzt der Koordinator.
 - Bewusst nicht geändert: Die Suche des Administrators ohne Kriterium im Mietkonto bleibt gesperrt (MM, Punkt 4).
 
+### Stand nach Lager-Welle W3 und den Mietkorrekturen (08.12.2026)
+
+- Gebaut, je Paket nachgeprüft und nachgebessert, zusammengeführt: LB Lagerbuchungen (Reiter «Artikel-Lagerung» der
+  Maske «Lager»: einlagern, auslagern, umlagern, Mietartikel Rücknahme, Buchungsbeleg), LD Lagerdruck (Dialog «Drucken»
+  mit Lagerjournal, Artikel Kontoblatt, Artikel Lagerbestand, Mietartikelbestellungen, Verkaufsartikelbestellung,
+  Lagerfach Etiketten), KV Kundenlager-Verbund und -Übernahme (Befehl `customer-goods`), KS Kundenlager-Server
+  (`api/v1/warehouse/customer-storage`, Listen 1–3 und 12), KG Güter und Korrektur (`api/v1/warehouse/goods`,
+  `goods-corrections`), PZ Zulieferungen Materialschein (`IPdfMerger`, Artikel des leeren Materialscheins).
+  Register A-124 bis A-129.
+- Mietkorrekturen vor dem ersten Versand, alle gebaut und geprüft: Übernahmefehler A–D (Perioden ohne Datum,
+  «fakturiert bis» in der Zelle, Entwürfe in «fakturiert bis», Periodenzahl aus dem Faktor), Paket PE (verwaiste
+  Perioden den Mietpositionen zuordnen, `invoices --orphan-details <datei.csv>`, A-131), C-091 Festpreis je Periode
+  (Spalte `fixed_price_per_period`, Dialog «Festpreis» im Mietkonto), C-092 Paket ST (eine definitive, in Helios
+  gebuchte Storno-Gutschrift gibt die Perioden unveränderter Abschriften frei; Warnung bei Lücke), C-093 Paket VF
+  (Vorausfakturierung bis heute + 12 Monate, darüber Rückfrage; Obergrenze 31.12.2099; gilt für Serie, «Etappe
+  ankreuzen» und das Speichern der Einzelrechnung). R-86 der Serie rechnet wie die Sperre beim Speichern (A-130).
+- Vom Koordinator eingetragen: `AddWarehouseBookings`, `AddCustomerStorageScreenReads`, `AddCustomerGoodsReads` in
+  `Warehouse.Infrastructure/DependencyInjection.cs`; die Adapter für Auftrag (P-L1), Bedarf (P-L5) und
+  `AddWarehouseCustomerStorageIntegration` in `WarehouseIntegrationRegistration.cs`; `IPdfMerger` in
+  `PrintingServiceCollectionExtensions.cs`; Reiter «Artikel-Lagerung» und «Drucken» in `WarehousePage.tsx`; Befehl
+  `customer-goods` in `tools/Helios.LegacyImport/Program.cs`; `ConfirmAdvanceBilling` beim Speichern der
+  Einzelrechnung (`InvoiceDraftWriter`, `InvoicesController`, `invoiceApi.ts`, `InvoicePage.tsx`).
+- Migration `WarehouseRentFixedPriceAndGoodsSearch`: Erweiterung `pg_trgm`, Spalte
+  `warehouse.rent_account_lines.fixed_price_per_period numeric(18,2)`, Indizes `ix_customer_goods_description_trgm`
+  und `ix_customer_goods_owner_trgm` (gin, nur nicht gelöschte Güter) für die Textsuche R-KL-34.
+- Tests: 10'031 grün (ganze Lösung), Typprüfung der Oberfläche grün. Neu: `scripts/test-postgres.ps1` lässt die Tests
+  mit `[PostgresFact]` gegen die lokale PostgreSQL laufen (Abfragen der Sperre gegen Doppelfaktura mit 13 Fällen, in
+  einer zurückgerollten Transaktion); im normalen Lauf sind sie übersprungen.
+- Browser (08.12.2026): «Lager» mit Reiter «Artikel-Lagerung» und Dialog «Drucken» (Lagerjournal als PDF erzeugt),
+  Mietkonto mit «Festpreis» (gesetzt und wieder entfernt), Serienfakturierung mit Rückfrage bei Periodenende über
+  12 Monaten (ohne Bestätigung abgelehnt, mit Bestätigung gerechnet, über 2099 abgelehnt), Vorschlag bis 31.12.2026
+  nachgerechnet, Maske «Rechnung» lädt. Gefunden und behoben: Die Dossiersuche im Dialog «Neue Serie» fand eine
+  Nummer in der Schreibweise mit Punkten nicht; die Serienmaske zeigte die Dossier-Nr. als «2.261.103.101» statt
+  «226.11.03.101»; ein langer Dossiername machte den Dialog breiter als sein Rahmen.
+- Übernahme in die Entwicklungsdatenbank (08.12.2026):
+  - `customer-goods`: 243'409 Quellzeilen (125'880 Güter, 117'529 Journalzeilen), 238'825 übernommen, zweiter Lauf
+    ohne Änderung. Zähler der Güter auf 142'461. Hinweise: 26 Güter mit `intRentAccountDID` ohne Mietposition, 76
+    Journalzeilen ohne Gut, 6'724 doppelte Etikettennummern je Kunde (belassen), 100 Güter «am Lager» ohne Bestand,
+    412 Lagerpositionen mit mehreren Zeilen der Art 2. **128 Güter am Lager mit Bestand haben keine gültige
+    Lagermiet-Position**: vor der Schlussübernahme im Altsystem bereinigen.
+  - `invoices --orphan-details`: 1'906 Rechnungen nachgeführt, 2'330 verwaiste Perioden zugeordnet. Nicht zugeordnet:
+    8'412 Rechnung vor dem Stichjahr, 90 Rechnung fehlt im Export, 17 Rechnung gelöscht, 1'492 mehrdeutig (mehrere
+    verwaiste Perioden einer Position auf einer Zeile), 241 mehrdeutig (mehrere Zeilen), 209 ohne passende Zeile,
+    8 überholt. Zur Abklärung im Fachbereich: 183 Perioden übernommener Entwürfe sperren ihre Zeit nicht («Zeit nicht
+    gesperrt»), 19 Entwurfsperioden überschneiden eine verbuchte Periode.
+  - `rent-accounts` (58 neu, 1'017 nachgeführt), `rent-journal` (Export vom 08.12.: 1'617'809 Zeilen, 1'334 neu,
+    387 Schlüssel ohne Position im neuen System), `rent-links` (2'388 nachgeführt, 37 Schlüssel ohne Position).
+    Die Periodenprüfung danach ergibt dieselben Zahlen.
+  - `rent-period-check`: 900 von 8'490 Perioden weichen ab. Regel C-078: +6'617.75 Einheiten, +188'615.52 CHF (667
+    von 8'026 Rechnungszeilen; Lagermiete +178'359.67, Mietartikel +10'255.85; Serie +135'607.55, Einzelrechnung
+    +53'007.97). Altdaten −45'764.50 Einheiten / +23'843.30 CHF (51 Zeilen mit negativem Saldo, 44 mit von Hand
+    gesetztem Faktor), Vergleich und Messung −7'276.00 / −91'449.10, Entwürfe +1'747.50 / +26'503.38, Perioden ohne
+    Datum −256.00 / −3'883.25. 77 Lücken an 45 Positionen (+85'110.60 CHF, nicht in der Summe), 74 Zeiten nur von
+    einem Entwurf gedeckt (+76'003.10 CHF). Einzelheiten in `output/analysis/mietperioden/` (nicht im Git).
+  - Die Entwicklungsdatenbank ist ein gemischter Stand: Stammdaten 12.11., Dossiers und Aufträge 25./26.11.,
+    Rechnungen 26.11., Lager, Mietkonti, Mietjournal und Güter 08.12.2026. Mietpositionen an Aufträgen nach dem
+    26.11. fehlen darum zum Teil (Übernahme `rent-accounts` meldet sie). Vor der Abnahme: Generalprobe mit einem
+    Export aller Tabellen am selben Tag.
+- W3-Nachzug (zusammen mit W4): LD Bereichsfilter des Lagerjournals über die Lagerhäuser
+  (`StockMovementFilter.WarehouseNames`, Pfadanfang von `FromPath`/`ToPath`; der Hinweis im Listenkopf entfällt) und
+  `FindOrderAsync(int orderNumber)`; KV Freigabe «am Lager ohne Mietposition» (`StoredWithoutLine`, Bereinigung im
+  Altsystem wie C-094); LB Versuchszähler an `stock_movements` für den Abgleich und Hinweis bei einer Valuta vor
+  «fakturiert bis».
+- Offen beim Auftraggeber: C-092 – genügt «unveränderte Abschrift» als Merkmal eines Stornos, oder braucht es ein
+  Kennzeichen «Storno»; VF – soll die Bestätigung der Vorausfakturierung im Rechnungsjournal stehen (heute nur im
+  Protokoll); PE – mehrdeutige Perioden (1'492 + 241) über gleichwertige Zeilen paaren; Serien Januar 2026.
+
 ## Muster für Ports, Ersatz-Umsetzung und Adapter (gebaut, verbindlich)
 
 Vorlage im Code: `src/Helios.Api/Integration/IntegrationRegistration.cs`,

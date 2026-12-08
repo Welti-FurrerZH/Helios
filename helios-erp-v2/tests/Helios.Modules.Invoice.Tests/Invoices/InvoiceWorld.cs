@@ -760,6 +760,17 @@ internal sealed class FakeRent : IInvoiceRentSource
     }
 
     public Task<bool?> HasOpenRentItemsAsync(Guid dossierId, CancellationToken cancellationToken) => Task.FromResult<bool?>(null);
+
+    /// <summary>Freigaben von Storno-Gutschriften (Reg. C-092, Paket ST): stornierte Rechnung und Perioden.</summary>
+    public List<(Guid InvoiceId, IReadOnlyCollection<ReleasedRentPeriod> Periods)> Releases { get; } = [];
+
+    public Result<RentReleaseOutcome> ReleaseResult { get; set; } = Result.Ok(RentReleaseOutcome.None);
+
+    public Task<Result<RentReleaseOutcome>> ReleaseCreditedAsync(Guid invoiceId, IReadOnlyCollection<ReleasedRentPeriod> periods, CancellationToken cancellationToken)
+    {
+        Releases.Add((invoiceId, periods));
+        return Task.FromResult(ReleaseResult);
+    }
 }
 
 /// <summary>Lesesicht im Speicher: liefert, was der Test hineinlegt, und merkt sich den letzten Filter.</summary>

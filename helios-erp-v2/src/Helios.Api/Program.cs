@@ -66,6 +66,8 @@ builder.Services.AddFinanceInfrastructure(postgres);
 builder.Services.AddItemInfrastructure(postgres);
 builder.Services.AddAddressInfrastructure(postgres);
 builder.Services.AddEmployeeInfrastructure(postgres);
+// Reihenfolge: Lager (hier) vor Auftrag (AddOrderInfrastructure). Die Befehlsklammer speichert die Kontexte in
+// der Folge der Registrierung; die Lagerbuchung verlässt sich darauf (Register A-124, Test WarehouseSaveOrderTests).
 builder.Services.AddWarehouseInfrastructure(postgres);
 builder.Services.AddDispositionInfrastructure(postgres);
 builder.Services.AddInvoiceInfrastructure(postgres);

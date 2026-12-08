@@ -133,6 +133,12 @@ export interface RentLine {
   canOpen: boolean
   canSell: boolean
   canBook: boolean
+  /** Lagermiete: eine Periode ist ein Monat; sonst zählt ein Halbmonat 0.5 Perioden (C-078). */
+  isWarehouseRent: boolean
+  /** «Festpreis je Periode» in CHF (Reg. C-091): verrechnet wird Festpreis × Perioden; `null` = Menge × Preis. */
+  fixedPricePerPeriod: number | null
+  /** Recht «Mietkonto verwalten» und offene Position: Festpreis setzen oder entfernen. */
+  canSetFixedPrice: boolean
 }
 
 export interface RentAccountView {
@@ -167,6 +173,9 @@ export const rentJournalTextMaxLength = 1000
  * und prüft die Länge des ganzen Texts.
  */
 export const rentBookingTextMaxLength = rentJournalTextMaxLength - 'Rücknahme: '.length
+
+/** Höchster «Festpreis je Periode» (Server: `RentalValues.FixedPriceMax`). */
+export const rentFixedPriceMax = 99_999_999.99
 
 /** Dialog «Güter» (Buchung). */
 export interface RentBookingInput {

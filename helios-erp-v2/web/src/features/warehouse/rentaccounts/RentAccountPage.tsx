@@ -35,6 +35,7 @@ import { formatDossierNumber } from '../../project/dossiers/dossierApi'
 import {
   fetchRentAccountPdf,
   formatRentDate,
+  formatRentMoney,
   formatRentQuantity,
   formatRentTime,
   rentAccountApi,
@@ -46,18 +47,19 @@ import {
 } from './rentAccountApi'
 import { rentMoveTypeLabels, rentMoveTypeShort, type RentBookingInput, type RentJournalEntry, type RentLine, type RentOverviewRow, type RentSelectionKey } from './rentAccountTypes'
 import { RentBookingDialog } from './RentBookingDialog'
+import { RentFixedPriceDialog } from './RentFixedPriceDialog'
 import { RentSaleConfirmDialog } from './RentSaleConfirmDialog'
 import { emptyRentSearchForm, RentSearchDialog, type RentSearchForm } from './RentSearchDialog'
 
 // Maske «Mietkonto» (Menüschlüssel `RentAccount`; Original `RentAccount.resolved.xml`; Entwurf Mietkonto 2.7, 8.5 «M2»).
 // Wie im Original drei Bereiche untereinander (14 % / 26 % / 60 %): oben die Übersicht je Auftrag und Artikel,
 // in der Mitte «Mietkonto Detail» mit den Positionen und «Konto schliessen», «Konto öffnen», «Offener Saldo
-// Verkauf», unten «Mietkonto Journal» der gewählten Position mit «Buchung». Rechts in der Werkzeugleiste
+// Verkauf» und «Festpreis» (Reg. C-091), unten «Mietkonto Journal» der gewählten Position mit «Buchung». Rechts in der Werkzeugleiste
 // blättert «Konto n von m» durch die geladenen Kundenkonten. Geladen wird über «Suchen» (F3). Nach jeder
 // Aktion liest die Maske die Auswahl neu; hat jemand die Position inzwischen geändert (409), bietet sie
 // «Neu laden» an. Rechte prüft der Server; die Schaltflächen folgen den Angaben je Position.
 
-type DialogKind = 'search' | 'booking' | 'sale' | 'print' | null
+type DialogKind = 'search' | 'booking' | 'sale' | 'fixedPrice' | 'print' | null
 
 /** Erzeugte PDF bleiben so lange gültig, damit der neue Reiter sie sicher fertig liest. */
 const revokeDelayMs = 60_000
@@ -172,9 +174,9 @@ export function RentAccountPage({ active, onDirtyChange, openScreen }: ScreenPro
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [active])
 
-  // Nicht gespeichert ist nur, was im Dialog «Buchung» steht; die Maske selbst hält keine Eingaben.
+  // Nicht gespeichert ist nur, was in den Dialogen «Buchung» und «Festpreis» steht; die Maske selbst hält keine Eingaben.
   useEffect(() => {
-    onDirtyChange?.(dialog === 'booking')
+    onDirtyChange?.(dialog === 'booking' || dialog === 'fixedPrice')
   }, [dialog, onDirtyChange])
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
@@ -247,6 +249,13 @@ export function RentAccountPage({ active, onDirtyChange, openScreen }: ScreenPro
 
   const book = async (input: RentBookingInput) => {
     if (selectedLine !== null && (await run(() => rentAccountApi.book(selectedLine.id, input), 'Die Buchung ist erfasst.', true))) {
+      setDialog(null)
+    }
+  }
+
+  const setFixedPrice = async (fixedPricePerPeriod: number | null) => {
+    const success = fixedPricePerPeriod === null ? 'Der Festpreis ist entfernt.' : 'Der Festpreis ist gespeichert.'
+    if (selectedLine !== null && (await run(() => rentAccountApi.setFixedPrice(selectedLine.id, selectedLine.version, fixedPricePerPeriod), success, true))) {
       setDialog(null)
     }
   }
@@ -496,6 +505,14 @@ export function RentAccountPage({ active, onDirtyChange, openScreen }: ScreenPro
               >
                 Offener Saldo Verkauf
               </Button>
+              <Button
+                size="sm"
+                onClick={() => openDialog('fixedPrice')}
+                disabled={lineBusy || selectedLine === null || !selectedLine.canSetFixedPrice}
+                title={!canManage ? 'Verlangt das Recht «Mietkonto verwalten».' : 'Festpreis je Periode einer offenen Position setzen oder entfernen.'}
+              >
+                Festpreis
+              </Button>
               <SearchInput
                 type="search"
                 aria-label="Positionen durchsuchen"
@@ -526,6 +543,9 @@ export function RentAccountPage({ active, onDirtyChange, openScreen }: ScreenPro
                 <Th numeric className="w-16">
                   Saldo
                 </Th>
+                <Th numeric className="w-24">
+                  Festpreis
+                </Th>
                 <Th className="w-24">Datum (Eingang)</Th>
                 <Th className="w-14">geschlossen</Th>
                 <Th className="w-24">CRE</Th>
@@ -550,6 +570,9 @@ export function RentAccountPage({ active, onDirtyChange, openScreen }: ScreenPro
                   <Td numeric>{formatRentQuantity(line.returnedQuantity)}</Td>
                   <Td numeric title={line.invoicedThrough === null ? undefined : `fakturiert bis ${formatDate(line.invoicedThrough)}`}>
                     {formatRentQuantity(line.balance)}
+                  </Td>
+                  <Td numeric title={line.fixedPricePerPeriod === null ? undefined : `CHF je Periode (${line.isWarehouseRent ? 'Monat' : 'Halbmonat = 0.5'})`}>
+                    {line.fixedPricePerPeriod === null ? '' : formatRentMoney(line.fixedPricePerPeriod)}
                   </Td>
                   <Td className="tabular-nums">{formatRentDate(line.enteredAt)}</Td>
                   <Td>{line.isClosed && <Icon name="check" size={14} title="geschlossen" />}</Td>
@@ -654,6 +677,15 @@ export function RentAccountPage({ active, onDirtyChange, openScreen }: ScreenPro
       )}
       {dialog === 'booking' && selectedLine !== null && (
         <RentBookingDialog line={selectedLine} busy={busy} failure={dialogFailure} onCancel={() => setDialog(null)} onConfirm={(input) => void book(input)} />
+      )}
+      {dialog === 'fixedPrice' && selectedLine !== null && (
+        <RentFixedPriceDialog
+          line={selectedLine}
+          busy={busy}
+          failure={dialogFailure}
+          onCancel={() => setDialog(null)}
+          onConfirm={(fixedPricePerPeriod) => void setFixedPrice(fixedPricePerPeriod)}
+        />
       )}
       {dialog === 'sale' && selectedLine !== null && (
         <RentSaleConfirmDialog line={selectedLine} busy={busy} failure={dialogFailure} onCancel={() => setDialog(null)} onConfirm={() => void sell()} />

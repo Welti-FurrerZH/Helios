@@ -176,6 +176,64 @@ public sealed class ReopenRentLineHandler(
     }
 }
 
+public sealed class SetRentLineFixedPriceValidator : AbstractValidator<SetRentLineFixedPrice>
+{
+    public SetRentLineFixedPriceValidator()
+    {
+        RuleFor(command => command.LineId).NotEmpty().WithMessage("Die Position ist ein Pflichtfeld.");
+        RuleFor(command => command.FixedPricePerPeriod)
+            .Must(price => price is not { } value || RentalValues.IsValidFixedPrice(value))
+            .WithMessage($"Der Festpreis je Periode darf nicht negativ sein, höchstens zwei Nachkommastellen haben und höchstens {RentalValues.FixedPriceMax} betragen.");
+    }
+}
+
+/// <summary>
+/// «Festpreis je Periode» setzen oder entfernen (Reg. C-091): nur auf einer offenen Position (sonst Meldung wie bei der
+/// Buchung); Menge, Rücknahme und Journal bleiben unverändert. Einzelrechnung und Serie lesen den Festpreis über die
+/// Periodenquelle (<c>ListOpenRentPeriods</c>). Recht <c>manage</c> wie «Buchung», Versionsmarke; nur Art «Miete» im
+/// Bereich des Benutzers (R-20, R-21).
+/// </summary>
+public sealed class SetRentLineFixedPriceHandler(
+    IRentAccountLineRepository lines,
+    IRentAccountReadStore store,
+    IWarehouseNames names,
+    ICurrentUser currentUser)
+    : ICommandHandler<SetRentLineFixedPrice>
+{
+    public async Task<Result> Handle(SetRentLineFixedPrice command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var access = RentalPermissions.EnsurePermission(currentUser, RentalPermissions.Manage);
+        if (access.IsFailed)
+        {
+            return access;
+        }
+
+        var loaded = await RentLineCommands.LoadAsync(new RentLineAccess(lines, store, names, currentUser), command.LineId, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
+        if (loaded.IsFailed)
+        {
+            return loaded.ToResult();
+        }
+
+        var line = loaded.Value;
+        if (!RentLineRules.CanSetFixedPrice(line))
+        {
+            return Result.Fail(RentLineCommands.LineClosed("Die Position ist geschlossen; ein Festpreis je Periode gilt nur für eine offene Position."));
+        }
+
+        try
+        {
+            line.SetFixedPricePerPeriod(command.FixedPricePerPeriod);
+        }
+        catch (DomainException exception)
+        {
+            return Result.Fail(RentalErrors.FromException(exception));
+        }
+
+        return Result.Ok();
+    }
+}
+
 /// <summary>
 /// «Offener Saldo Verkauf» (R-14 bis R-19): nur offene Position mit Saldo &gt; 0 (sonst Meldung, F-03, F-06);
 /// genau ein Verkaufsartikel (R-15); zuerst die Verkaufsposition im Auftrag (fremdes Schreiben vor dem eigenen,

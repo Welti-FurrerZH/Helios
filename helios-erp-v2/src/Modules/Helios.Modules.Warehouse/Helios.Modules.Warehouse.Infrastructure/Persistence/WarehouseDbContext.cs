@@ -18,4 +18,13 @@ public sealed class WarehouseDbContext(DbContextOptions<WarehouseDbContext> opti
     public const string MigrationsHistoryTable = "__ef_migrations_history";
 
     protected override string Schema => SchemaName;
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Teilwortsuche der Güter nach Eigentümer und Bezeichnung (Kundenlager 5.1 b, R-KL-20, R-KL-34):
+        // Trigramm-Indizes in CustomerGoodConfiguration.
+        modelBuilder.HasPostgresExtension("pg_trgm");
+    }
 }

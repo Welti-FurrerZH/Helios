@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Helios.Modules.Warehouse.Domain.Rental;
+using Helios.Modules.Warehouse.Domain.Rental.Rules;
 
 [assembly: InternalsVisibleTo("Helios.Modules.Warehouse.Tests")]
 
@@ -78,6 +79,110 @@ public static class RentLegacyValues
         decimal.Round(value, RentalValues.QuantityScale, MidpointRounding.AwayFromZero).ToString("0.00", CultureInfo.InvariantCulture);
 
     private static bool IsSet(DateTime? value) => value is { } date && date.Year > OrderLegacyValues.EmptyDateYear;
+}
+
+/// <summary>
+/// Was der Export zu «fakturiert bis» einer Position liefert (<c>exports/rent-accounts.tblCustRentAccountDetail.sql</c>;
+/// Prüfbericht Mietperioden, Abschnitt 4, Fehler A bis C).
+/// </summary>
+/// <param name="LastDateTo">Spätestes «bis» der verbuchten Perioden (mit Ersatzdatum, Fehler A und C).</param>
+/// <param name="LineDateFrom">Frühestes «von» dieser Position auf der Rechnungszeile, die <paramref name="LastDateTo"/> bestimmt.</param>
+/// <param name="LineFactor">Faktor dieser Rechnungszeile (<c>decHRPeriod</c>); leer, wenn die Zeile fehlt oder nicht zur Position gehört.</param>
+/// <param name="UnbookedLastDateTo">Spätestes «bis» auf Entwürfen und fehlenden oder gelöschten Rechnungen (zählt nicht).</param>
+public sealed record RentBilledThroughSource(
+    DateOnly? LastDateTo,
+    DateOnly? LineDateFrom,
+    decimal? LineFactor,
+    DateOnly? UnbookedLastDateTo);
+
+/// <summary>Das übernommene «fakturiert bis» einer Position und was daran auffällt.</summary>
+/// <param name="Value">Wert für <c>LegacyBilledThrough</c>.</param>
+/// <param name="IsMidCell">Das «bis» des Altsystems fällt nicht auf ein Zellende des Rasters (Fehler B).</param>
+/// <param name="MovedToCellEnd">Auf das Zellende gesetzt, weil die Rechnungszeile die Zelle abdeckt.</param>
+/// <param name="IsFarFuture">Mehr als <see cref="RentBilledThroughRules.FarFutureMonths"/> Monate nach dem Stichtag.</param>
+/// <param name="IsUnbookedLater">Ein Entwurf (oder eine fehlende bzw. gelöschte Rechnung) reicht weiter als <paramref name="Value"/>.</param>
+public sealed record RentBilledThroughResult(
+    DateOnly? Value,
+    bool IsMidCell,
+    bool MovedToCellEnd,
+    bool IsFarFuture,
+    bool IsUnbookedLater);
+
+/// <summary>
+/// «Fakturiert bis» einer übernommenen Position (<c>LegacyBilledThrough</c>, Entwurf Mietkonto 7.4, R-31) nach
+/// dem Prüfbericht Mietperioden, Abschnitt 4: Zellende (Fehler B), unplausible Zukunft, Entwurf mit späterem
+/// «bis» (Fehler C). Rein, ohne Bericht; die Befunde schreibt <c>RentAccountImportFlow</c>.
+/// </summary>
+public static class RentBilledThroughRules
+{
+    /// <summary>Ein «bis» mehr als so viele Monate nach dem Stichtag des Laufs ist unplausibel (Befund, Wert bleibt).</summary>
+    public const int FarFutureMonths = 24;
+
+    /// <param name="source">Angaben des Exports.</param>
+    /// <param name="grid">Raster der Position (Lagermiete Monat, sonst Halbmonat; R-33, Reg. C-078).</param>
+    /// <param name="keyDate">Stichtag des Laufs (Schweizer Tag).</param>
+    /// <remarks>
+    /// Ein «bis» mitten in einer Zelle wird nur dann auf das Zellende gesetzt, wenn der Faktor der
+    /// Rechnungszeile alle Zellen von ihrem «von» bis zur Zelle mit dem «bis» bezahlt
+    /// (<see cref="CoversCell"/>). Begründung: Helios beginnt nach «fakturiert bis» und zählt eine
+    /// angebrochene Zelle ganz (R-32, R-34). Bleibt ein mitten in der Zelle liegendes «bis» stehen, obwohl die
+    /// Zeile die Zelle bezahlt hat, fakturiert Helios die Zelle ein zweites Mal; das verhindert das Zellende.
+    /// Setzt man es dagegen ohne diesen Nachweis, behauptet die Übernahme eine Fakturierung, die die Daten
+    /// nicht zeigen: Das Altsystem setzte «bis» auf den Stichtag des Laufs (F-08), der Faktor ist oft von Hand
+    /// geändert oder gerundet, und der Rest der Zelle ginge still verloren. Ein doppelt fakturierter Rest ist
+    /// dagegen über den Befund vor dem ersten Lauf sichtbar und von Hand prüfbar. Darum gilt ohne Nachweis
+    /// der Wert des Altsystems.
+    /// </remarks>
+    public static RentBilledThroughResult Evaluate(RentBilledThroughSource source, RentGridKind grid, DateOnly keyDate)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var value = source.LastDateTo;
+        var isMidCell = false;
+        var moved = false;
+        if (value is { } billed && RentGrid.CellOf(billed, grid).End != billed)
+        {
+            isMidCell = true;
+            if (source.LineDateFrom is { } from && CoversCell(from, billed, source.LineFactor, grid))
+            {
+                value = RentGrid.CellOf(billed, grid).End;
+                moved = true;
+            }
+        }
+
+        var isFarFuture = value is { } result && result > keyDate.AddMonths(FarFutureMonths);
+        var isUnbookedLater = source.UnbookedLastDateTo is { } unbooked && (value is null || unbooked > value.Value);
+        return new RentBilledThroughResult(value, isMidCell, moved, isFarFuture, isUnbookedLater);
+    }
+
+    /// <summary>
+    /// Die Rechnungszeile hat die Zelle mit <paramref name="to"/> nachweislich ganz bezahlt: Ihr Faktor ist
+    /// mindestens die Summe der Zellen (0.5 je Halbmonat, 1 je Monat) von der Zelle mit <paramref name="from"/>
+    /// bis zur Zelle mit <paramref name="to"/>, jede angebrochene Zelle ganz gezählt wie in Helios (R-34).
+    /// Ohne Faktor, mit Faktor ≤ 0 oder mit «von» nach «bis» ist nichts nachgewiesen.
+    /// </summary>
+    public static bool CoversCell(DateOnly from, DateOnly to, decimal? factor, RentGridKind grid)
+    {
+        if (factor is not { } paid || paid <= 0m || from > to)
+        {
+            return false;
+        }
+
+        var unit = RentGrid.UnitOf(grid);
+        var needed = 0m;
+        var cell = RentGrid.CellOf(from, grid);
+        while (cell.Start <= to)
+        {
+            needed += unit;
+            if (needed > paid)
+            {
+                return false;
+            }
+
+            cell = RentGrid.CellOf(cell.End.AddDays(1), grid);
+        }
+
+        return true;
+    }
 }
 
 /// <summary>Ein Konto des Altsystems, das übernommen werden kann (Firma, Art, Kunde geprüft).</summary>

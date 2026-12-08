@@ -1,11 +1,14 @@
 using System.Globalization;
 using FluentResults;
+using FluentValidation;
 using Helios.Modules.Invoice.Application.Common;
 using Helios.Modules.Invoice.Application.Common.Ports;
+using Helios.Modules.Invoice.Application.Series;
 using Helios.Modules.Invoice.Domain.Invoices;
 using Helios.Shared.Application.Business;
 using Helios.Shared.Application.Messaging;
 using Helios.Shared.Domain.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Helios.Modules.Invoice.Application.Invoices;
 
@@ -34,7 +37,28 @@ public sealed record GetCreditNoteProposal(Guid SourceInvoiceId) : IQuery<Invoic
 public sealed record ListBillableTasksForInvoice(Guid DossierId, Guid? OrderId, Guid? InvoiceId) : IQuery<IReadOnlyList<InvoiceTaskDto>>;
 
 /// <summary>«Etappe ankreuzen» (R-15, 4.4): Vorschlag der Positionen. Recht: <c>invoice.invoices.edit</c>.</summary>
-public sealed record GetBillableLines(BillableLinesRequest Request) : IQuery<BillableLinesDto>;
+/// <param name="ConfirmAdvanceBilling">
+/// Reg. C-093: Mietperioden bis zu einem Periodenende mehr als 12 Monate voraus sind bestätigt; die
+/// Bestätigung gilt nur für diesen Aufruf (<see cref="AdvanceBilling"/>).
+/// </param>
+public sealed record GetBillableLines(BillableLinesRequest Request, bool ConfirmAdvanceBilling = false) : IQuery<BillableLinesDto>;
+
+/// <summary>
+/// Reg. C-093, Nachprüfung VF offen 4: Plausibilitätsgrenze des Periodenendes, auch mit Bestätigung. Ein Datum wie
+/// der 31.12.9999 liesse das Rechnen der Mietperioden scheitern; ein weites Datum rechnete je Position Zehntausende
+/// Perioden, und das Mietkonto rechnet, bevor die Grenze der Vorausfakturierung geprüft werden kann.
+/// </summary>
+public sealed class GetBillableLinesValidator : AbstractValidator<GetBillableLines>
+{
+    public GetBillableLinesValidator()
+    {
+        RuleFor(query => query.Request).NotNull();
+        RuleFor(query => query.Request.PeriodEndDate)
+            .LessThanOrEqualTo(AdvanceBilling.MaxPlausibleDate)
+            .WithMessage(AdvanceBilling.PeriodEndImplausibleMessage)
+            .When(query => query.Request is not null);
+    }
+}
 
 /// <summary>«Rechnen» ohne Speichern (5.3). Recht: <c>invoice.invoices.view</c>.</summary>
 public sealed record CalculateInvoice(InvoiceCalculationInput Input) : IQuery<InvoiceCalculationDto>;
@@ -382,7 +406,8 @@ public sealed class GetBillableLinesHandler(
     InvoiceComposer composer,
     InvoiceSettings settings,
     ICurrentUser currentUser,
-    IDateTimeProvider clock) : IQueryHandler<GetBillableLines, BillableLinesDto>
+    IDateTimeProvider clock,
+    ILogger<GetBillableLinesHandler>? logger = null) : IQueryHandler<GetBillableLines, BillableLinesDto>
 {
     public async Task<Result<BillableLinesDto>> Handle(GetBillableLines query, CancellationToken cancellationToken)
     {
@@ -434,10 +459,34 @@ public sealed class GetBillableLinesHandler(
             feedbackLines.AddRange(await feedback.GetServiceLinesAsync(chunk, invoiceId, cancellationToken).ConfigureAwait(false));
         }
 
+        var periodEnd = request.PeriodEndDate ?? today;
         var rentLines = rent.IsAvailable
-            ? await rent.ListOpenPeriodsAsync(request.DossierId, [.. orderHeaders.Keys], request.PeriodEndDate ?? today, cancellationToken)
+            ? await rent.ListOpenPeriodsAsync(request.DossierId, [.. orderHeaders.Keys], periodEnd, cancellationToken)
                 .ConfigureAwait(false)
             : [];
+
+        // Reg. C-093: Bringt der Vorschlag Mietperioden, darf das Periodenende höchstens 12 Monate voraus liegen,
+        // sonst nur mit Bestätigung dieses Aufrufs. Das Lesen beim Mietkonto hat keine Nebenwirkung (R-38).
+        if (rentLines.Any(line => line.TaskId is { } rentTaskId && taskDates.ContainsKey(rentTaskId)))
+        {
+            var advance = AdvanceBilling.Check(periodEnd, today, query.ConfirmAdvanceBilling);
+            if (advance.IsFailed)
+            {
+                return Result.Fail(advance.Errors);
+            }
+
+            // Nachprüfung VF, offen 6: Die Bestätigung der Einzelrechnung steht im Protokoll (wer, wann, bis wann).
+            if (query.ConfirmAdvanceBilling && AdvanceBilling.IsBeyondLimit(periodEnd, today))
+            {
+                logger?.LogInformation(
+                    "Rechnung {InvoiceId}: Vorausfakturierung über {Months} Monate bestätigt von Benutzer {UserId}: Dossier {DossierId}, Periodenende {PeriodEnd}.",
+                    invoiceId,
+                    AdvanceBilling.MaxMonthsAhead,
+                    currentUser.Id?.Value,
+                    request.DossierId,
+                    AdvanceBilling.Date(periodEnd));
+            }
+        }
 
         // «Rabattberechtigt» und «Pauschalpreis» einer Rückmeldezeile ohne Auftragsposition kommen aus
         // dem Artikel (Original :415-416); die Bezeichnung liest das Zusammenstellen in der Sprache der Rechnung.
@@ -466,11 +515,15 @@ public sealed class GetBillableLinesHandler(
         var customer = InvoiceSupport.NonEmpty(request.CustomerId) is { } customerId
             ? await customers.GetAsync(customerId, cancellationToken).ConfigureAwait(false)
             : null;
+        // Reg. C-091: Eine Zeile mit «Festpreis je Periode» trägt ihren Preis schon (RentFixedPrice); auch 0 ist gewollt.
+        var fixedPriceLineIds = RentFixedPrice.LineIds(rentLines);
         var priced = new List<InvoiceLineInput>(proposed.Count);
         var prices = new Dictionary<(Guid ItemId, Guid? PriceListId), decimal?>();
         foreach (var line in proposed)
         {
-            if (line.UnitPrice != 0m || line.ItemId == Guid.Empty)
+            if (line.UnitPrice != 0m
+                || line.ItemId == Guid.Empty
+                || RentFixedPrice.IsFixed(line.Periods?.Select(period => period.RentAccountLineId), fixedPriceLineIds))
             {
                 priced.Add(line);
                 continue;
@@ -508,7 +561,8 @@ public sealed class GetBillableLinesHandler(
         }
 
         warnings.AddRange(composed.Value.Warnings);
-        if (composed.Value.Lines.Any(line => line.UnitPrice == 0m))
+        if (composed.Value.Lines.Any(line =>
+                line.UnitPrice == 0m && !RentFixedPrice.IsFixed(line.Periods.Select(period => period.RentAccountLineId), fixedPriceLineIds)))
         {
             warnings.Add("Für mindestens eine Position ist kein Preis erfasst.");
         }

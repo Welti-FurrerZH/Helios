@@ -8,7 +8,8 @@ namespace Helios.Api.Integration.Invoice.Rental;
 /// <summary>
 /// Adapter des Ports <see cref="IInvoiceRentSource"/> (P-R10, Rechnung → Mietkonto; Gesamtplan 3.6): offene
 /// Perioden über <see cref="ListOpenRentPeriods"/>, Nachmeldung über <see cref="ConfirmRentInvoiced"/>,
-/// offene Mietartikel über <see cref="GetDossierRentFacts"/>. Eine Fachregel enthält er nicht.
+/// offene Mietartikel über <see cref="GetDossierRentFacts"/>, Freigabe einer Storno-Gutschrift (Reg. C-092) über
+/// <see cref="ReleaseRentInvoiced"/>. Eine Fachregel enthält er nicht.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,8 +18,9 @@ namespace Helios.Api.Integration.Invoice.Rental;
 /// mit einer Ausnahme ab (<see cref="InvoiceIntegrationFailure"/>), statt still «keine Perioden» zu melden.
 /// </para>
 /// <para>
-/// Die Nachmeldung reicht Fehler unverändert zurück und ist wiederholbar (ME R-41). Offene Mietartikel sind
-/// bei einem Fehler «unbekannt» (<c>null</c>).
+/// Nachmeldung und Freigabe reichen Fehler unverändert zurück und sind wiederholbar (ME R-41, Reg. C-092); beide
+/// schicken alle Perioden in einem Aufruf, das Mietkonto liest die Positionen in Teilen zu 200. Offene Mietartikel
+/// sind bei einem Fehler «unbekannt» (<c>null</c>).
 /// </para>
 /// </remarks>
 internal sealed class InvoiceRentSourceAdapter(ISender sender) : IInvoiceRentSource
@@ -57,7 +59,8 @@ internal sealed class InvoiceRentSourceAdapter(ISender sender) : IInvoiceRentSou
                 period.DateFrom,
                 period.DateTo,
                 period.IsFinalInvoice,
-                period.HasReturns)));
+                period.HasReturns,
+                period.FixedPricePerPeriod)));
         }
 
         return result;
@@ -89,5 +92,27 @@ internal sealed class InvoiceRentSourceAdapter(ISender sender) : IInvoiceRentSou
     {
         var facts = await sender.Send(new GetDossierRentFacts(dossierId), cancellationToken);
         return facts.IsSuccess ? facts.Value.HasOpenRentItems : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<RentReleaseOutcome>> ReleaseCreditedAsync(Guid invoiceId, IReadOnlyCollection<ReleasedRentPeriod> periods, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(periods);
+
+        var released = await sender.Send(
+            new ReleaseRentInvoiced(
+                invoiceId,
+                [
+                    .. periods.Select(period => new RentReleasedPeriodInput(
+                        period.RentAccountLineId,
+                        period.DateFrom,
+                        period.DateTo,
+                        period.InvoiceId,
+                        period.IsLegacyBooked)),
+                ]),
+            cancellationToken);
+        return released.IsFailed
+            ? Result.Fail<RentReleaseOutcome>(released.Errors)
+            : Result.Ok(new RentReleaseOutcome(released.Value.ChangedLineCount, released.Value.StillBilledCount));
     }
 }

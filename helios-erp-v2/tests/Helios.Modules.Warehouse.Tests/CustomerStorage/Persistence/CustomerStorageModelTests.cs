@@ -94,7 +94,16 @@ public sealed class CustomerStorageModelTests
         Index(goods, "location_id").GetFilter().Should().Be("location_id IS NOT NULL");
         Index(goods, "tenant_id", "legacy_id").IsUnique.Should().BeTrue();
         Index(goods, "tenant_id", "legacy_id").GetFilter().Should().Be("legacy_id IS NOT NULL");
-        goods.GetIndexes().Should().HaveCount(5);
+        // Teilwortsuche nach Eigentümer und Bezeichnung (R-KL-20, R-KL-34): Trigramm-Indizes, nur nicht gelöschte Güter.
+        foreach (var column in new[] { "owner", "description" })
+        {
+            var search = Index(goods, column);
+            search.GetMethod().Should().Be("gin");
+            search.GetOperators().Should().Equal("gin_trgm_ops");
+            search.GetFilter().Should().Be("is_deleted = false");
+        }
+
+        goods.GetIndexes().Should().HaveCount(7);
     }
 
     [Fact]

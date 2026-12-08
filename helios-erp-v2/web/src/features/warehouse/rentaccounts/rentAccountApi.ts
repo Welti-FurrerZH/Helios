@@ -82,6 +82,10 @@ export const rentAccountApi = {
 
   sell: (lineId: string, version: number) => api<{ positionId: string }>(`${base}/lines/${lineId}/sale`, { method: 'POST', body: { version } }),
 
+  /** «Festpreis je Periode» setzen; `null` entfernt ihn (Reg. C-091). */
+  setFixedPrice: (lineId: string, version: number, fixedPricePerPeriod: number | null) =>
+    api<void>(`${base}/lines/${lineId}/fixed-price`, { method: 'PUT', body: { version, fixedPricePerPeriod } }),
+
   /** `true`, solange der Auftrag offene Güter im Mietkonto hat (VM-5). */
   openGoods: (orderId: string) => api<boolean>(`${base}/orders/${orderId}/open-goods`),
 }
@@ -176,6 +180,13 @@ const quantityFormat = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 2
 /** Menge wie im Druck: Tausender mit Hochkomma, höchstens zwei Nachkommastellen. */
 export function formatRentQuantity(value: number): string {
   return quantityFormat.format(value)
+}
+
+const moneyFormat = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Betrag in CHF wie im Druck: Tausender mit Hochkomma, zwei Nachkommastellen. */
+export function formatRentMoney(value: number): string {
+  return moneyFormat.format(value)
 }
 
 /** Zeitpunkt (ISO) als Datum «TT.MM.JJJJ» in Schweizer Zeit. */

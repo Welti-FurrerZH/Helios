@@ -34,6 +34,9 @@ public static class RentLineRules
     /// <summary>R-12: «Konto öffnen» nur bei geschlossener Position.</summary>
     public static bool CanReopen(RentAccountLine line) => Line(line).IsClosed;
 
+    /// <summary>Reg. C-091: «Festpreis je Periode» setzen oder entfernen nur auf einer nicht geschlossenen Position.</summary>
+    public static bool CanSetFixedPrice(RentAccountLine line) => !Line(line).IsClosed;
+
     /// <summary>R-14: «Offener Saldo Verkauf» nur bei offener Position mit Saldo &gt; 0.</summary>
     public static bool CanSell(RentAccountLine line) => !Line(line).IsClosed && line.Balance > 0m;
 

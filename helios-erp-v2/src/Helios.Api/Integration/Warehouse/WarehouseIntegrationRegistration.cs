@@ -1,4 +1,7 @@
 using Helios.Api.Integration.Warehouse.Core;
+using Helios.Api.Integration.Warehouse.CustomerStorage;
+using Helios.Api.Integration.Warehouse.Orders;
+using Helios.Api.Integration.Warehouse.Printing;
 using Helios.Api.Integration.Warehouse.Rental;
 using Helios.Modules.Warehouse.Application.Common.Ports;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -24,11 +27,15 @@ public static class WarehouseIntegrationRegistration
         services.Replace(ServiceDescriptor.Scoped<IWarehouseItemCatalog, WarehouseItemCatalogAdapter>());
         services.Replace(ServiceDescriptor.Scoped<IWarehousePrintLayoutSource, WarehousePrintLayoutSourceAdapter>());
 
+        // Lagerbuchungen (Orders/, Paket LB: P-L1) und Lagerdruck (Printing/, Paket LD: P-L5).
+        services.Replace(ServiceDescriptor.Scoped<IWarehouseOrderGateway, WarehouseOrderGatewayAdapter>());
+        services.Replace(ServiceDescriptor.Scoped<IWarehouseDemandSource, WarehouseDemandSourceAdapter>());
+
         // Mietkonto (Rental/, Paket MV).
         services.AddWarehouseRentalIntegration(configuration);
 
-        // Die weiteren Bereiche ergänzt der Koordinator hier (Gesamtplan 4.7):
-        // Lagerbuchungen (Orders/, LB: P-L1), Lagerdruck (Printing/, LD: P-L5), Kundenlager (CustomerStorage/, KV).
+        // Kundenlager (CustomerStorage/, Paket KV: P-W1, P-W4).
+        services.AddWarehouseCustomerStorageIntegration();
         return services;
     }
 }

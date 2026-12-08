@@ -641,9 +641,13 @@ export const invoiceApi = {
       .filter((task) => task.taskId !== '')
   },
 
-  /** Etappe angekreuzt: Positionen als Vorschlag (`POST invoices/billable-lines`, R-15). */
-  billableLines: async (request: BillableLinesRequest): Promise<BillableLines> => {
-    const b = rawOf(await api<unknown>(`${base}/billable-lines`, { method: 'POST', body: request }))
+  /**
+   * Etappe angekreuzt: Positionen als Vorschlag (`POST invoices/billable-lines`, R-15). Mit Mietperioden
+   * und einem Periodenende mehr als 12 Monate voraus nur mit `confirmAdvanceBilling` (Reg. C-093, je Aufruf).
+   */
+  billableLines: async (request: BillableLinesRequest, confirmAdvanceBilling = false): Promise<BillableLines> => {
+    const path = confirmAdvanceBilling ? `${base}/billable-lines?confirmAdvanceBilling=true` : `${base}/billable-lines`
+    const b = rawOf(await api<unknown>(path, { method: 'POST', body: request }))
     return { lines: listOf(b.lines).map(lineOf), orderDiscounts: orderDiscountsOf(b.orderDiscounts), warnings: stringList(b.warnings), hints: stringList(b.hints) }
   },
 
@@ -651,12 +655,13 @@ export const invoiceApi = {
   calculate: async (input: InvoiceCalculationInput): Promise<InvoiceCalculation> =>
     calculationOf(await api<unknown>(`${base}/calculate`, { method: 'POST', body: input })),
 
-  /** «Speichern» einer neuen Rechnung (`POST invoices`). */
-  create: async (input: SaveInvoiceInput): Promise<InvoiceSaved> => savedOf(await api<unknown>(base, { method: 'POST', body: { ...input, expectedVersion: null } })),
+  /** «Speichern» einer neuen Rechnung (`POST invoices`); `confirmAdvanceBilling` wie bei `billableLines` (Reg. C-093). */
+  create: async (input: SaveInvoiceInput, confirmAdvanceBilling = false): Promise<InvoiceSaved> =>
+    savedOf(await api<unknown>(base, { method: 'POST', body: { ...input, expectedVersion: null, confirmAdvanceBilling } })),
 
-  /** «Speichern» eines Entwurfs (`PUT invoices/{id}`) mit der Versionsmarke. */
-  update: async (id: string, version: number, input: SaveInvoiceInput): Promise<InvoiceSaved> => {
-    const saved = savedOf(await api<unknown>(`${base}/${id}`, { method: 'PUT', body: { ...input, expectedVersion: version, version } }))
+  /** «Speichern» eines Entwurfs (`PUT invoices/{id}`) mit der Versionsmarke; `confirmAdvanceBilling` wie bei `create`. */
+  update: async (id: string, version: number, input: SaveInvoiceInput, confirmAdvanceBilling = false): Promise<InvoiceSaved> => {
+    const saved = savedOf(await api<unknown>(`${base}/${id}`, { method: 'PUT', body: { ...input, expectedVersion: version, version, confirmAdvanceBilling } }))
     return { id: saved.id || id, version: saved.version }
   },
 

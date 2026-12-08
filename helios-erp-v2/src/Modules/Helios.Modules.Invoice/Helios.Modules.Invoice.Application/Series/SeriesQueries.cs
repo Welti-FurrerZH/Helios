@@ -27,13 +27,26 @@ public sealed record GetSeriesCapabilities : IQuery<SeriesCapabilitiesDto>;
 /// «Neu»: Vorschlag je Auftrag des Dossiers mit offenen Mietpositionen (R-81, R-82), dazu die schon
 /// gespeicherten Rechnungen des offenen Laufs (R-86). Ohne Nebenwirkung (F-08).
 /// </summary>
-public sealed record GetSeriesProposal(Guid DossierId, DateOnly PeriodEndDate, Guid VatCodeId, Guid? ResponsibleUserId) : IQuery<SeriesProposalDto>;
+/// <param name="ConfirmAdvanceBilling">Reg. C-093: Periodenende mehr als 12 Monate voraus bestätigt (nur für diesen Aufruf).</param>
+public sealed record GetSeriesProposal(Guid DossierId, DateOnly PeriodEndDate, Guid VatCodeId, Guid? ResponsibleUserId, bool ConfirmAdvanceBilling = false)
+    : IQuery<SeriesProposalDto>;
 
 /// <summary>Rechnet eine Rechnung des Vorschlags mit den Eingaben der Maske neu (ein Rechenweg, F-05); speichert nichts.</summary>
-public sealed record CalculateSeriesInvoice(Guid DossierId, DateOnly PeriodEndDate, Guid VatCodeId, Guid? ResponsibleUserId, SeriesInvoiceInput Invoice)
+/// <param name="ConfirmAdvanceBilling">Reg. C-093: Periodenende mehr als 12 Monate voraus bestätigt (nur für diesen Aufruf).</param>
+public sealed record CalculateSeriesInvoice(
+    Guid DossierId,
+    DateOnly PeriodEndDate,
+    Guid VatCodeId,
+    Guid? ResponsibleUserId,
+    SeriesInvoiceInput Invoice,
+    bool ConfirmAdvanceBilling = false)
     : IQuery<SeriesInvoiceDto>;
 
-/// <summary>Ein gespeicherter Lauf mit seinen Rechnungen und, solange er offen ist, dem restlichen Vorschlag.</summary>
+/// <summary>
+/// Ein gespeicherter Lauf mit seinen Rechnungen und, solange er offen ist, dem restlichen Vorschlag.
+/// Auch ein Lauf mit einem Periodenende über der Grenze der Vorausfakturierung bleibt lesbar und ladbar
+/// (Reg. C-093); er trägt dann einen Hinweis, Rechnen und Speichern verlangen die Bestätigung je Aufruf.
+/// </summary>
 public sealed record GetSeriesRun(Guid Id) : IQuery<SeriesProposalDto>;
 
 /// <summary>
@@ -43,7 +56,9 @@ public sealed record GetSeriesRun(Guid Id) : IQuery<SeriesProposalDto>;
 public sealed record SearchSeriesRuns(SeriesSearchCriteria Criteria, int Page, int PageSize) : IQuery<PagedResult<SeriesInvoiceListItemDto>>;
 
 /// <summary>Liste «Vorschlag Serienfakturierung» als PDF: je Rechnung Kunde, Auftrag, Positionen, Beträge; Summe des Laufs.</summary>
-public sealed record GetSeriesProposalPdf(Guid DossierId, DateOnly PeriodEndDate, Guid VatCodeId, Guid? ResponsibleUserId) : IQuery<InvoicePdf>;
+/// <param name="ConfirmAdvanceBilling">Reg. C-093: Periodenende mehr als 12 Monate voraus bestätigt (nur für diesen Aufruf).</param>
+public sealed record GetSeriesProposalPdf(Guid DossierId, DateOnly PeriodEndDate, Guid VatCodeId, Guid? ResponsibleUserId, bool ConfirmAdvanceBilling = false)
+    : IQuery<InvoicePdf>;
 
 /// <summary>
 /// Sammeldruck: ein PDF mit den definitiven Rechnungen des Laufs, jede auf neuer Seite mit eigenem
@@ -72,8 +87,45 @@ public sealed class GetSeriesProposalValidator : AbstractValidator<GetSeriesProp
     {
         RuleFor(query => query.DossierId).NotEmpty().WithMessage("Bitte ein Dossier wählen.");
         RuleFor(query => query.VatCodeId).NotEmpty().WithMessage("Bitte die MwSt. wählen.");
-        RuleFor(query => query.PeriodEndDate).NotEmpty().WithMessage("Bitte das Periodenende eingeben.");
+        RuleFor(query => query.PeriodEndDate)
+            .NotEmpty().WithMessage("Bitte das Periodenende eingeben.")
+            .LessThanOrEqualTo(AdvanceBilling.MaxPlausibleDate).WithMessage(AdvanceBilling.PeriodEndImplausibleMessage);
     }
+}
+
+/// <summary>Reg. C-093, Nachprüfung VF offen 4: Plausibilitätsgrenze des Periodenendes, auch mit Bestätigung.</summary>
+public sealed class GetSeriesProposalPdfValidator : AbstractValidator<GetSeriesProposalPdf>
+{
+    public GetSeriesProposalPdfValidator()
+    {
+        RuleFor(query => query.PeriodEndDate).LessThanOrEqualTo(AdvanceBilling.MaxPlausibleDate).WithMessage(AdvanceBilling.PeriodEndImplausibleMessage);
+    }
+}
+
+/// <summary>
+/// Reg. C-093, Nachprüfung VF offen 4: Plausibilitätsgrenze des Periodenendes und der Daten der Positionen, auch mit
+/// Bestätigung. Die übrigen Prüfungen des Rechnens stehen im Handler.
+/// </summary>
+public sealed class CalculateSeriesInvoiceValidator : AbstractValidator<CalculateSeriesInvoice>
+{
+    public CalculateSeriesInvoiceValidator()
+    {
+        RuleFor(query => query.PeriodEndDate).LessThanOrEqualTo(AdvanceBilling.MaxPlausibleDate).WithMessage(AdvanceBilling.PeriodEndImplausibleMessage);
+        RuleFor(query => query.Invoice.Lines)
+            .Must(SeriesLineDates.FromPlausible).WithMessage(AdvanceBilling.DateFromImplausibleMessage)
+            .Must(SeriesLineDates.ToPlausible).WithMessage(AdvanceBilling.DateToImplausibleMessage)
+            .When(query => query.Invoice is not null);
+    }
+}
+
+/// <summary>Plausibilitätsgrenze von «Datum (Von)» und «Datum (Bis)» der Positionen einer Serienrechnung (Nachprüfung VF, offen 4).</summary>
+internal static class SeriesLineDates
+{
+    public static bool FromPlausible(IReadOnlyList<SeriesLineInput>? lines) =>
+        lines is null || lines.All(line => line is null || AdvanceBilling.IsPlausible(line.DateFrom));
+
+    public static bool ToPlausible(IReadOnlyList<SeriesLineInput>? lines) =>
+        lines is null || lines.All(line => line is null || AdvanceBilling.IsPlausible(line.DateTo));
 }
 
 public sealed class SearchSeriesRunsValidator : AbstractValidator<SearchSeriesRuns>
@@ -383,7 +435,7 @@ public sealed class GetSeriesProposalHandler(
         var run = await runs.FindOpenAsync(request.DossierId, request.PeriodEndDate, cancellationToken);
         var result = await reader.ReadAsync(
             run,
-            new SeriesRequest(request.DossierId, request.PeriodEndDate, request.VatCodeId, request.ResponsibleUserId ?? run?.ResponsibleUserId),
+            new SeriesRequest(request.DossierId, request.PeriodEndDate, request.VatCodeId, request.ResponsibleUserId ?? run?.ResponsibleUserId, request.ConfirmAdvanceBilling),
             cancellationToken);
         return result.IsSuccess && result.Value.IsDossierLocked
             ? Result.Fail<SeriesProposalDto>(SeriesErrors.DossierLocked())
@@ -413,7 +465,7 @@ public sealed class CalculateSeriesInvoiceHandler(SeriesProposalBuilder builder,
         }
 
         var built = await builder.BuildAsync(
-            new SeriesRequest(request.DossierId, request.PeriodEndDate, request.VatCodeId, request.ResponsibleUserId),
+            new SeriesRequest(request.DossierId, request.PeriodEndDate, request.VatCodeId, request.ResponsibleUserId, request.ConfirmAdvanceBilling),
             [request.Invoice],
             [request.Invoice.OrderId],
             null,
@@ -430,7 +482,7 @@ public sealed class CalculateSeriesInvoiceHandler(SeriesProposalBuilder builder,
     }
 }
 
-public sealed class GetSeriesRunHandler(SeriesRunReader reader, IInvoiceSeriesRunRepository runs, ICurrentUser currentUser)
+public sealed class GetSeriesRunHandler(SeriesRunReader reader, IInvoiceSeriesRunRepository runs, IDateTimeProvider clock, ICurrentUser currentUser)
     : IQueryHandler<GetSeriesRun, SeriesProposalDto>
 {
     public async Task<Result<SeriesProposalDto>> Handle(GetSeriesRun request, CancellationToken cancellationToken)
@@ -441,9 +493,23 @@ public sealed class GetSeriesRunHandler(SeriesRunReader reader, IInvoiceSeriesRu
         }
 
         var run = await runs.GetByIdAsync(InvoiceSeriesRunId.From(request.Id), cancellationToken);
-        return run is null
-            ? Result.Fail<SeriesProposalDto>(SeriesErrors.RunNotFound(request.Id))
-            : await reader.ReadAsync(run, new SeriesRequest(run.DossierId, run.PeriodEndDate, run.VatCodeId, run.ResponsibleUserId), cancellationToken);
+        if (run is null)
+        {
+            return Result.Fail<SeriesProposalDto>(SeriesErrors.RunNotFound(request.Id));
+        }
+
+        // Reg. C-093: Ein gespeicherter Lauf bleibt lesbar und ladbar, auch mit einem Periodenende über der
+        // Grenze. Anzeigen verrechnet nichts; Rechnen und Speichern verlangen die Bestätigung je Aufruf.
+        var result = await reader.ReadAsync(
+            run,
+            new SeriesRequest(run.DossierId, run.PeriodEndDate, run.VatCodeId, run.ResponsibleUserId, ConfirmAdvanceBilling: true),
+            cancellationToken);
+        // Der Hinweis nur beim offenen Lauf: Ein abgeschlossener lässt weder Rechnen noch Speichern zu (Nachprüfung VF, offen 3).
+        return result.IsSuccess
+            && run.State == InvoiceSeriesRunState.Open
+            && AdvanceBilling.LoadedRunWarning(run.PeriodEndDate, clock.Today) is { } warning
+            ? Result.Ok(result.Value with { Warnings = [.. result.Value.Warnings, warning] })
+            : result;
     }
 }
 
@@ -584,7 +650,7 @@ public sealed class GetSeriesProposalPdfHandler(
         }
 
         var built = await builder.BuildAsync(
-            new SeriesRequest(request.DossierId, request.PeriodEndDate, request.VatCodeId, request.ResponsibleUserId),
+            new SeriesRequest(request.DossierId, request.PeriodEndDate, request.VatCodeId, request.ResponsibleUserId, request.ConfirmAdvanceBilling),
             null,
             null,
             null,

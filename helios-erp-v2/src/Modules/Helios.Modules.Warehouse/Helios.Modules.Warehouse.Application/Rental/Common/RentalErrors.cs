@@ -23,6 +23,9 @@ public static class RentalErrors
     /// <summary>R-11, R-14: Saldo 0.</summary>
     public const string BalanceZeroRule = RentalRules.BalanceZero;
 
+    /// <summary>Reg. C-091: «Festpreis je Periode» ungültig.</summary>
+    public const string FixedPriceInvalidRule = RentalRules.FixedPriceInvalid;
+
     /// <summary>R-15: kein Verkaufsartikel zum Mietartikel.</summary>
     public const string NoSaleItemRule = "warehouse.rent.no_sale_item";
 

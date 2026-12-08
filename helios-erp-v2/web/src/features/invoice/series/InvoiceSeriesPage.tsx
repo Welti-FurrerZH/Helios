@@ -46,6 +46,7 @@ import { customerApi, customerOptionsQueryKey } from '../../customer/customers/c
 import { vatApi } from '../../finance/vat/vatApi'
 import { AddressPicker } from '../../quotation/offers/OfferAddressBox'
 import { userOptionsQueryKey, usersApi, type UserOption } from '../../systemadmin/users/usersApi'
+import { type AdvanceConfirmation, withAdvanceConfirmation } from '../invoices/advanceBilling'
 import { DossierPick, NewSeriesDialog, type NewSeriesLine, SeriesLineDialog, SeriesPrintDialog, SeriesSearchDialog } from './SeriesDialogs'
 import { type SeriesDetailTab, SeriesLinesPanel } from './SeriesLinesPanel'
 import {
@@ -122,6 +123,21 @@ export function InvoiceSeriesPage({ active, onDirtyChange, request, openScreen }
   const [result, setResult] = useState<{ title: string; run: SeriesRunResult } | null>(null)
   const [dirty, setDirty] = useState(false)
   const [calculating, setCalculating] = useState<ReadonlySet<string>>(new Set())
+  // Reg. C-093: Liegt das Periodenende mehr als 12 Monate voraus, fragt die Maske einmal je geladenem
+  // Vorschlag bzw. Lauf nach; das «Ja» geht danach mit jedem Aufruf mit (der Server prüft jeden Aufruf).
+  // Ein «Nein» unterdrückt die Frage beim automatischen Neurechnen; Speichern und Drucken fragen erneut.
+  const advanceConfirmedRef = useRef(false)
+  const advanceDeclinedRef = useRef(false)
+  const advanceConfirmation = useMemo<AdvanceConfirmation>(
+    () => ({
+      isConfirmed: () => advanceConfirmedRef.current,
+      confirm: () => {
+        advanceConfirmedRef.current = true
+        advanceDeclinedRef.current = false
+      },
+    }),
+    [],
+  )
 
   const params = useMemo(() => (proposal === null ? null : paramsOf(proposal)), [proposal])
   const selected = invoices.find((invoice) => invoice.orderId === selectedOrderId) ?? null
@@ -170,8 +186,16 @@ export function InvoiceSeriesPage({ active, onDirtyChange, request, openScreen }
         return
       }
       setCalculating((set) => new Set(set).add(orderId))
-      seriesApi
-        .calculate(usedParams, inputOf(current, foreignRef.current))
+      const input = inputOf(current, foreignRef.current)
+      const askOnce = (question: string): boolean => {
+        if (advanceDeclinedRef.current) {
+          return false
+        }
+        const yes = window.confirm(question)
+        advanceDeclinedRef.current = !yes
+        return yes
+      }
+      withAdvanceConfirmation((confirmAdvanceBilling) => seriesApi.calculate({ ...usedParams, confirmAdvanceBilling }, input), advanceConfirmation, askOnce)
         .then((fresh) => {
           if (tickets.current.get(orderId) === ticket) {
             setInvoices((list) => list.map((invoice) => (invoice.orderId === orderId ? { ...fresh, isSelected: invoice.isSelected, message: invoice.message, itemState: invoice.itemState } : invoice)))
@@ -192,7 +216,7 @@ export function InvoiceSeriesPage({ active, onDirtyChange, request, openScreen }
           }
         })
     },
-    [],
+    [advanceConfirmation],
   )
 
   /** Jede Eingabe macht eine laufende Antwort ungültig und rechnet nach kurzer Pause neu. */
@@ -239,8 +263,20 @@ export function InvoiceSeriesPage({ active, onDirtyChange, request, openScreen }
 
   // ---- Laden ------------------------------------------------------------------------------------
   const loadProposal = useMutation({
-    mutationFn: (wanted: SeriesProposalParams) => seriesApi.proposal(wanted),
-    onSuccess: (next) => {
+    mutationFn: async (wanted: SeriesProposalParams) => {
+      // Die Bestätigung gilt für den neuen Vorschlag; erst mit dessen Antwort ersetzt sie die des alten.
+      let confirmed = false
+      const next = await withAdvanceConfirmation((confirmAdvanceBilling) => seriesApi.proposal({ ...wanted, confirmAdvanceBilling }), {
+        isConfirmed: () => confirmed,
+        confirm: () => {
+          confirmed = true
+        },
+      })
+      return { next, confirmed }
+    },
+    onSuccess: ({ next, confirmed }) => {
+      advanceConfirmedRef.current = confirmed
+      advanceDeclinedRef.current = false
       show(next)
       setDialog('none')
       setNewError(null)
@@ -252,6 +288,9 @@ export function InvoiceSeriesPage({ active, onDirtyChange, request, openScreen }
   const loadRun = useMutation({
     mutationFn: (runId: string) => seriesApi.get(runId),
     onSuccess: (next) => {
+      // Ein gespeicherter Lauf lädt ohne Bestätigung; Rechnen und Speichern fragen bei Bedarf nach.
+      advanceConfirmedRef.current = false
+      advanceDeclinedRef.current = false
       show(next)
       setDialog('none')
       setError(null)
@@ -301,7 +340,10 @@ export function InvoiceSeriesPage({ active, onDirtyChange, request, openScreen }
         throw new Error('Kein Vorschlag geladen.')
       }
       const selectedInputs = invoicesRef.current.filter((invoice) => invoice.isEditable && invoice.isSelected).map((invoice) => inputOf(invoice, foreignRef.current))
-      const run = await seriesApi.save(proposal.runId, proposal.runVersion, params, selectedInputs)
+      const run = await withAdvanceConfirmation(
+        (confirmAdvanceBilling) => seriesApi.save(proposal.runId, proposal.runVersion, { ...params, confirmAdvanceBilling }, selectedInputs),
+        advanceConfirmation,
+      )
       return { run, fresh: await seriesApi.get(run.runId) }
     },
     onSuccess: ({ run, fresh }) => {
@@ -708,6 +750,7 @@ export function InvoiceSeriesPage({ active, onDirtyChange, request, openScreen }
         <SeriesPrintDialog
           runId={proposal.runId}
           proposalParams={capabilities.rentAccount && runOpen ? params : null}
+          advanceConfirmation={advanceConfirmation}
           finalCount={finalCount}
           canEdit={canSaveInvoices}
           canViewInvoices={canViewInvoices}

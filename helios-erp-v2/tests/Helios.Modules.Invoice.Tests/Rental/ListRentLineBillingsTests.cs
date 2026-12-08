@@ -12,8 +12,9 @@ namespace Helios.Modules.Invoice.Tests.Rental;
 
 /// <summary>
 /// «Fakturiert bis» je Position des Mietkontos (Entwurf Mietkonto VM-4): spätestes «bis» auf nicht
-/// gelöschten Rechnungen der Art «Rechnung»; wie in der Rechnung (R-86) zählen auch Rechnungen mit
-/// Storno-Gutschrift, bis der Auftraggeber entscheidet (Reg. A-108).
+/// gelöschten Rechnungen der Art «Rechnung», aus den Zeilen der Sperre (<see cref="IInvoiceSaveGuard"/>).
+/// Perioden, die eine definitive Storno-Gutschrift freigegeben hat, liefert die Sperre nicht mehr (Reg. C-092);
+/// diese Regel prüfen die StStorno-Tests und <c>InvoiceSaveGuardDatabaseTests</c>, hier steht eine Attrappe.
 /// </summary>
 public sealed class ListRentLineBillingsTests
 {
@@ -44,12 +45,11 @@ public sealed class ListRentLineBillingsTests
     }
 
     [Fact]
-    public async Task Eine_stornierte_Rechnung_zaehlt_wie_in_der_Rechnung_R86_weiter()
+    public async Task Fakturiert_bis_folgt_den_Zeilen_der_Sperre_auch_neben_einer_Gutschrift()
     {
-        // Nachprüfung W1/MV 2: Serie (SeriesRules.IsBilled) und Speichern (rent_period_billed) zählen die
-        // Perioden einer stornierten Rechnung weiter; «fakturiert bis» folgt ihnen, bis der Auftraggeber
-        // entscheidet, ob ein Storno Perioden freigibt (Reg. A-108). Sonst böte das Mietkonto eine Periode
-        // an, die beide ablehnen.
+        // «Fakturiert bis» nimmt genau die Zeilen der Sperre, wie Serie und Speichern (R-86); sonst böte das
+        // Mietkonto eine Periode an, die beide ablehnen. Welche Perioden eine Storno-Gutschrift freigibt
+        // (Reg. C-092), entscheidet die Sperre; die Attrappe hier liefert alle Zeilen weiter.
         Final(100, (LineA, new DateOnly(2026, 5, 31), false));
         var june = Final(101, (LineA, new DateOnly(2026, 6, 30), true));
         CreditNote(june, final: true);

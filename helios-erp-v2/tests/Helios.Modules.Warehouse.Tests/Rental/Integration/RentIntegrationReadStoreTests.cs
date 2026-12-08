@@ -49,7 +49,7 @@ public sealed class RentIntegrationReadStoreTests
         var lines = Sql(store => store.PeriodLinesQuery([Guid.NewGuid()]));
         var movements = Sql(store => store.PeriodMovementsQuery([RentAccountLineId.New()]));
 
-        lines.Should().Contain("order_id = ANY").And.Contain("is_closed").And.Contain("LIMIT");
+        lines.Should().Contain("order_id = ANY").And.Contain("is_closed").And.Contain("LIMIT").And.Contain("fixed_price_per_period");
         movements.Should().Contain("line_id = ANY").And.Contain("ORDER BY").And.Contain("LIMIT");
     }
 

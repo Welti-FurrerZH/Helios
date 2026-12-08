@@ -29,6 +29,7 @@ import { useAuth } from '../../auth/authContext'
 import { customerApi, customerOptionQueryKey } from '../../customer/customers/customerApi'
 import { useOfferDepartments, useOfferUsers } from '../../quotation/offers/OfferHeaderForm'
 import { AdvanceDialog } from './AdvanceDialog'
+import { withAdvanceConfirmation } from './advanceBilling'
 import { invoiceApi, invoiceCapabilitiesQueryKey, invoiceDetailQueryKey, invoiceFailure, invoicesQueryKey, isNotFound, noInvoiceCapabilities } from './invoiceApi'
 import {
   calcSignatureOf,
@@ -610,7 +611,7 @@ export function InvoicePage({ active, onDirtyChange, request, openScreen }: Scre
     setPendingTasks((current) => new Set(current).add(taskId))
     try {
       const header = draft.header
-      const result = await invoiceApi.billableLines({
+      const request = {
         dossierId,
         invoiceId,
         tasks: [{ taskId, dateFrom: task.dateFrom === '' ? null : task.dateFrom }],
@@ -621,7 +622,9 @@ export function InvoicePage({ active, onDirtyChange, request, openScreen }: Scre
         language: source?.language ?? null,
         valueDate: header.valueDate,
         periodEndDate: header.periodEndDate,
-      })
+      }
+      // Reg. C-093: Mietperioden mehr als 12 Monate voraus nur nach Rückfrage; die Bestätigung gilt für diese Etappe.
+      const result = await withAdvanceConfirmation((confirmAdvanceBilling) => invoiceApi.billableLines(request, confirmAdvanceBilling))
       update((current) => {
         if (current.header.dossierId !== dossierId) {
           // Inzwischen ist ein anderes Dossier gewählt: Die Positionen der alten Etappe gehören nicht mehr dazu.
@@ -690,7 +693,9 @@ export function InvoicePage({ active, onDirtyChange, request, openScreen }: Scre
       const body = saveInputOf(draft)
       // Die Marke des Stands, auf dem die Eingaben beruhen (nicht die des zuletzt geladenen): Hat jemand
       // anders inzwischen gespeichert, lehnt der Server mit 409 ab.
-      const saved = invoiceId === null ? await invoiceApi.create(body) : await invoiceApi.update(invoiceId, working.version, body)
+      const saved = await withAdvanceConfirmation((confirmAdvanceBilling) =>
+        invoiceId === null ? invoiceApi.create(body, confirmAdvanceBilling) : invoiceApi.update(invoiceId, working.version, body, confirmAdvanceBilling),
+      )
       return queryClient.fetchQuery({ queryKey: invoiceDetailQueryKey(saved.id), queryFn: () => invoiceApi.get(saved.id), staleTime: 0 })
     },
     onSuccess: (fresh) => {

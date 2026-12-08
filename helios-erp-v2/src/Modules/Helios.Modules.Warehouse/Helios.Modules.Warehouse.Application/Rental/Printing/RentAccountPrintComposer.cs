@@ -222,15 +222,31 @@ public static class RentAccountPrintComposer
         return rows;
     }
 
+    /// <summary>Betrag in CHF mit Tausendertrennung und zwei Nachkommastellen.</summary>
+    public static string Money(decimal value) => value.ToString("#,##0.00", _swiss);
+
+    /// <summary>
+    /// Reg. C-091: Zusatz der Position mit «Festpreis je Periode», z. B. «Festpreis CHF 250.00 je Periode»; ohne
+    /// Festpreis leer. Eine Periode ist wie beim Preis jeder Mietzeile ein Monat (Raster C-078: Lagermiete Monat = 1,
+    /// Mietartikel Halbmonat = 0.5); verrechnet wird Festpreis × Periodenzahl.
+    /// </summary>
+    public static string FixedPriceText(RentAccountLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return line.FixedPricePerPeriod is { } price ? $"Festpreis CHF {Money(price)} je Periode" : string.Empty;
+    }
+
     private static void AddLine(List<PrintTableRow> rows, RentLoadedLine loaded, RentPrintInput input)
     {
         var line = loaded.Line;
+        var text = line.IsClosed ? $"{ItemText(loaded)} (geschlossen)" : ItemText(loaded);
+        var fixedPrice = FixedPriceText(line);
         rows.Add(new PrintTableRow(
         [
             LineLabel(line.OrderNumber, line.TaskNumber),
             Date(RentalValues.SwissDate(line.EnteredAt)),
             string.Empty,
-            line.IsClosed ? $"{ItemText(loaded)} (geschlossen)" : ItemText(loaded),
+            fixedPrice.Length == 0 ? text : $"{text} \x00B7 {fixedPrice}",
             Quantity(line.Quantity),
             Quantity(line.ReturnedQuantity),
             Quantity(line.Balance),

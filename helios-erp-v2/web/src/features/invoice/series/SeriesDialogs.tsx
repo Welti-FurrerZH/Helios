@@ -34,6 +34,7 @@ import { vatApi } from '../../finance/vat/vatApi'
 import { itemApi, itemOptionsQueryPrefix, type ItemOption } from '../../item/items/itemApi'
 import { dossierApi, dossierListQueryKey, type DossierListItem } from '../../project/dossiers/dossierApi'
 import { type UserOption, userOptionName } from '../../systemadmin/users/usersApi'
+import { type AdvanceConfirmation, withAdvanceConfirmation } from '../invoices/advanceBilling'
 import {
   formatAmount,
   formatDossierNo,
@@ -78,9 +79,11 @@ export function DossierPick({ inputId, label, disabled = false, includeClosed = 
   const [text, setText] = useState('')
   const [term, setTerm] = useState('')
   const params = useMemo(() => {
-    const isNumber = /^\d{1,15}$/.test(term)
+    // Auch die übliche Schreibweise mit Punkten («226.11.04.003») ist eine Nummer.
+    const digits = term.replace(/[.\s]/g, '')
+    const isNumber = /^\d{1,15}$/.test(digits)
     return {
-      ...(isNumber ? { numberFrom: Number(term), numberTo: Number(term) } : { name: term }),
+      ...(isNumber ? { numberFrom: Number(digits), numberTo: Number(digits) } : { name: term }),
       isActive: !includeClosed,
       onlyOpen: !includeClosed,
       page: 1,
@@ -180,7 +183,7 @@ export function NewSeriesDialog({ users, ownUserId, presetDossier, busy, error, 
             <p className="font-medium">{error}</p>
           </Banner>
         )}
-        <FormGrid className="grid-cols-[8rem_1fr] items-start">
+        <FormGrid className="grid-cols-[8rem_minmax(0,1fr)] items-start">
           <Label htmlFor="series-new-dossier" required>
             Dossier
           </Label>
@@ -378,7 +381,7 @@ export function SeriesSearchDialog({ users, ordersAvailable, onClose, onOpenRun,
       <form onSubmit={submit} noValidate className="flex flex-col gap-3">
         <SectionTitle level={3}>nach Daten suchen</SectionTitle>
         <div className="@container">
-          <FormGrid className="grid-cols-[9rem_1fr] items-center @3xl:grid-cols-[9rem_1fr_9rem_1fr]">
+          <FormGrid className="grid-cols-[9rem_minmax(0,1fr)] items-center @3xl:grid-cols-[9rem_minmax(0,1fr)_9rem_minmax(0,1fr)]">
             <Label htmlFor="series-search-dossier">Dossier</Label>
             <div className="min-w-0">
               {form.dossier !== null ? (
@@ -600,6 +603,8 @@ export interface SeriesPrintDialogProps {
   runId: string | null
   /** Angaben des Vorschlags für die Liste «Vorschlag Serienfakturierung»; `null` ohne Mietkonto. */
   proposalParams: SeriesProposalParams | null
+  /** Reg. C-093: Bestätigung der Vorausfakturierung der Maske; die Liste fragt bei Bedarf nach. */
+  advanceConfirmation?: AdvanceConfirmation
   finalCount: number
   /** Sammelmail: Recht der Serie und der Rechnung («Rechnung bearbeiten», wie der Dialog «Mailen» der Rechnung). */
   canEdit: boolean
@@ -661,7 +666,7 @@ export function nextPrintParts(
   return { kind: request.kind, sort: request.sort, stamp: pdf.stamp, count: pdf.partCount, invoiceCount: pdf.invoiceCount, opened: [...kept, pdf.part] }
 }
 
-export function SeriesPrintDialog({ runId, proposalParams, finalCount, canEdit, canViewInvoices, mailAvailable, onClose, onMailed }: SeriesPrintDialogProps) {
+export function SeriesPrintDialog({ runId, proposalParams, advanceConfirmation, finalCount, canEdit, canViewInvoices, mailAvailable, onClose, onMailed }: SeriesPrintDialogProps) {
   const [kind, setKind] = useState<SeriesPrintKind>(seriesPrintKinds.invoices)
   const [sort, setSort] = useState<SeriesPrintSort>(seriesPrintSorts.number)
   const [force, setForce] = useState(false)
@@ -675,7 +680,10 @@ export function SeriesPrintDialog({ runId, proposalParams, finalCount, canEdit, 
   const print = useMutation({
     mutationFn: (request: SeriesPrintRequest) =>
       request.what === 'proposal'
-        ? seriesApi.proposalPdf(proposalParams as SeriesProposalParams)
+        ? withAdvanceConfirmation(
+            (confirmAdvanceBilling) => seriesApi.proposalPdf({ ...(proposalParams as SeriesProposalParams), confirmAdvanceBilling }),
+            advanceConfirmation,
+          )
         : seriesApi.pdf(runId as string, request.kind, request.sort, request.part, request.stamp),
     onSuccess: (pdf, request) => {
       setWarnings(pdf.warnings)
@@ -732,7 +740,7 @@ export function SeriesPrintDialog({ runId, proposalParams, finalCount, canEdit, 
         </div>
 
         <SectionTitle level={3}>Sammeldruck der definitiven Rechnungen</SectionTitle>
-        <FormGrid className="grid-cols-[8rem_1fr] items-center">
+        <FormGrid className="grid-cols-[8rem_minmax(0,1fr)] items-center">
           <Label htmlFor="series-print-kind">Ausgabe</Label>
           <Select id="series-print-kind" className="max-w-80" disabled={busy} value={kind} onChange={(event) => setKind(Number(event.target.value) as SeriesPrintKind)}>
             <option value={seriesPrintKinds.invoices}>Rechnungen</option>
@@ -882,7 +890,7 @@ export function SeriesLineDialog({ orderNumberText, invoiceDate, defaultVatCodeI
     <Dialog title="Rechnung" size="md" onClose={onClose}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-3.5">
         <SectionTitle level={3}>Neue Rechnungsposition erstellen</SectionTitle>
-        <FormGrid className="grid-cols-[10rem_1fr] items-start">
+        <FormGrid className="grid-cols-[10rem_minmax(0,1fr)] items-start">
           <Label htmlFor="series-line-order">Auftr.-Nr.</Label>
           <TextInput id="series-line-order" className="w-40" readOnly value={orderNumberText} />
 

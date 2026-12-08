@@ -1,5 +1,8 @@
 using Helios.Modules.Warehouse.Application.Rental.Accounts;
 using Helios.Modules.Warehouse.Application.Rental.Ledger;
+using Helios.Modules.Warehouse.Infrastructure.Bookings;
+using Helios.Modules.Warehouse.Infrastructure.CustomerStorage.Goods;
+using Helios.Modules.Warehouse.Infrastructure.CustomerStorage.Storage;
 using Helios.Modules.Warehouse.Infrastructure.Persistence;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.CustomerStorage;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Rental;
@@ -36,6 +39,9 @@ public static class DependencyInjection
         // Lagerkern (W1, LK): Bestand, Zähler.
         services.AddWarehouseStockPersistence();
 
+        // Lager-Welle W3, LB: Buchungsweg (IStockBookingService) und Abgleich mit dem Auftrag (WarehouseSyncWorker).
+        services.AddWarehouseBookings();
+
         // Mietkonto (W1, MK, MA, MU): Datenzugriff, Angebote, Nachtläufe, Projektbuchungen.
         services.AddRentalPersistence();
         services.AddRentalOffers();
@@ -46,6 +52,10 @@ public static class DependencyInjection
         services.AddCustomerStorageFoundation();
         services.AddScoped<IRentAccountReadStore, RentAccountReadStore>();
         services.AddRentalTransfers();
+
+        // Lager-Welle W3: Kundenlager-Server (KS) mit Lesespeicher und Kontoeröffnung, Güter und Korrektur (KG).
+        services.AddCustomerStorageScreenReads();
+        services.AddCustomerGoodsReads();
         return services;
     }
 }

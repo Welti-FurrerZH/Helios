@@ -26,6 +26,10 @@ namespace Helios.Modules.Invoice.Application.Series;
 /// <param name="RunId">Bestehender Lauf; leer = offener Lauf dieses Dossiers und Periodenendes oder ein neuer.</param>
 /// <param name="ExpectedVersion">Versionsmarke des gelesenen Laufs.</param>
 /// <param name="ResponsibleUserId">Sachbearbeiter; leer = der angemeldete Benutzer.</param>
+/// <param name="ConfirmAdvanceBilling">
+/// Reg. C-093: Das Periodenende darf mehr als 12 Monate in der Zukunft liegen. Die Bestätigung gilt nur
+/// für diesen Aufruf, auch in einem schon gespeicherten Lauf.
+/// </param>
 public sealed record SaveSeriesRun(
     Guid? RunId,
     uint? ExpectedVersion,
@@ -33,7 +37,8 @@ public sealed record SaveSeriesRun(
     DateOnly PeriodEndDate,
     Guid VatCodeId,
     Guid? ResponsibleUserId,
-    IReadOnlyList<SeriesInvoiceInput> Invoices) : ICommand<SeriesRunResultDto>;
+    IReadOnlyList<SeriesInvoiceInput> Invoices,
+    bool ConfirmAdvanceBilling = false) : ICommand<SeriesRunResultDto>;
 
 /// <summary>
 /// «Rechnung wurde definitiv erstellt. Rechnung wird transferiert.»: schliesst jede gespeicherte
@@ -73,7 +78,9 @@ public sealed class SaveSeriesRunValidator : AbstractValidator<SaveSeriesRun>
     {
         RuleFor(command => command.DossierId).NotEmpty().WithMessage("Bitte ein Dossier wählen.");
         RuleFor(command => command.VatCodeId).NotEmpty().WithMessage("Bitte die MwSt. wählen.");
-        RuleFor(command => command.PeriodEndDate).NotEmpty().WithMessage("Bitte das Periodenende eingeben.");
+        RuleFor(command => command.PeriodEndDate)
+            .NotEmpty().WithMessage("Bitte das Periodenende eingeben.")
+            .LessThanOrEqualTo(AdvanceBilling.MaxPlausibleDate).WithMessage(AdvanceBilling.PeriodEndImplausibleMessage);
         RuleFor(command => command.Invoices)
             .NotNull()
             .Must(invoices => invoices is null || invoices.Count <= SeriesRules.MaxInvoicesPerCall)
@@ -84,7 +91,9 @@ public sealed class SaveSeriesRunValidator : AbstractValidator<SaveSeriesRun>
             invoice.RuleFor(entry => entry.AdvanceAmount).GreaterThanOrEqualTo(0m).WithMessage("Das Akonto darf nicht negativ sein.");
             invoice.RuleFor(entry => entry.Lines)
                 .Must(lines => lines is null || lines.Count <= SeriesRules.MaxLinesPerInvoice)
-                .WithMessage($"Höchstens {SeriesRules.MaxLinesPerInvoice} Positionen je Rechnung.");
+                .WithMessage($"Höchstens {SeriesRules.MaxLinesPerInvoice} Positionen je Rechnung.")
+                .Must(SeriesLineDates.FromPlausible).WithMessage(AdvanceBilling.DateFromImplausibleMessage)
+                .Must(SeriesLineDates.ToPlausible).WithMessage(AdvanceBilling.DateToImplausibleMessage);
         });
     }
 }
@@ -128,8 +137,9 @@ public sealed class SaveSeriesRunHandler(
         }
 
         // Der Vorschlag wird jetzt neu aus dem Mietkonto gelesen: Gespeichert wird nur, was noch offen ist.
+        // Dabei prüft er die Grenze der Vorausfakturierung (Reg. C-093), bevor ein Lauf entsteht.
         var built = await builder.BuildAsync(
-            new SeriesRequest(command.DossierId, command.PeriodEndDate, command.VatCodeId, command.ResponsibleUserId ?? found.Value?.ResponsibleUserId),
+            new SeriesRequest(command.DossierId, command.PeriodEndDate, command.VatCodeId, command.ResponsibleUserId ?? found.Value?.ResponsibleUserId, command.ConfirmAdvanceBilling),
             selected,
             [.. selected.Select(invoice => invoice.OrderId)],
             null,
@@ -190,6 +200,22 @@ public sealed class SaveSeriesRunHandler(
             }
 
             results.Add(result);
+        }
+
+        // Reg. C-093 (Nachprüfung VF, offen 6): Wer mit Bestätigung über die Grenze der Vorausfakturierung hinaus
+        // verrechnet, steht im Protokoll – je Aufruf, sobald dabei eine Rechnung gespeichert wurde.
+        var savedNow = results.Count(entry => entry.Succeeded && entry.Message == SavedMessage);
+        if (built.Value.ConfirmedAdvanceThrough is { } through && savedNow > 0)
+        {
+            logger.LogInformation(
+                "Serienlauf {RunId}: Vorausfakturierung über {Months} Monate bestätigt von Benutzer {UserId}: Dossier {DossierId}, Periodenende {PeriodEnd}, verrechnet bis {Through}, {Count} Rechnung(en) gespeichert.",
+                run.Id.Value,
+                AdvanceBilling.MaxMonthsAhead,
+                currentUser.Id?.Value,
+                command.DossierId,
+                AdvanceBilling.Date(command.PeriodEndDate),
+                AdvanceBilling.Date(through),
+                savedNow);
         }
 
         return Result.Ok(new SeriesRunResultDto(run.Id.Value, run.Version, (int)run.State, results));

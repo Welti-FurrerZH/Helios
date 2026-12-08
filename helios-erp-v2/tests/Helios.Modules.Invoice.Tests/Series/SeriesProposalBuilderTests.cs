@@ -317,7 +317,8 @@ public sealed class SeriesProposalBuilderTests
     /// R-86: Das Mietkonto erfährt von einer Rechnung erst beim Abschliessen (R-87). Perioden auf einem
     /// Entwurf – auch aus einem anderen Lauf oder aus der Maske «Rechnung» – und auf einer Rechnung, deren
     /// Nachmeldung fehlt, schlägt die Serie nicht erneut vor; eine überschneidende Periode zählt als
-    /// fakturiert. Übernommene Rechnungen kennen die Mietkonto-Position nicht und sperren nichts.
+    /// fakturiert. Übernommene definitive Rechnungen sperren nichts, ihre Zeit deckt «fakturiert bis» am
+    /// Mietkonto (übernommene Entwürfe und Storno-Gutschriften: SeriesHeldRentPeriodsTests).
     /// </summary>
     [Fact]
     public async Task Perioden_auf_einer_nicht_geloeschten_Rechnung_werden_nicht_erneut_vorgeschlagen()

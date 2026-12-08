@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Banner,
-  ListMessage,
   MainPane,
   Screen,
   SidePane,
@@ -17,6 +16,8 @@ import type { ScreenProps } from '../../../app/screenProps'
 import { useAuth } from '../../auth/authContext'
 import { ContainerList } from './ContainerList'
 import { ContentList } from './ContentList'
+import { ItemStorageTab } from '../bookings/ItemStorageTab'
+import { WarehousePrintDialog } from '../print/WarehousePrintDialog'
 import { LocationDialog } from './LocationDialog'
 import { type StructureSelection, LocationTreePane } from './LocationTreePane'
 import { NewLocationMenu } from './NewLocationMenu'
@@ -108,6 +109,7 @@ export function WarehousePage({ active, onDirtyChange }: ScreenProps) {
   const [dialogDirty, setDialogDirty] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [droppedNode, setDroppedNode] = useState<WarehouseDrop | null>(null)
+  const [printOpen, setPrintOpen] = useState(false)
 
   useEffect(() => {
     onDirtyChange?.(dialogDirty)
@@ -299,8 +301,7 @@ export function WarehousePage({ active, onDirtyChange }: ScreenProps) {
           Löschen
         </ToolbarButton>
         <ToolbarSeparator />
-        {/* Gesamtplan: WarehousePrintDialog (LD) */}
-        <ToolbarButton icon="print" disabled title="Drucken folgt">
+        <ToolbarButton icon="print" onClick={() => setPrintOpen(true)}>
           Drucken
         </ToolbarButton>
         <ToolbarButton icon="refresh" onClick={() => void refresh()}>
@@ -397,12 +398,7 @@ export function WarehousePage({ active, onDirtyChange }: ScreenProps) {
           )}
           {tab === 'items' && (
             <div className="flex min-h-0 flex-1 flex-col" data-warehouse-booking="">
-              {/* Gesamtplan: ItemStorageTab (LB) */}
-              <ListMessage>
-                Die Erfassung von Einlagern, Auslagern und Umlagern folgt.
-                {selectedRef ? ` Gewählt: ${selectedRef.path || '–'}.` : ''}
-                {droppedNode ? ` Zuletzt hierher gezogen: ${droppedNode.path || '–'}.` : ''}
-              </ListMessage>
+              <ItemStorageTab selectedNode={selectedRef} droppedNode={droppedNode} onBooked={() => void refresh()} />
             </div>
           )}
         </MainPane>
@@ -477,6 +473,7 @@ export function WarehousePage({ active, onDirtyChange }: ScreenProps) {
           onDone={() => afterChange(null)}
         />
       )}
+      <WarehousePrintDialog open={printOpen} onClose={() => setPrintOpen(false)} locationId={currentLocationId ?? undefined} />
     </Screen>
   )
 }

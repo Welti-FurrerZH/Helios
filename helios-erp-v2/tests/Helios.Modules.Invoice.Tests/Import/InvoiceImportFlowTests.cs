@@ -20,7 +20,7 @@ namespace Helios.Modules.Invoice.Tests.Import;
 /// unverändert (nichts wird neu gerechnet), Stichjahr, Zählung je Grund und die Wiederholbarkeit.
 /// Alle Namen, Nummern und Beträge sind frei erfunden.
 /// </summary>
-public sealed class InvoiceImportFlowTests : IDisposable
+public sealed partial class InvoiceImportFlowTests : IDisposable
 {
     private const string QrReference = "123456000125696500200000017";
 
@@ -124,7 +124,7 @@ public sealed class InvoiceImportFlowTests : IDisposable
         report.Issues.Should().Contain("2 × Summe der Zeilen-Gesamtbeträge minus Rundung weicht um mehr als 0.05 vom Gesamtbetrag des Kopfs ab (intInvoiceID: 3, 7).");
         report.Issues.Should().Contain("1 × Satz 0 bei einem MwSt.-Code, der am Stichtag einen Satz hatte (Reg. C-011); unverändert übernommen (intInvoiceDID: 71).");
         report.Issues.Should().Contain("2 × Position: Rechnung fehlt im Export; nicht übernommen (intInvoiceDID: 5, 91).");
-        report.Issues.Should().Contain("1 × Periode ohne Position im Altsystem; nicht übernommen (intInvoiceItemPeriodID: 3105).");
+        report.Issues.Should().Contain("1 × Periode ohne Position im Altsystem nicht übernommen (Fehler E): Rechnung nicht übernommen (Rechnung fehlt im Export) (intInvoiceItemPeriodID: 3105).");
         report.Issues.Should().Contain("1 × Debitorennummer der Rechnung (intSesamID) weicht von der heutigen Kundennummer ab (intInvoiceID: 7).");
         report.Issues.Should().Contain(issue => issue.StartsWith("Akonto: Ohne --advance-accounts", StringComparison.Ordinal));
 
@@ -533,11 +533,12 @@ public sealed class InvoiceImportFlowTests : IDisposable
         bool dryRun = true,
         InvoiceImportOptions? options = null,
         InvoiceImportTargets? targets = null,
-        IReadOnlyCollection<Guid>? usedAsAdvance = null)
+        IReadOnlyCollection<Guid>? usedAsAdvance = null,
+        List<Dictionary<string, object?>>? periodRows = null)
     {
         var invoicePath = Write("tblInvoice.json", invoiceRows ?? InvoiceRows());
         var linePath = Write("tblInvoiceDetail.json", lineRows ?? LineRows());
-        var periodPath = Write("tblInvoiceItemPeriod.json", PeriodRows());
+        var periodPath = Write("tblInvoiceItemPeriod.json", periodRows ?? PeriodRows());
 
         using var context = CreateContext();
         var created = new List<InvoiceDocument>();

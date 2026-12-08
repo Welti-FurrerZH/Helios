@@ -52,9 +52,9 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
     Console.WriteLine("Aufruf:");
     Console.WriteLine("  Helios.LegacyImport currencies --file <json> --tenant <guid> [--settings <json>] [--report [<json>]] [--dry-run]");
     Console.WriteLine("  Helios.LegacyImport identity --dir <ordner> --tenant <guid> [--company <alte Firmen-Id, Vorgabe 1>] [--settings <json>] [--report [<json>]] [--dry-run]");
-    Console.WriteLine("  Helios.LegacyImport types|vat|banks|item-categories|salutations|notices|replacements|countries|item-groups|resource-functions|filter-terms|companies|departments|ledger-accounts|customer-groups|text-blocks|contracts|mail-texts|approval-limits|agencies|text-documents|calculation-templates|project-checklists|templates|items|vehicles|addresses|agency-employees|agency-vehicles|employees|customers|item-prices|offers|offer-positions|offer-calculations|dossiers|dossier-steps|dossier-links|orders|order-tasks|order-positions|order-task-addresses|order-task-requirements|order-task-assignments|order-carriers|order-claims|order-number-counters|agency-orders|order-links|order-task-reports|order-position-reports|order-report-links|invoices|invoice-number-counter|rent-accounts|rent-journal|rent-history-counter|rent-links|rent-period-check|warehouse-locations|warehouse-stock|warehouse-movements|warehouse-inventories --dir <ordner> --tenant <guid> [--settings <json>] [--report [<json>]] [--dry-run]");
+    Console.WriteLine("  Helios.LegacyImport types|vat|banks|item-categories|salutations|notices|replacements|countries|item-groups|resource-functions|filter-terms|companies|departments|ledger-accounts|customer-groups|text-blocks|contracts|mail-texts|approval-limits|agencies|text-documents|calculation-templates|project-checklists|templates|items|vehicles|addresses|agency-employees|agency-vehicles|employees|customers|item-prices|offers|offer-positions|offer-calculations|dossiers|dossier-steps|dossier-links|orders|order-tasks|order-positions|order-task-addresses|order-task-requirements|order-task-assignments|order-carriers|order-claims|order-number-counters|agency-orders|order-links|order-task-reports|order-position-reports|order-report-links|invoices|invoice-number-counter|rent-accounts|rent-journal|rent-history-counter|rent-links|rent-period-check|warehouse-locations|warehouse-stock|warehouse-movements|warehouse-inventories|customer-goods --dir <ordner> --tenant <guid> [--settings <json>] [--report [<json>]] [--dry-run]");
     Console.WriteLine("  offers zusätzlich: [--from-year <jahr>] [--texts-from-year <jahr>]");
-    Console.WriteLine("  invoices zusätzlich: [--from-year <jahr, Vorgabe 2020>] [--rebuild] [--advance-accounts <konto,konto>]");
+    Console.WriteLine("  invoices zusätzlich: [--from-year <jahr, Vorgabe 2020>] [--rebuild] [--advance-accounts <konto,konto>] [--orphan-details <datei.csv>] (je Periode ohne Position: Ergebnis, Zeile, Grund)");
     Console.WriteLine("  rent-period-check zusätzlich: [--details <datei.csv>] (je Periode und je Position, nur Schlüssel, Daten und Mengen)");
     Console.WriteLine("  warehouse-movements zusätzlich: [--from-year <jahr, Vorgabe 2020>]");
     return 1;
@@ -127,6 +127,7 @@ var tableImports = new Dictionary<string, (string ReportFile, Func<IServiceProvi
     [WarehouseStockImport.Command] = ("warehouse-stock-report.json", WarehouseStockImport.RunAsync),
     [WarehouseMovementImport.Command] = ("warehouse-movements-report.json", (sp, dir, tenant, dry, rep, ct) => WarehouseMovementImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
     [WarehouseInventoryImport.Command] = ("warehouse-inventories-report.json", WarehouseInventoryImport.RunAsync),
+    [CustomerGoodsImport.Command] = ("customer-goods-report.json", CustomerGoodsImport.RunAsync),
 };
 
 var command = args[0];

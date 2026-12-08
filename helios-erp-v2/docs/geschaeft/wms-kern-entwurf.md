@@ -1085,6 +1085,9 @@ im Original ohne Aufrufer); WMS-Dokumente ohne ERP-Gegenstück (`tblDocument.int
   `W/Application/Bookings/`) lehnt Orte unter einem WMS-Lagerhaus (`is_wms_warehouse`, 3.7) ab (Regel
   `warehouse.stock.wms_location`), weil sie Bestand ohne Seriennummer änderte (WR-23). Buchungen von Teil 1
   (`IStockBookingService` mit `Origin` 2 bzw. 9) sind nicht betroffen. Gilt bis Q-WK-5 anders entschieden ist.
+  **Überholt durch den Entscheid vom 08.12.2026 (Q-WK-5 = `WG` F-14, Register C-095):** Handbuchungen am Desktop bleiben
+  für WMS-Lagerhäuser möglich. Vor dem Bau von W4 neu entwerfen: Handbuchung in der Maske «Lager» mit Seriennummern
+  (wie die Desktop-Maske von XS:Lager), keine Regel `warehouse.stock.wms_location`; A-WK-14 entfällt.
 
 ### 8.1 Übersicht (alle in W4 verzahnt, sonst W5; programmieren gleichzeitig gegen die Signaturen 8.3 bis 8.8, TRK und OX)
 
@@ -1368,10 +1371,10 @@ Zähler `wms-serial-label:<Nr>` über `WarehouseCounter` (`GP` G-W23): grösster
 | Nr. | Frage | Warum | Vorläufige Annahme |
 |---|---|---|---|
 | Q-WK-1 (= `WG` F-9) | **Bestandshistorie:** Sollen die 2,5 Mio. Detailzeilen (524 MB) übernommen werden oder nur die 11'268 Tagessummen (Paletten, Menge je Lagerkunde)? | Speicherplatz; Detail nur für Rückfragen zu einem Tag | Nur Summen; Details bleiben im Altsystem (Schalter `--with-lines` vorhanden) |
-| Q-WK-2 (zu `WG` F-8) | **Kennzahl «Paletten»:** Heute zählt die Historie nur frei eingelagerte Seriennummern und Mengenartikel als eine Palette; die Excel-Liste zählt anders. Darf Helios ab dem Stichtag «Paare Artikel × Fach mit Bestand» zählen (die Zahl steigt), und wird die Kennzahl für die Verrechnung der Lagergebühren benutzt? | Verrechnung; Bruch der Zeitreihe | Ja, neue Zählung; der Prüflauf zeigt den Unterschied je Lagerkunde vor dem Stichtag |
+| Q-WK-2 (zu `WG` F-8) | **Kennzahl «Paletten»:** Heute zählt die Historie nur frei eingelagerte Seriennummern und Mengenartikel als eine Palette; die Excel-Liste zählt anders. Darf Helios ab dem Stichtag «Paare Artikel × Fach mit Bestand» zählen (die Zahl steigt), und wird die Kennzahl für die Verrechnung der Lagergebühren benutzt? | Verrechnung; Bruch der Zeitreihe | Ja, neue Zählung; der Prüflauf zeigt den Unterschied je Lagerkunde vor dem Stichtag. **Entschieden 08.12.2026: nein, wie bisher zählen** (Register C-095); WR-80 und `WM` WR-M83 vor dem Bau auf die Zählweise des Originals umstellen |
 | Q-WK-3 | **Seriennummern-Journal des ERP-Mietmaterials** (3,3 Mio. Zeilen, 782 MB): genügen die Zeilen ab 2020 plus alle Zeilen offener Mietpositionen und die letzte Zeile je Seriennummer? | wie C-089 (Mietverlauf), aber für den Druck «mit Seriennummern» (`ME` R-72) braucht es die offenen Mietzeilen | Ja |
 | Q-WK-4 | **Bereich der WMS-Lagerhäuser und der Lagerkunden:** Welchem Bereich (und welcher Sparte) gehören in Helios die sechs WMS-Lagerhäuser (Sichtbereich `LE` R-L05) und die Monatsdossiers der Lagerkunden, für die es noch kein Lagerdossier gibt? | Lagerhäuser brauchen einen Bereich; heute fallen Portalaufträge auf Bereich 301 / Sparte 3 zurück | Bereich 301, Sparte 3; je Lagerkunde änderbar |
-| Q-WK-5 (= `WG` F-14) | **Handbuchungen im Desktop:** Werden Kundenartikel heute auch in der Desktop-Maske «Lager» von XS:Lager von Hand ein-, um- oder ausgebucht, oder nur am Scanner? | In Helios würde eine Handbuchung der Maske «Lager» (LB) Bestand ohne Seriennummer ändern (WR-23) | Nur am Scanner; die Maske «Lager» sperrt WMS-Lagerhäuser für Handbuchungen (VW-4); Korrekturen über `AlignSerialStock` |
+| Q-WK-5 (= `WG` F-14) | **Handbuchungen im Desktop:** Werden Kundenartikel heute auch in der Desktop-Maske «Lager» von XS:Lager von Hand ein-, um- oder ausgebucht, oder nur am Scanner? | In Helios würde eine Handbuchung der Maske «Lager» (LB) Bestand ohne Seriennummer ändern (WR-23) | Nur am Scanner; die Maske «Lager» sperrt WMS-Lagerhäuser für Handbuchungen (VW-4); Korrekturen über `AlignSerialStock`. **Entschieden 08.12.2026: auch am Desktop** (Register C-095); VW-4 entfällt, siehe dort |
 | Q-WK-6 (= `WG` F-13) | **WMS-Benutzer ohne ERP-Konto:** Mitarbeitende, die nur in XS:Lager ein Konto haben (184 WMS- gegen 690 ERP-Benutzer), brauchen in Helios ein Konto, um am Scanner zu buchen. Legt der Administrator sie nach dem Bericht von Hand an? | Die Übernahme ordnet nur über Personal-Nr. und Namen zu (7.3) | Ja, von Hand nach dem Bericht von `wms-clients`; keine automatische Anlage |
 
 **Annahmen, bei der Abnahme zu bestätigen:** Masse am Fach in Zentimetern (Generator 80/120/180); «Länge/Breite/Höhe»

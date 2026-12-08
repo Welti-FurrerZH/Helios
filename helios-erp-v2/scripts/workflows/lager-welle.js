@@ -40,23 +40,29 @@ ${args.note || ''}
 Schlussbericht (letzte Antwort, höchstens 60 Zeilen): 1 Dateien; 2 genaue Zeilen für gemeinsame Dateien; 3 Tabellen/Spalten/Indizes für die Migration (und von Hand nötiges SQL);
 4 Abweichungen vom Entwurf/Gesamtplan mit Grund (je eine Zeile «Original | Nachbau» fürs Register); 5 wörtliche Schlusszeilen der Testläufe und der Typprüfung; 6 Offenes (worauf es wartet).`
 
+// Ein Paket ohne Zeile im Gesamtplan (Nachzug) bringt seinen Auftrag in `brief` mit: { key: 'NZ', title: '...', brief: '...' }
+const taskOf = p => p.brief
+  ? `Du baust **${p.key} ${p.title}** zusammen mit der Lager-Welle ${W}. Dein Paket hat keine Zeile im Gesamtplan; sein Auftrag (Ordner und Dateien eingeschlossen):\n${p.brief}`
+  : `Du baust Paket **${p.key} ${p.title}** der Lager-Welle ${W} (Zeile ${p.key} in Gesamtplan 4.x).`
+const briefOf = p => (p.brief ? `Auftrag des Pakets (keine Zeile im Gesamtplan):\n${p.brief}\n\n` : '')
+
 phase('Bauen')
 const built = await parallel(args.packages.map(p => () =>
-  agent(`${COMMON}\n\nDu baust Paket **${p.key} ${p.title}** der Lager-Welle ${W} (Zeile ${p.key} in Gesamtplan 4.x).`,
+  agent(`${COMMON}\n\n${taskOf(p)}`,
     { label: `bauen:${p.key}`, phase: 'Bauen' }).then(report => ({ ...p, report }))))
 
 phase('Nachprüfen')
 const results = await pipeline(
   built.filter(Boolean),
   b => agent(`${COMMON}\n\nDu bist unabhängiger Nachprüfer für Paket ${b.key} ${b.title} der Lager-Welle ${W}. Ändere nichts.
-Bericht des Pakets:\n${b.report}\n\nPrüfe am Code gegen Gesamtplan, Entwurf und Original: fehlende Funktionen der Zeile des Pakets; falsche Regeln (Beträge, Mengen, Perioden, Status);
+${briefOf(b)}Bericht des Pakets:\n${b.report}\n\nPrüfe am Code gegen Gesamtplan, Entwurf und Original: fehlende Funktionen der Zeile des Pakets; falsche Regeln (Beträge, Mengen, Perioden, Status);
 Rückwirkungen auf Auftrag/Rechnung/Mietkonto; Idempotenz der Übernahme; Transaktion und Mandant; Rechte; unbegrenzte Abfragen; Abweichungen von Signaturen, die andere Pakete erwarten;
 fehlende Tests. Lass die Testprojekte des Pakets isoliert laufen (--artifacts-path ${SP}\\lager-${W}-verify-${b.key}-artifacts).
 Antworte mit «offen:» und nummerierter Liste (Schwere, Datei:Zeile, Ablauf, Massnahme) oder «keine offenen Punkte», dazu die Schlusszeilen der Tests.`,
     { label: `nachprüfen:${b.key}`, phase: 'Nachprüfen' }).then(v => ({ ...b, verify: v })),
   r => {
     if (!r || !r.verify || /keine offenen Punkte/i.test(r.verify)) return { ...r, fixup: null }
-    return agent(`${COMMON}\n\nDu setzt Paket ${r.key} ${r.title} der Lager-Welle ${W} fort. Der Nachprüfer meldet:\n${r.verify}\n\nBehebe jeden zutreffenden Punkt mit Test (zuerst am Code prüfen).
+    return agent(`${COMMON}\n\nDu setzt Paket ${r.key} ${r.title} der Lager-Welle ${W} fort. ${briefOf(r)}Der Nachprüfer meldet:\n${r.verify}\n\nBehebe jeden zutreffenden Punkt mit Test (zuerst am Code prüfen).
 Punkte in fremden Dateien: nicht ändern, genaue Zeilen für den Koordinator nennen. Schlussbericht wie oben, nur die Nachbesserung.`,
       { label: `nachbessern:${r.key}`, phase: 'Nachbessern' }).then(f => ({ ...r, fixup: f }))
   },

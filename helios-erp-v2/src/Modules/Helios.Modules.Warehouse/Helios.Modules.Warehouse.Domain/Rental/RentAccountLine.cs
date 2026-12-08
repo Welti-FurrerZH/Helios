@@ -130,6 +130,14 @@ public sealed class RentAccountLine : AuditableEntity<RentAccountLineId>
     /// <summary>Anzahl der Journalzeilen «Verkauf» (R-19).</summary>
     public int SaleCount { get; private set; }
 
+    /// <summary>
+    /// «Festpreis je Periode» in CHF (Reg. C-091; Periodenzahl nach C-078: Lagermiete je Monat 1, Mietartikel je
+    /// Halbmonat 0.5). Gesetzt verrechnen Einzelrechnung und Serie Festpreis × Periodenzahl, unabhängig
+    /// von der Menge; die Menge bleibt unverändert. <c>null</c>: wie bisher Menge × Preis. Im Original verrechnet von Hand
+    /// als Pauschale (R-39); dort gab es kein Feld.
+    /// </summary>
+    public decimal? FixedPricePerPeriod { get; private set; }
+
     /// <summary>Das geladene Journal (nicht sortiert; Reihenfolge siehe <see cref="EntriesInOrder"/>).</summary>
     public IReadOnlyList<RentJournalEntry> Entries => _entries;
 
@@ -364,6 +372,19 @@ public sealed class RentAccountLine : AuditableEntity<RentAccountLineId>
     }
 
     /// <summary>
+    /// Setzt den «Festpreis je Periode» (Reg. C-091) oder entfernt ihn mit <c>null</c>: nur auf einer offenen Position
+    /// (Regel <see cref="RentalRules.LineClosed"/>), nicht negativ, höchstens zwei Nachkommastellen, höchstens
+    /// <see cref="RentalValues.FixedPriceMax"/> (Regel <see cref="RentalRules.FixedPriceInvalid"/>). Menge, Rücknahme
+    /// und Journal bleiben unverändert.
+    /// </summary>
+    /// <param name="fixedPricePerPeriod">CHF je Periode; <c>null</c> = kein Festpreis.</param>
+    public void SetFixedPricePerPeriod(decimal? fixedPricePerPeriod)
+    {
+        EnsureOpen();
+        FixedPricePerPeriod = fixedPricePerPeriod is { } value ? RentalValues.FixedPrice(value) : null;
+    }
+
+    /// <summary>
     /// Nachmeldung der Rechnung (R-40, R-41): setzt das späteste «bis» mit seiner Rechnung und schliesst
     /// die offene Position mit Grund «Abschlussrechnung», wenn <paramref name="closes"/> gilt
     /// (<see cref="Rules.RentLineRules.ClosesOnInvoice"/>). Wiederholbar; eine geschlossene Position bleibt
@@ -406,6 +427,116 @@ public sealed class RentAccountLine : AuditableEntity<RentAccountLineId>
     public bool IsKnownConfirmation(Guid invoiceId, DateOnly invoicedThrough) =>
         LastInvoicedThrough is { } last
         && (invoicedThrough < last || (invoicedThrough == last && LastInvoiceId == invoiceId));
+
+    /// <summary>
+    /// Nachmeldung einer definitiven Storno-Gutschrift (Reg. C-092, Entscheid 08.12.2026): Die Perioden
+    /// <paramref name="periods"/> sind wieder frei; die nächste Rechnung bzw. Serie verrechnet sie wieder. «Fakturiert bis»
+    /// (R-31) ist das Späteste aus <see cref="LegacyBilledThrough"/>, <see cref="LastInvoicedThrough"/> und den Rechnungen;
+    /// die Rechnung zählt die freien Perioden schon nicht mehr, hier gehen die beiden eigenen Felder zurück.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Berichtigt (Nachprüfung ST, offen 1): <paramref name="periods"/> sind alle Perioden dieser Position, die
+    /// definitive Storno-Gutschriften freigegeben haben und die keine andere Rechnung wieder hält, je mit ihrer
+    /// stornierten Rechnung, nicht nur die der eben gebuchten Gutschrift. Bisher ging nur zurück, was die Rechnung
+    /// <see cref="LastInvoiceId"/> trug: Wurden zwei Rechnungen derselben Position storniert, blieb «fakturiert bis» je
+    /// nach Reihenfolge auf der älteren stehen, obwohl die Rechnung sie nicht mehr zählte (stille Unterfakturierung).
+    /// Mit allen freien Perioden ist das Ergebnis von der Reihenfolge unabhängig.
+    /// </para>
+    /// <list type="bullet">
+    /// <item><see cref="LastInvoicedThrough"/>: wenn <see cref="LastInvoiceId"/> leer ist (schon zurückgesetzt) oder
+    /// eine der stornierten Rechnungen ist, geht es über die freien Perioden, die lückenlos dort enden, auf das «von»
+    /// der frühesten − 1 Tag zurück; <see cref="LastInvoiceId"/> wird leer (welche Rechnung davor verrechnet hat, weiss
+    /// das Mietkonto nicht). Trägt die Position eine andere Rechnung, hat diese die Periode inzwischen neu verrechnet;
+    /// dann bleibt alles stehen. Zu früh ist harmlos: «fakturiert bis» nimmt auch die Rechnungen.</item>
+    /// <item><see cref="LegacyBilledThrough"/>: ebenso, aber nur über Perioden einer übernommenen verbuchten Rechnung
+    /// (<see cref="RentReleasedPeriod.IsLegacyBooked"/>; Nachprüfung ST, offen 3). Die Rechnung zählt diese nie mit;
+    /// ginge das Feld über eine Periode des Nachbaus zurück, böte das Mietkonto verbuchte Altzeit erneut an.</item>
+    /// <item>Hat eine der stornierten Rechnungen die Position als Abschlussrechnung geschlossen (R-41), wird sie wieder
+    /// offen, wenn <see cref="LastInvoicedThrough"/> über eine ihrer Perioden zurückging. Gibt eine Teil-Gutschrift nur
+    /// eine frühere Periode frei, bleibt sie geschlossen (Lücke, siehe unten).</item>
+    /// </list>
+    /// <para>
+    /// Wiederholbar: Ein zweites Mal ändert nichts. Grenze: Eine freie Periode vor einer noch verrechneten («Lücke»)
+    /// bietet das Mietkonto nicht von selbst an, weil es ab «fakturiert bis» rechnet; sie wird von Hand verrechnet
+    /// (<see cref="IsStillBilled"/>, die Gutschrift erhält eine Warnung).
+    /// </para>
+    /// </remarks>
+    /// <param name="periods">Die freien Perioden dieser Position mit ihrer stornierten Rechnung.</param>
+    /// <returns><c>true</c>, wenn sich die Position geändert hat.</returns>
+    public bool ReleaseInvoiced(IReadOnlyCollection<RentReleasedPeriod> periods)
+    {
+        ArgumentNullException.ThrowIfNull(periods);
+        var released = periods
+            .Where(period => period.InvoiceId != Guid.Empty && period.DateFrom != default && period.DateFrom <= period.DateTo)
+            .Distinct()
+            .ToList();
+        if (released.Count == 0)
+        {
+            return false;
+        }
+
+        var changed = false;
+        if (LastInvoicedThrough is { } last
+            && (LastInvoiceId is null || released.Exists(period => period.InvoiceId == LastInvoiceId))
+            && Unwind(last, released) is { } beforeLast)
+        {
+            LastInvoicedThrough = beforeLast.Through;
+            LastInvoiceId = null;
+            changed = true;
+            if (IsClosed && ClosedReason == RentCloseReason.FinalInvoice && ClosedByInvoiceId is { } closing && beforeLast.Invoices.Contains(closing))
+            {
+                Reopen();
+            }
+        }
+
+        var legacy = released.Where(period => period.IsLegacyBooked).ToList();
+        if (LegacyBilledThrough is { } billed && legacy.Count > 0 && Unwind(billed, legacy) is { } beforeLegacy)
+        {
+            LegacyBilledThrough = beforeLegacy.Through;
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Die freie Periode liegt noch vor «fakturiert bis» der Position (<see cref="LegacyBilledThrough"/>,
+    /// <see cref="LastInvoicedThrough"/>) und wird darum nicht von selbst wieder angeboten (Lücke, oder das «bis» der
+    /// Übernahme weicht von der Periode ab). Nach <see cref="ReleaseInvoiced"/> gefragt, verlangt sie eine Rechnung von Hand.
+    /// </summary>
+    /// <param name="period">Eine freie Periode dieser Position.</param>
+    public bool IsStillBilled(RentReleasedPeriod period) =>
+        RentalValues.Latest(LegacyBilledThrough, LastInvoicedThrough) is { } through && period.DateFrom <= through;
+
+    /// <summary>
+    /// Geht von <paramref name="through"/> über die freien Perioden zurück, die lückenlos dort enden; <c>null</c>, wenn
+    /// keine dort endet. Jeder Schritt geht vor das «von» einer Periode, endet also nach höchstens so vielen Schritten,
+    /// wie es Perioden gibt. Liefert auch die Rechnungen der übersprungenen Perioden.
+    /// </summary>
+    private static Unwound? Unwind(DateOnly through, List<RentReleasedPeriod> released)
+    {
+        Unwound? result = null;
+        var invoices = new HashSet<Guid>();
+        var current = through;
+        for (var step = 0; step < released.Count; step++)
+        {
+            var ending = released.Where(period => period.DateTo == current).ToList();
+            if (ending.Count == 0)
+            {
+                break;
+            }
+
+            invoices.UnionWith(ending.Select(period => period.InvoiceId));
+            current = ending.Min(period => period.DateFrom).AddDays(-1);
+            result = new Unwound(current, invoices);
+        }
+
+        return result;
+    }
+
+    /// <summary>Ergebnis von <see cref="Unwind"/>: das neue «bis» und die Rechnungen der übersprungenen Perioden.</summary>
+    private sealed record Unwound(DateOnly Through, IReadOnlySet<Guid> Invoices);
 
     /// <summary>
     /// Führt die Anzeigekopien des Auftrags nach (R-27). Auftrag und Etappe müssen gleich bleiben (ein
@@ -643,6 +774,16 @@ public sealed class RentAccountLine : AuditableEntity<RentAccountLineId>
         HasSerialNumbers = item.HasSerialNumbers;
     }
 }
+
+/// <summary>Eine von einer Storno-Gutschrift freigegebene Periode einer Position (Reg. C-092, <see cref="RentAccountLine.ReleaseInvoiced"/>).</summary>
+/// <param name="DateFrom">Beginn der Periode.</param>
+/// <param name="DateTo">Ende der Periode.</param>
+/// <param name="InvoiceId">Die stornierte Rechnung, die die Periode verrechnet hatte.</param>
+/// <param name="IsLegacyBooked">
+/// Die stornierte Rechnung ist eine übernommene verbuchte Rechnung; nur dann geht <see cref="RentAccountLine.LegacyBilledThrough"/>
+/// zurück (Nachprüfung ST, offen 3).
+/// </param>
+public readonly record struct RentReleasedPeriod(DateOnly DateFrom, DateOnly DateTo, Guid InvoiceId, bool IsLegacyBooked = false);
 
 /// <summary>Angaben einer übernommenen Position (Entwurf 7.4; für die Übernahme <c>rent-accounts</c>).</summary>
 public sealed record RentAccountLineLegacyData

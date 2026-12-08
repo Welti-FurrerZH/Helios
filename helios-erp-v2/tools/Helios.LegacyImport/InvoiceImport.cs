@@ -52,6 +52,14 @@ namespace Helios.LegacyImport;
 /// Schlüssel steht im Bericht. Der Bericht nennt Zeilen nur mit alten Schlüsseln, nie Namen und nie
 /// Beträge einzelner Rechnungen.
 /// </item>
+/// <item>
+/// Perioden, deren Position es im Altsystem nicht mehr gibt (Fehler E: das Altsystem legt Zeilen beim Speichern
+/// neu an, die Periode behält den alten Schlüssel), werden der Zeile derselben Rechnung zugeordnet, wenn die
+/// Regeln von <see cref="InvoiceLegacyOrphanPeriods"/> genau eine ergeben; jede Zuordnung und jede nicht
+/// zuordenbare Periode steht mit ihrem Schlüssel im Bericht (alle mit <c>--orphan-details</c>). Trägt eine
+/// unberührte, bereits übernommene Rechnung nicht genau die Perioden, die der Export ihr heute gibt (eigene und
+/// zugeordnete, über <c>LegacyId</c>), wird sie neu aufgebaut.
+/// </item>
 /// </list>
 /// </remarks>
 public static class InvoiceImport
@@ -191,10 +199,19 @@ public static class InvoiceImport
             LoadAdvanceUse = (ids, token) => InvoiceImportStore.AdvanceUseAsync(context, tenantId, ids, token),
             LoadJournal = (ids, token) => InvoiceImportStore.JournalQuery(context, tenantId, ids).ToListAsync(token),
             LoadUsage = (ids, token) => InvoiceImportStore.UsageAsync(context, orderContext, tenantId, ids, token),
+            LoadPeriodLegacyIds = (ids, token) => InvoiceImportStore.PeriodLegacyIdsAsync(context, tenantId, ids, token),
             Persist = (removeIds, token) => InvoiceImportStore.PersistAsync(context, tenantId, removeIds, token),
         };
 
         await flow.RunAsync(invoicePath, linePath, periodPath, cancellationToken);
+        if (options.OrphanDetailsPath is { } detailsPath)
+        {
+            await InvoiceLegacyOrphanPeriods.WriteDetailsAsync(detailsPath, flow.OrphanDetails, cancellationToken);
+            report.Issues.Add(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Detailausgabe Perioden ohne Position (Fehler E): {flow.OrphanDetails.Count} Zeilen in {detailsPath}."));
+        }
+
         return report;
     }
 }
@@ -242,8 +259,134 @@ internal sealed class InvoiceImportFlow
     /// <summary>Zählung: Journaleinträge, die ein Neuaufbau mit derselben Id wieder anlegt (uebernahme/B4).</summary>
     public const string JournalKept = "Journal beim Neuaufbau behalten (Einträge)";
 
+    // Befunde zu den Perioden (Bericht Mietperioden 08.12.2026, Fehler A, C und D), je Periode mit ihrem Schlüssel.
+
+    /// <summary>Befund: Die Periode hat im Altsystem weder «von» noch «bis» (Fehler A).</summary>
+    public const string PeriodWithoutDates =
+        "Periode ohne Datum von und bis im Altsystem; «bis» aus der Position, sonst Periodenende bzw. Rechnungsdatum der Rechnung, «von» abgeleitet (Fehler A)";
+
+    /// <summary>Befund: Die Periode hat im Altsystem kein «von» (Fehler A).</summary>
+    public const string PeriodWithoutFrom = "Periode ohne Datum von im Altsystem; «von» aus der Position bzw. abgeleitet (Fehler A)";
+
+    /// <summary>Befund: Die Periode hat im Altsystem kein «bis» (Fehler A).</summary>
+    public const string PeriodWithoutTo =
+        "Periode ohne Datum bis im Altsystem; «bis» aus der Position, sonst Periodenende bzw. Rechnungsdatum der Rechnung (Fehler A)";
+
+    /// <summary>Befund: Die gespeicherte Periodenzahl ist nicht der gerundete Faktor der Position (F-23).</summary>
+    public const string PeriodCountMismatch =
+        "Periodenzahl (intPeriod) ist nicht der gerundete Faktor der Position (decHRPeriod); gespeicherte Zahl übernommen (F-23)";
+
+    /// <summary>Zählung: Periodenzahl aus dem Faktor der Position statt der gerundeten Zahl (F-23).</summary>
+    public const string PeriodCountFromFactor = "Periodenzahl aus dem Faktor der Position übernommen (F-23: im Altsystem gerundet)";
+
+    /// <summary>Zählung: Perioden übernommener Entwürfe; sie halten ihre Zeit gegen eine zweite Rechnung (Fehler C).</summary>
+    public const string DraftPeriods = "Perioden mit Mietkonto-Position auf übernommenen Entwürfen (zählen für die Sperre gegen Doppelfaktura und «fakturiert bis»)";
+
+    /// <summary>Befund: Die Periode eines Entwurfs endet weit nach dem Periodenende der Rechnung (Fehler C).</summary>
+    public const string DraftPeriodFarAhead =
+        "Periode eines Entwurfs endet mehr als 12 Monate nach dem Periodenende der Rechnung; sie sperrt die Mietkonto-Position bis dahin, solange der Entwurf besteht (Fehler C)";
+
+    /// <summary>
+    /// Befund: Die Periode eines übernommenen Entwurfs überschneidet eine verbuchte Periode derselben
+    /// Mietkonto-Position (Fehler C, Nachprüfung RU offen 1; <see cref="InvoiceLegacyPeriods.DraftOverlaps"/>).
+    /// </summary>
+    public const string DraftPeriodOverlapsBooked =
+        "Periode eines übernommenen Entwurfs überschneidet eine verbuchte Periode derselben Mietkonto-Position (intRentAccountDID); wird der Entwurf abgeschlossen, ist sie doppelt verrechnet, die Sperre prüft verbuchte Altrechnungen nicht (Fehler C)";
+
+    /// <summary>
+    /// Befund: Die Periode eines übernommenen Entwurfs überschneidet die eines anderen übernommenen
+    /// Entwurfs derselben Mietkonto-Position (Fehler C, Nachprüfung RU offen 1).
+    /// </summary>
+    public const string DraftPeriodOverlapsDraft =
+        "Periode eines übernommenen Entwurfs überschneidet die Periode eines anderen übernommenen Entwurfs derselben Mietkonto-Position (intRentAccountDID); Speichern lehnt die zweite ab, «Abschliessen» ohne Speichern nicht (Fehler C)";
+
+    // Perioden ohne Position im Altsystem (Bericht Mietperioden 08.12.2026, Fehler E; InvoiceLegacyOrphanPeriods).
+
+    /// <summary>
+    /// Befund: Die Periode ist der Zeile derselben Rechnung zugeordnet; die Zeile des Berichts nennt je Periode die
+    /// Zeile (<see cref="InvoiceLegacyOrphanPeriods.DescribeAssignments"/>), in jedem Lauf dieselbe.
+    /// </summary>
+    public const string OrphanReassigned =
+        "Periode neu zugeordnet: Position fehlt im Altsystem (Fehler E), der übernommenen Zeile derselben Rechnung mit demselben Artikel (und Auftrag) zugeordnet";
+
+    /// <summary>Anfang der Zähler je Ergebnis (Fehler E).</summary>
+    public const string OrphanCount = "Periode ohne Position im Altsystem (Fehler E): ";
+
+    /// <summary>Zähler: in diesem Lauf mit ihrer Rechnung übernommen.</summary>
+    public const string OrphanAssigned = OrphanCount + "neu zugeordnet";
+
+    /// <summary>Zähler: die Rechnung ist unverändert und trägt die Periode schon.</summary>
+    public const string OrphanKept = OrphanCount + "zugeordnet, Rechnung unverändert (bereits übernommen)";
+
+    /// <summary>Anfang des Zählers einer nicht übernommenen Periode; dahinter der Grund.</summary>
+    public const string OrphanNotTakenCount = OrphanCount + "nicht übernommen, ";
+
+    /// <summary>Anfang des Befunds einer nicht übernommenen Periode; dahinter der Grund.</summary>
+    public const string OrphanNotTaken = "Periode ohne Position im Altsystem nicht übernommen (Fehler E): ";
+
+    /// <summary>
+    /// Zählung: Eine sonst unveränderte Rechnung wird neu aufgebaut, weil sie nicht genau die Perioden trägt, die der
+    /// Export ihr heute gibt (über <c>LegacyId</c>): Es fehlt eine (z. B. eine zugeordnete aus einem Lauf vor Fehler E),
+    /// oder eine hängt an, die nicht mehr zuzuordnen, im Altsystem gelöscht oder nicht mehr im Export ist.
+    /// </summary>
+    public const string PeriodsRebuild =
+        "Neuaufbau: Perioden der übernommenen Rechnung weichen vom Export ab (eigene oder zugeordnete ohne Position, Fehler E; über LegacyId)";
+
+    /// <summary>Grund für die Perioden einer Rechnung, die sich nicht aufbauen liess.</summary>
+    public const string BuildFailed = "Rechnung liess sich nicht aufbauen";
+
+    /// <summary>Grund für die Perioden einer Rechnung, deren Neuaufbau scheiterte (die bestehende bleibt).</summary>
+    public const string RebuildFailed = "Neuaufbau gescheitert, die bestehende Rechnung bleibt";
+
+    /// <summary>Grund für eine Periode ohne Position, die auch keine Rechnung nennt.</summary>
+    public const string WithoutInvoice = "ohne Rechnung (intInvoiceID leer)";
+
+    /// <summary>
+    /// Befund (Nachprüfung PE, offen 2): Eine Periode ohne Position eines übernommenen Entwurfs ist nicht übernommen (keine
+    /// Zeile, mehrdeutig oder Neuaufbau gescheitert), nicht überholt und trägt eine Mietkonto-Position. Das Altsystem zählt
+    /// sie als verrechnet (<c>usp_INVOv3_InitInvoiceMakeRentItem.sql:264-284</c>); in Helios hält sie weder die Sperre gegen
+    /// Doppelfaktura noch «fakturiert bis» (A-121 nimmt nur verbuchte Rechnungen). Verrechnet eine Zeile des Entwurfs die
+    /// Zeit, schlägt eine Serie sie erneut vor.
+    /// </summary>
+    public const string DraftOrphanNotLocked =
+        "Entwurf: Periode ohne Position nicht übernommen, Zeit nicht gesperrt (Fehler E); das Altsystem zählt sie als verrechnet, in Helios hält sie weder die Sperre gegen Doppelfaktura noch «fakturiert bis». Vor dem Abschliessen und vor dem nächsten Lauf der Serie prüfen, ob eine Zeile des Entwurfs sie verrechnet";
+
+    /// <summary>Zähler zu <see cref="DraftOrphanNotLocked"/>.</summary>
+    public const string DraftOrphanNotLockedCount = OrphanCount + "Entwurf, nicht übernommen, Zeit nicht gesperrt";
+
+    /// <summary>
+    /// Zähler: Perioden ohne Position verbuchter Rechnungen «Rechnung», die keiner Zeile zugeordnet und nicht überholt sind;
+    /// die Prüfung auf Überschneidungen (Fehler C) nimmt sie als verbucht mit, wie «fakturiert bis» (A-121).
+    /// </summary>
+    public const string BookedOrphanSpans = OrphanCount + "verbuchte Rechnung, keiner Zeile zugeordnet, in der Prüfung auf Überschneidungen als verbucht";
+
     private readonly Dictionary<long, List<int>> _numbers = [];
+
+    // Die eigenen Perioden je Position (intInvoiceDID); ohne die verwaisten (Fehler E).
     private readonly Dictionary<int, List<LegacyInvoiceLinePeriodRow>> _periodsByLine = [];
+
+    // Fehler E: die verwaisten Perioden dieser Firma je Rechnung (intInvoiceID), ihr Ergebnis je Periode, die
+    // zugeordneten je Zeile (intInvoiceDID), der Grund je Rechnung, die nicht (neu) aufgebaut wurde, und die
+    // zugeordneten Perioden unveränderter Rechnungen.
+    private readonly Dictionary<int, List<LegacyInvoiceLinePeriodRow>> _orphansByInvoice = [];
+    private readonly Dictionary<int, InvoiceLegacyOrphanMatch> _orphanMatches = [];
+    private readonly Dictionary<int, List<LegacyInvoiceLinePeriodRow>> _reassignedByLine = [];
+    private readonly Dictionary<int, string> _invoiceSkips = [];
+    private readonly HashSet<int> _orphansKept = [];
+
+    // Fehler E, Bericht: Zustand der Rechnung je intInvoiceID (Entwurf, verbucht, Gutschrift) und die Detailausgabe.
+    private readonly Dictionary<int, string> _orphanInvoiceStates = [];
+    private readonly List<InvoiceLegacyOrphanDetail> _orphanDetails = [];
+
+    // Die «bis» der datierten, nicht gelöschten Perioden je Mietkonto-Position (intRentAccountDID), aufsteigend:
+    // für das abgeleitete «von» einer Periode ohne Datum (InvoiceLegacyPeriods.Dates).
+    private readonly Dictionary<int, List<DateOnly>> _datedEnds = [];
+
+    // Für die Prüfung auf Überschneidungen (FinishDraftOverlaps): die Perioden mit Mietkonto-Position der
+    // nicht gelöschten Rechnungen «Rechnung» dieser Firma, ob übernommen oder nicht, und die Rechnungen,
+    // die nach diesem Lauf als übernommene Entwürfe in Helios bestehen (intInvoiceID).
+    private readonly List<InvoiceLegacyRentSpan> _rentSpans = [];
+    private readonly HashSet<int> _heldDrafts = [];
     private readonly HashSet<int> _accountedPeriods = [];
     private List<LegacyInvoiceLinePeriodRow> _periods = [];
     private OrderTextConverter? _headTexts;
@@ -294,6 +437,21 @@ internal sealed class InvoiceImportFlow
         (_, _) => Task.FromResult(new Dictionary<Guid, string>());
 
     /// <summary>
+    /// Die alten Schlüssel (<c>intInvoiceItemPeriodID</c>) der Perioden der genannten Rechnungen, je Id der Rechnung (eine
+    /// Rechnung ohne Perioden fehlt): Daran erkennt der Lauf, ob eine unveränderte Rechnung genau die Perioden trägt, die
+    /// der Export ihr heute gibt, eigene und zugeordnete verwaiste (Fehler E; Nachprüfung PE, offen 4). Gefragt wird je
+    /// Block für die bestehenden, nicht gelöschten Rechnungen, ausser mit <c>--rebuild</c>. Ohne Angabe (nur Tests): keine
+    /// Prüfung.
+    /// </summary>
+    public Func<IReadOnlyCollection<Guid>, CancellationToken, Task<Dictionary<Guid, HashSet<int>>>>? LoadPeriodLegacyIds { get; init; }
+
+    /// <summary>Bildet den Beleg (<see cref="InvoiceDocument.ImportLegacy"/>); Tests setzen hier eine Ablehnung ein.</summary>
+    public Func<InvoiceLegacyData, InvoiceDocument> CreateDocument { get; init; } = InvoiceDocument.ImportLegacy;
+
+    /// <summary>Je Periode ohne Position (Fehler E) Ergebnis und Grund, für <c>--orphan-details</c>; nach dem Lauf gefüllt.</summary>
+    public IReadOnlyList<InvoiceLegacyOrphanDetail> OrphanDetails => _orphanDetails;
+
+    /// <summary>
     /// Speichert den Block: entfernt die genannten Rechnungen aus der Datenbank und speichert die neuen
     /// in einer Transaktion. Wird im Probelauf nie aufgerufen.
     /// </summary>
@@ -313,16 +471,35 @@ internal sealed class InvoiceImportFlow
         _periods = await InvoiceExports.ReadPeriodsAsync(periodPath, cancellationToken);
         foreach (var period in _periods)
         {
-            if (!period.IsDeleted && period.LineId > 0)
+            if (!period.IsDeleted && InvoiceLegacyOrphanPeriods.IsOrphan(period))
             {
-                if (!_periodsByLine.TryGetValue(period.LineId, out var list))
+                // Fehler E: der Rechnung zuordnen, sobald ihre Zeilen gelesen sind (MatchOrphans).
+                if (period.InvoiceId > 0 && Run.BelongsToCompany(period))
                 {
-                    list = [];
-                    _periodsByLine[period.LineId] = list;
+                    Add(_orphansByInvoice, period.InvoiceId, period);
+                }
+            }
+            else if (!period.IsDeleted)
+            {
+                Add(_periodsByLine, period.LineId, period);
+            }
+
+            // Wie das Altsystem (usp_INVOv3_InitInvoiceMakeRentItem.sql:264-284): jede nicht gelöschte Periode der Position.
+            if (!period.IsDeleted && period.RentAccountLineId > 0 && OrderLegacyValues.Date(period.DateTo) is { } end)
+            {
+                if (!_datedEnds.TryGetValue(period.RentAccountLineId, out var ends))
+                {
+                    ends = [];
+                    _datedEnds[period.RentAccountLineId] = ends;
                 }
 
-                list.Add(period);
+                ends.Add(end);
             }
+        }
+
+        foreach (var ends in _datedEnds.Values)
+        {
+            ends.Sort();
         }
 
         await using var lines = InvoiceLineReader.Open(linePath, cancellationToken);
@@ -359,6 +536,7 @@ internal sealed class InvoiceImportFlow
         }
 
         FinishPeriods();
+        FinishDraftOverlaps();
         FinishNumbers();
         Report.SourceRows = invoices.RowNumber + lines.ReadRows + _periods.Count;
         Report.Counts[$"{InvoiceTable}: Quellzeilen"] = invoices.RowNumber;
@@ -429,10 +607,11 @@ internal sealed class InvoiceImportFlow
 
         var legacyLines = new List<InvoiceLegacyLineData>(lines.Count);
         var sequence = 0;
+        var isDraft = status == InvoiceStatus.Draft;
         foreach (var line in lines)
         {
             sequence++;
-            legacyLines.Add(BuildLine(row, header, line, sequence, positions, record));
+            legacyLines.Add(BuildLine(row, header, isDraft, line, sequence, positions, record));
         }
 
         return new InvoiceLegacyData
@@ -466,11 +645,14 @@ internal sealed class InvoiceImportFlow
             if (Run.BelongsToCompany(entry.Row))
             {
                 entries.Add(entry);
+                MatchOrphans(entry);
+                NoteRentSpans(entry);
+                NoteOrphanInvoiceState(entry.Row);
             }
             else
             {
                 Report.OtherCompany++;
-                SkipLines(entry.Lines, OtherCompany, list: false);
+                SkipEntry(entry, OtherCompany);
             }
         }
 
@@ -481,6 +663,15 @@ internal sealed class InvoiceImportFlow
         var usedAsAdvance = existing.Count == 0
             ? []
             : await LoadAdvanceUse(existing.Values.Select(invoice => invoice.Id.Value).ToList(), cancellationToken);
+
+        // Welche Perioden tragen die bereits übernommenen Rechnungen (über LegacyId)? Verglichen wird mit allen, die der
+        // Export ihnen heute gibt (PeriodsDiffer); scheitert ein Neuaufbau, zählen die, die die bestehende trägt (ReleaseOrphans).
+        Dictionary<Guid, HashSet<int>>? existingPeriods = null;
+        if (LoadPeriodLegacyIds is not null)
+        {
+            var wanted = existing.Values.Where(invoice => !invoice.IsDeleted).Select(invoice => invoice.Id.Value).ToList();
+            existingPeriods = wanted.Count == 0 ? [] : await LoadPeriodLegacyIds(wanted, cancellationToken);
+        }
 
         // uebernahme/B4: Verweist eine Gutschrift oder eine Auftragsposition auf eine im Altsystem
         // gelöschte Rechnung, bleibt sie bestehen (wie beim Akonto).
@@ -506,7 +697,7 @@ internal sealed class InvoiceImportFlow
 
             if (Known.TryGetValue(row.Id, out var knownId))
             {
-                PlanExisting(entry, existing.GetValueOrDefault(row.Id), knownId, usedAsAdvance, usage, plans, removeIds);
+                PlanExisting(entry, existing.GetValueOrDefault(row.Id), knownId, usedAsAdvance, usage, Carried(existingPeriods, knownId), plans, removeIds);
                 continue;
             }
 
@@ -543,8 +734,20 @@ internal sealed class InvoiceImportFlow
             }
             else if (isRebuild)
             {
-                // Lässt sich die Rechnung nicht neu aufbauen, bleibt die bestehende.
+                // Lässt sich die Rechnung nicht neu aufbauen, bleibt die bestehende; zugeordnet bleiben nur die verwaisten
+                // Perioden, die sie schon trägt.
                 removeIds.Remove(id.Value);
+                _invoiceSkips[entry.Row.Id] = RebuildFailed;
+                ReleaseOrphans(entry, Carried(existingPeriods, id.Value));
+                if (existing.TryGetValue(entry.Row.Id, out var kept))
+                {
+                    NoteHeldDraft(kept, entry.Row);
+                }
+            }
+            else
+            {
+                _invoiceSkips[entry.Row.Id] = BuildFailed;
+                ReleaseOrphans(entry, carried: null);
             }
         }
 
@@ -589,6 +792,7 @@ internal sealed class InvoiceImportFlow
         Guid knownId,
         HashSet<Guid> usedAsAdvance,
         Dictionary<Guid, string> usage,
+        HashSet<int>? carriedPeriods,
         List<(InvoiceEntry Entry, InvoiceDocumentId Id, bool IsRebuild)> plans,
         List<Guid> removeIds)
     {
@@ -599,6 +803,7 @@ internal sealed class InvoiceImportFlow
             // Zwischen dem Laden der Schlüssel und dem Block entfernt: nichts tun.
             Report.Unchanged++;
             AccountLines(entry.Lines);
+            _invoiceSkips[row.Id] = ChangedHere;
             return;
         }
 
@@ -606,7 +811,7 @@ internal sealed class InvoiceImportFlow
         {
             Report.Unchanged++;
             Report.Count("im neuen System gelöscht; unberührt");
-            SkipLines(entry.Lines, ChangedHere, list: false);
+            SkipEntry(entry, ChangedHere);
             return;
         }
 
@@ -619,17 +824,19 @@ internal sealed class InvoiceImportFlow
                     : "im neuen System seit der Übernahme geändert; nicht nachgeführt",
                 Column,
                 row.Id);
-            SkipLines(entry.Lines, ChangedHere, list: false);
+            SkipEntry(entry, ChangedHere);
             return;
         }
 
         var legacyModifiedAt = row.Stamp.UpdatedAt is { } updated ? OrderImportRun.ToOffset(updated) : (DateTimeOffset?)null;
-        var isUnchanged = !row.IsDeleted && !Options.Rebuild && invoice.ModifiedAt == legacyModifiedAt && !HeadReferencesDiffer(invoice, row);
+        var isCurrent = !row.IsDeleted && !Options.Rebuild && invoice.ModifiedAt == legacyModifiedAt && !HeadReferencesDiffer(invoice, row);
+        var periodsDiffer = isCurrent && PeriodsDiffer(entry, carriedPeriods);
+        var isUnchanged = isCurrent && !periodsDiffer;
         if (!isUnchanged && usedAsAdvance.Contains(knownId))
         {
             Report.NotUpdatedChanged++;
             Run.Findings.Add(UsedAsAdvance, Column, row.Id);
-            SkipLines(entry.Lines, ChangedHere, list: false);
+            SkipEntry(entry, ChangedHere);
             return;
         }
 
@@ -639,7 +846,7 @@ internal sealed class InvoiceImportFlow
             {
                 Report.NotUpdatedChanged++;
                 Run.Findings.Add($"im Altsystem inzwischen gelöscht, im neuen System aber verwendet ({usedBy}); bleibt bestehen", Column, row.Id);
-                SkipLines(entry.Lines, UsedHere, list: false);
+                SkipEntry(entry, UsedHere);
                 return;
             }
 
@@ -652,15 +859,22 @@ internal sealed class InvoiceImportFlow
                     : "definitive Rechnung im Altsystem inzwischen gelöscht (F-10); im neuen System entfernt",
                 Column,
                 row.Id);
-            SkipLines(entry.Lines, Deleted, list: false);
+            SkipEntry(entry, Deleted);
             return;
         }
 
         if (isUnchanged)
         {
             Report.Unchanged++;
+            NoteHeldDraft(invoice, row);
             AccountLines(entry.Lines);
+            KeepOrphans(entry.Lines);
             return;
+        }
+
+        if (periodsDiffer)
+        {
+            Report.Count(PeriodsRebuild);
         }
 
         removeIds.Add(knownId);
@@ -686,7 +900,7 @@ internal sealed class InvoiceImportFlow
         InvoiceDocument invoice;
         try
         {
-            invoice = InvoiceDocument.ImportLegacy(Build(row, lines, positions, id, record: true));
+            invoice = CreateDocument(Build(row, lines, positions, id, record: true));
         }
         catch (Exception exception) when (exception is DomainException or ArgumentException)
         {
@@ -698,6 +912,7 @@ internal sealed class InvoiceImportFlow
         Stamp(invoice, row, lines);
         Context.Add(invoice);
         Known[row.Id] = invoice.Id.Value;
+        NoteHeldDraft(invoice, row);
         if (!isRebuild)
         {
             NoteNumber(row);
@@ -741,7 +956,7 @@ internal sealed class InvoiceImportFlow
             Run.Findings.Add("ohne Rechnungsdatum; das Erstelldatum eingesetzt", Column, row.Id);
         }
 
-        var date = invoiceDate ?? OrderLegacyValues.Date(row.Stamp.CreatedAt) ?? DateOnly.FromDateTime(Run.Now.UtcDateTime);
+        var date = InvoiceDateOf(row);
         var periodEnd = OrderLegacyValues.Date(row.PeriodEndDate);
         if (record && periodEnd is null)
         {
@@ -791,6 +1006,7 @@ internal sealed class InvoiceImportFlow
     private InvoiceLegacyLineData BuildLine(
         LegacyInvoiceRow head,
         InvoiceHeaderData header,
+        bool isDraft,
         LegacyInvoiceLineRow line,
         int sequence,
         IReadOnlyDictionary<int, OrderReportPositionTarget> positions,
@@ -850,7 +1066,7 @@ internal sealed class InvoiceImportFlow
         }
 
         var accountNumber = InvoiceValues.Truncate((line.AccountNumber ?? string.Empty).Trim(), InvoiceValues.LedgerAccountNumberMaxLength);
-        var periods = _periodsByLine.TryGetValue(line.Id, out var periodRows) ? periodRows : [];
+        var periods = PeriodsOf(line.Id);
         var data = new InvoiceLineData
         {
             Id = InvoiceLineId.New(),
@@ -887,7 +1103,7 @@ internal sealed class InvoiceImportFlow
             IsFinalInvoice = line.IsFinalInvoice,
             HasReturns = InvoiceLegacyValues.HasReturns(line.ReturnDeliveries),
             IsAdvance = Options.IsAdvanceAccount(accountNumber),
-            Periods = [.. periods.OrderBy(period => period.Id).Select(period => BuildPeriod(head, line, period, item, record))],
+            Periods = [.. periods.OrderBy(period => period.Id).Select(period => BuildPeriod(head, header, isDraft, line, period, item, record))],
         };
 
         if (record)
@@ -932,8 +1148,15 @@ internal sealed class InvoiceImportFlow
         };
     }
 
+    /// <summary>
+    /// Eine Periode der Position. Periodenzahl nach F-23 und Daten nach Fehler A des Berichts
+    /// Mietperioden (Regeln und Begründung in <see cref="InvoiceLegacyPeriods"/>); jede ersetzte Angabe
+    /// steht mit dem Schlüssel der Periode im Bericht.
+    /// </summary>
     private InvoiceLinePeriodData BuildPeriod(
         LegacyInvoiceRow head,
+        InvoiceHeaderData header,
+        bool isDraft,
         LegacyInvoiceLineRow line,
         LegacyInvoiceLinePeriodRow period,
         InvoiceItemTarget? lineItem,
@@ -943,14 +1166,18 @@ internal sealed class InvoiceImportFlow
             : period.ItemId > 0 && Targets.Items.TryGetValue(period.ItemId, out var found) ? found
             : null;
         var order = period.OrderId > 0 && Targets.Orders.TryGetValue(period.OrderId, out var foundOrder) ? foundOrder : null;
-        var from = OrderLegacyValues.Date(period.DateFrom);
-        var to = OrderLegacyValues.Date(period.DateTo);
+        var (count, countSource, dates) = PeriodValues(head, line, period);
         if (record)
         {
             _accountedPeriods.Add(period.Id);
-            if (from is null || to is null)
+            RecordPeriod(period, dates, countSource);
+            if (isDraft && header.Kind == InvoiceKind.Invoice && period.RentAccountLineId > 0)
             {
-                Report.Count("Periode ohne Datum von oder bis; das Datum der Position bzw. das Periodendatum der Rechnung eingesetzt");
+                Report.Count(DraftPeriods);
+                if (dates.DateTo > header.PeriodEndDate.AddMonths(InvoiceLegacyPeriods.DraftFarAheadMonths))
+                {
+                    Run.Findings.Add(DraftPeriodFarAhead, PeriodColumn, period.Id);
+                }
             }
 
             if (period.ItemId > 0 && item is null)
@@ -959,24 +1186,372 @@ internal sealed class InvoiceImportFlow
             }
         }
 
-        var fallback = OrderLegacyValues.Date(line.DateFrom)
-            ?? OrderLegacyValues.Date(head.PeriodEndDate)
-            ?? OrderLegacyValues.Date(head.InvoiceDate)
-            ?? DateOnly.FromDateTime(Run.Now.UtcDateTime);
-        var dateFrom = from ?? fallback;
         return new InvoiceLinePeriodData
         {
             OrderId = order?.Id,
             ItemId = item?.Id ?? Guid.Empty,
             LegacyRentAccountLineId = period.RentAccountLineId > 0 ? period.RentAccountLineId : null,
-            Period = period.Period,
+            Period = count,
             Quantity = period.Quantity,
-            DateFrom = dateFrom,
-            DateTo = to ?? dateFrom,
+            DateFrom = dates.DateFrom,
+            DateTo = dates.DateTo,
             IsFinalInvoice = period.IsFinalInvoice,
             LegacyId = period.Id,
         };
     }
+
+    /// <summary>Befunde und Zählungen zu Daten und Periodenzahl einer Periode (Fehler A, F-23).</summary>
+    private void RecordPeriod(LegacyInvoiceLinePeriodRow period, InvoiceLegacyPeriodDates dates, InvoiceLegacyPeriodCountSource countSource)
+    {
+        if (dates.IsFromMissing || dates.IsToMissing)
+        {
+            Run.Findings.Add(
+                dates.IsFromMissing && dates.IsToMissing ? PeriodWithoutDates : dates.IsFromMissing ? PeriodWithoutFrom : PeriodWithoutTo,
+                PeriodColumn,
+                period.Id);
+            if (dates.IsToMissing)
+            {
+                Report.Count("Periode ohne Datum bis: «bis» aus " + Describe(dates.ToSource));
+            }
+
+            if (dates.IsFromMissing)
+            {
+                Report.Count("Periode ohne Datum von: «von» aus " + Describe(dates.FromSource));
+            }
+        }
+
+        if (countSource == InvoiceLegacyPeriodCountSource.LineFactor)
+        {
+            Report.Count(PeriodCountFromFactor);
+        }
+        else if (countSource == InvoiceLegacyPeriodCountSource.Mismatch)
+        {
+            Run.Findings.Add(PeriodCountMismatch, PeriodColumn, period.Id);
+        }
+    }
+
+    /// <summary>
+    /// Periodenzahl (F-23) und Daten (Fehler A) einer Periode nach <see cref="InvoiceLegacyPeriods"/>; dieselben
+    /// Werte für den Beleg (<see cref="BuildPeriod"/>) und für die Prüfung auf Überschneidungen.
+    /// </summary>
+    private (decimal Count, InvoiceLegacyPeriodCountSource CountSource, InvoiceLegacyPeriodDates Dates) PeriodValues(
+        LegacyInvoiceRow head,
+        LegacyInvoiceLineRow line,
+        LegacyInvoiceLinePeriodRow period)
+    {
+        var (count, countSource) = InvoiceLegacyPeriods.Count(period.Period, line.Factor);
+        var dates = InvoiceLegacyPeriods.Dates(
+            OrderLegacyValues.Date(period.DateFrom),
+            OrderLegacyValues.Date(period.DateTo),
+            OrderLegacyValues.Date(line.DateFrom),
+            OrderLegacyValues.Date(line.DateTo),
+            OrderLegacyValues.Date(head.PeriodEndDate),
+            InvoiceDateOf(head),
+            count,
+            day => LatestEndBefore(period.RentAccountLineId, day));
+        return (count, countSource, dates);
+    }
+
+    /// <summary>Rechnungsdatum, sonst Erstelldatum, sonst heute (wie das Rechnungsdatum des Belegs).</summary>
+    private DateOnly InvoiceDateOf(LegacyInvoiceRow row) =>
+        OrderLegacyValues.Date(row.InvoiceDate) ?? OrderLegacyValues.Date(row.Stamp.CreatedAt) ?? DateOnly.FromDateTime(Run.Now.UtcDateTime);
+
+    /// <summary>
+    /// Merkt die Perioden mit Mietkonto-Position einer nicht gelöschten Rechnung «Rechnung» dieser Firma für
+    /// <see cref="FinishDraftOverlaps"/>, unabhängig davon, ob dieser Lauf sie übernimmt: Verbucht zählt wie
+    /// «fakturiert bis» im Export des Mietkontos (Status 40, 45 oder eine Nummer, auch vor dem Stichjahr),
+    /// ein Entwurf nur, wenn er danach als übernommener Entwurf besteht (<see cref="NoteHeldDraft"/>).
+    /// Gutschriften bleiben draussen wie in der Sperre (R-86 nur für die Rechnungsart «Rechnung»).
+    /// </summary>
+    /// <remarks>
+    /// Eine verbuchte Rechnung bringt auch ihre verwaisten Perioden mit, die keiner Zeile zugeordnet sind (keine Zeile,
+    /// mehrdeutig; Nachprüfung PE, offen 2): Das Altsystem und «fakturiert bis» (A-121) zählen sie als verrechnet, ein
+    /// Entwurf über dieselbe Zeit wäre nach dem Abschliessen doppelt verrechnet. Überholte nicht: Ihre Zeit hat die Zeile
+    /// nie verrechnet (<see cref="InvoiceLegacyOrphanPeriods.IsSuperseded"/>), sie stünde sonst als falsche Überschneidung
+    /// im Bericht. «von» und «bis» wie beim Beleg, ohne Zeile (Fehler A; «bis» sonst aus dem Periodenende der Rechnung,
+    /// wie A-121).
+    /// </remarks>
+    private void NoteRentSpans(InvoiceEntry entry)
+    {
+        var row = entry.Row;
+        if (row.IsDeleted || InvoiceLegacyValues.Kind(row.PaymentType) != InvoiceKind.Invoice)
+        {
+            return;
+        }
+
+        var isDraft = IsDraft(row);
+        foreach (var line in entry.Lines)
+        {
+            if (line.IsDeleted)
+            {
+                continue;
+            }
+
+            // Mit den zugeordneten Perioden ohne Position (Fehler E): Sie stehen nach der Übernahme an der Zeile.
+            foreach (var period in PeriodsOf(line.Id))
+            {
+                if (period.RentAccountLineId > 0 && Run.BelongsToCompany(period))
+                {
+                    var (_, _, dates) = PeriodValues(row, line, period);
+                    _rentSpans.Add(new InvoiceLegacyRentSpan(period.Id, row.Id, period.RentAccountLineId, dates.DateFrom, dates.DateTo, isDraft));
+                }
+            }
+        }
+
+        if (isDraft || !_orphansByInvoice.TryGetValue(row.Id, out var orphans))
+        {
+            return;
+        }
+
+        foreach (var orphan in orphans)
+        {
+            if (orphan.RentAccountLineId <= 0
+                || !_orphanMatches.TryGetValue(orphan.Id, out var match)
+                || match.Outcome == InvoiceLegacyOrphanOutcome.Assigned
+                || InvoiceLegacyOrphanPeriods.IsSuperseded(match.Outcome))
+            {
+                continue;
+            }
+
+            var dates = InvoiceLegacyPeriods.Dates(
+                OrderLegacyValues.Date(orphan.DateFrom),
+                OrderLegacyValues.Date(orphan.DateTo),
+                lineFrom: null,
+                lineTo: null,
+                OrderLegacyValues.Date(row.PeriodEndDate),
+                InvoiceDateOf(row),
+                orphan.Period,
+                day => LatestEndBefore(orphan.RentAccountLineId, day));
+            _rentSpans.Add(new InvoiceLegacyRentSpan(orphan.Id, row.Id, orphan.RentAccountLineId, dates.DateFrom, dates.DateTo, IsDraft: false));
+            Report.Count(BookedOrphanSpans);
+        }
+    }
+
+    /// <summary>Die Rechnung ist ein Entwurf (Status 35 ohne Nummer), wie der Beleg ihn setzt.</summary>
+    private static bool IsDraft(LegacyInvoiceRow row) =>
+        InvoiceLegacyValues.Status(row.Status, InvoiceLegacyValues.Number(row.Number) is not null).Status == InvoiceStatus.Draft;
+
+    /// <summary>Fehler E, Bericht: der Zustand der Rechnung für die Detailausgabe, nur für Rechnungen mit verwaisten Perioden.</summary>
+    private void NoteOrphanInvoiceState(LegacyInvoiceRow row)
+    {
+        if (_orphansByInvoice.ContainsKey(row.Id))
+        {
+            _orphanInvoiceStates[row.Id] = InvoiceLegacyValues.Kind(row.PaymentType) != InvoiceKind.Invoice ? "Gutschrift"
+                : IsDraft(row) ? "Entwurf"
+                : "verbucht";
+        }
+    }
+
+    /// <summary>Die Rechnung besteht nach diesem Lauf als übernommener Entwurf der Art «Rechnung» in Helios.</summary>
+    private void NoteHeldDraft(InvoiceDocument invoice, LegacyInvoiceRow row)
+    {
+        if (invoice.IsLegacy && invoice.Status == InvoiceStatus.Draft && invoice.Kind == InvoiceKind.Invoice)
+        {
+            _heldDrafts.Add(row.Id);
+        }
+    }
+
+    /// <summary>
+    /// Fehler E: ordnet die verwaisten Perioden der Rechnung ihren Zeilen zu (<see cref="InvoiceLegacyOrphanPeriods.Match"/>),
+    /// bevor die Rechnung geplant wird; hängt nur am Export, nicht daran, ob dieser Lauf die Rechnung übernimmt.
+    /// </summary>
+    private void MatchOrphans(InvoiceEntry entry)
+    {
+        if (!_orphansByInvoice.TryGetValue(entry.Row.Id, out var orphans))
+        {
+            return;
+        }
+
+        var matches = InvoiceLegacyOrphanPeriods.Match(
+            entry.Lines,
+            orphans,
+            lineId => _periodsByLine.TryGetValue(lineId, out var own) ? own : []);
+        var byId = orphans.ToDictionary(period => period.Id);
+        foreach (var match in matches)
+        {
+            _orphanMatches[match.PeriodId] = match;
+            if (match.Outcome == InvoiceLegacyOrphanOutcome.Assigned)
+            {
+                Add(_reassignedByLine, match.LineId, byId[match.PeriodId]);
+            }
+        }
+    }
+
+    /// <summary>Die Perioden einer Zeile: die eigenen und die ihr zugeordneten verwaisten (Fehler E), nach Schlüssel.</summary>
+    private IReadOnlyList<LegacyInvoiceLinePeriodRow> PeriodsOf(int lineId)
+    {
+        var own = _periodsByLine.TryGetValue(lineId, out var list) ? list : null;
+        if (!_reassignedByLine.TryGetValue(lineId, out var moved))
+        {
+            return own ?? [];
+        }
+
+        return [.. (own ?? []).Concat(moved).OrderBy(period => period.Id)];
+    }
+
+    /// <summary>
+    /// Die bereits übernommene Rechnung trägt nicht genau die Perioden, die der Export ihr heute gibt: die eigenen und die
+    /// zugeordneten verwaisten ihrer nicht gelöschten Zeilen, wie <see cref="Build"/> sie bildet (Nachprüfung PE, offen 4).
+    /// Es fehlt eine (z. B. eine zugeordnete aus einem Lauf vor Fehler E), oder eine hängt an, die nicht mehr zuzuordnen,
+    /// im Altsystem gelöscht oder nicht mehr im Export ist. <paramref name="carried"/> <c>null</c>: keine Prüfung.
+    /// </summary>
+    private bool PeriodsDiffer(InvoiceEntry entry, HashSet<int>? carried)
+    {
+        if (carried is null)
+        {
+            return false;
+        }
+
+        var expected = new HashSet<int>();
+        foreach (var line in entry.Lines)
+        {
+            if (!line.IsDeleted)
+            {
+                expected.UnionWith(PeriodsOf(line.Id).Select(period => period.Id));
+            }
+        }
+
+        return !expected.SetEquals(carried);
+    }
+
+    /// <summary>Die alten Schlüssel der Perioden, die die bestehende Rechnung trägt; <c>null</c> ohne <see cref="LoadPeriodLegacyIds"/>.</summary>
+    private static HashSet<int>? Carried(Dictionary<Guid, HashSet<int>>? existingPeriods, Guid invoiceId) =>
+        existingPeriods is null ? null
+        : existingPeriods.TryGetValue(invoiceId, out var carried) ? carried
+        : [];
+
+    /// <summary>
+    /// Nachprüfung PE, offen 3: Die Rechnung liess sich nicht (neu) aufbauen. <see cref="BuildPeriod"/> hat ihre zugeordneten
+    /// verwaisten Perioden schon vermerkt; sie gelten nicht als zugeordnet, ausser die bestehende Rechnung trägt sie
+    /// (<paramref name="carried"/>, gescheiterter Neuaufbau): dann unverändert. Die übrigen stehen in <see cref="FinishPeriods"/>
+    /// mit dem Grund der Rechnung im Bericht.
+    /// </summary>
+    private void ReleaseOrphans(InvoiceEntry entry, HashSet<int>? carried)
+    {
+        foreach (var line in entry.Lines)
+        {
+            if (line.IsDeleted || !_reassignedByLine.TryGetValue(line.Id, out var moved))
+            {
+                continue;
+            }
+
+            foreach (var period in moved)
+            {
+                if (carried?.Contains(period.Id) == true)
+                {
+                    _accountedPeriods.Add(period.Id);
+                    _orphansKept.Add(period.Id);
+                }
+                else
+                {
+                    _accountedPeriods.Remove(period.Id);
+                }
+            }
+        }
+    }
+
+    /// <summary>Die zugeordneten verwaisten Perioden einer unveränderten Rechnung: Sie trägt sie schon (<see cref="PeriodsDiffer"/>).</summary>
+    private void KeepOrphans(IEnumerable<LegacyInvoiceLineRow> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (line.IsDeleted || !_reassignedByLine.TryGetValue(line.Id, out var moved))
+            {
+                continue;
+            }
+
+            foreach (var period in moved)
+            {
+                _accountedPeriods.Add(period.Id);
+                _orphansKept.Add(period.Id);
+            }
+        }
+    }
+
+    /// <summary>Grund im Bericht, aus dem eine verwaiste Periode nicht übernommen ist: zuerst der ihrer Rechnung.</summary>
+    private string OrphanReason(LegacyInvoiceLinePeriodRow period)
+    {
+        if (period.InvoiceId <= 0)
+        {
+            return WithoutInvoice;
+        }
+
+        if (_invoiceSkips.TryGetValue(period.InvoiceId, out var skipped))
+        {
+            return $"Rechnung nicht übernommen ({skipped})";
+        }
+
+        // Ohne Ergebnis stand die Rechnung nicht im Export.
+        if (!_orphanMatches.TryGetValue(period.Id, out var match))
+        {
+            return $"Rechnung nicht übernommen ({InvoiceMissing})";
+        }
+
+        return match.Outcome == InvoiceLegacyOrphanOutcome.Assigned
+            ? "Rechnung nicht übernommen"
+            : InvoiceLegacyOrphanPeriods.Reason(match.Outcome);
+    }
+
+    private static void Add(Dictionary<int, List<LegacyInvoiceLinePeriodRow>> map, int key, LegacyInvoiceLinePeriodRow period)
+    {
+        if (!map.TryGetValue(key, out var list))
+        {
+            list = [];
+            map[key] = list;
+        }
+
+        list.Add(period);
+    }
+
+    /// <summary>
+    /// Fehler C, Nachprüfung RU offen 1: Perioden übernommener Entwürfe, die sich mit einer verbuchten
+    /// Periode oder mit der Periode eines anderen übernommenen Entwurfs derselben Mietkonto-Position
+    /// überschneiden, stehen mit ihrem Schlüssel im Bericht. Hängt nur vom Export und vom Bestand ab, nicht
+    /// davon, ob dieser Lauf die Rechnung neu aufbaut; der Fachbereich bereinigt sie vor dem Abschliessen.
+    /// </summary>
+    private void FinishDraftOverlaps()
+    {
+        var (withBooked, withDraft) = InvoiceLegacyPeriods.DraftOverlaps(
+            _rentSpans.Where(span => !span.IsDraft || _heldDrafts.Contains(span.InvoiceId)));
+        foreach (var id in withBooked)
+        {
+            Run.Findings.Add(DraftPeriodOverlapsBooked, PeriodColumn, id);
+        }
+
+        foreach (var id in withDraft)
+        {
+            Run.Findings.Add(DraftPeriodOverlapsDraft, PeriodColumn, id);
+        }
+    }
+
+    /// <summary>Das späteste «bis» einer datierten Periode der Mietkonto-Position vor <paramref name="day"/>.</summary>
+    private DateOnly? LatestEndBefore(int rentAccountLineId, DateOnly day)
+    {
+        if (rentAccountLineId <= 0 || !_datedEnds.TryGetValue(rentAccountLineId, out var ends))
+        {
+            return null;
+        }
+
+        for (var index = ends.Count - 1; index >= 0; index--)
+        {
+            if (ends[index] < day)
+            {
+                return ends[index];
+            }
+        }
+
+        return null;
+    }
+
+    private static string Describe(InvoiceLegacyDateSource source) => source switch
+    {
+        InvoiceLegacyDateSource.Line => "der Position",
+        InvoiceLegacyDateSource.InvoicePeriodEnd => "dem Periodenende der Rechnung",
+        InvoiceLegacyDateSource.InvoiceDate => "dem Rechnungsdatum (Rechnung ohne Periodenende)",
+        InvoiceLegacyDateSource.PreviousPeriod => "dem Tag nach dem spätesten «bis» der früheren Perioden der Mietkonto-Position",
+        InvoiceLegacyDateSource.PeriodCount => "der Periodenzahl (vom Tag nach «bis» zurückgerechnet)",
+        _ => "der Periode",
+    };
 
     /// <summary>Die Prüfungen aus Entwurf 7.6; nur Zahlen und alte Schlüssel.</summary>
     private void Inspect(InvoiceDocument invoice, LegacyInvoiceRow row, List<LegacyInvoiceLineRow> lines)
@@ -1076,8 +1651,8 @@ internal sealed class InvoiceImportFlow
             Run.Stamp(line, line.LegacyId is { } lineId && lineStamps.TryGetValue(lineId, out var stamp) ? stamp : row.Stamp);
             foreach (var period in line.Periods)
             {
-                var periodRow = period.LegacyId is { } periodId && _periodsByLine.TryGetValue(line.LegacyId ?? 0, out var rows)
-                    ? rows.Find(candidate => candidate.Id == periodId)
+                var periodRow = period.LegacyId is { } periodId
+                    ? PeriodsOf(line.LegacyId ?? 0).FirstOrDefault(candidate => candidate.Id == periodId)
                     : null;
                 Run.Stamp(period, periodRow?.Stamp ?? row.Stamp);
             }
@@ -1191,6 +1766,13 @@ internal sealed class InvoiceImportFlow
         }
 
         Report.Count($"{InvoiceTable} nicht übernommen: {reason}");
+        SkipEntry(entry, reason);
+    }
+
+    /// <summary>Die Rechnung wird nicht (neu) aufgebaut: ihre Positionen mit dem Grund, ihre verwaisten Perioden danach in <see cref="FinishPeriods"/>.</summary>
+    private void SkipEntry(InvoiceEntry entry, string reason)
+    {
+        _invoiceSkips[entry.Row.Id] = reason;
         SkipLines(entry.Lines, reason, list: false);
     }
 
@@ -1243,13 +1825,27 @@ internal sealed class InvoiceImportFlow
         }
     }
 
-    /// <summary>Perioden, die keine übernommene Position verbraucht hat, je Grund.</summary>
+    /// <summary>
+    /// Perioden, die keine übernommene Position verbraucht hat, je Grund. Verwaiste Perioden (Fehler E) je Ergebnis:
+    /// zugeordnet (neu oder schon an der unveränderten Rechnung; eine Zeile des Berichts mit jedem Paar «Periode →
+    /// Zeile») oder nicht übernommen mit Grund und Schlüssel; an einem übernommenen Entwurf zusätzlich
+    /// <see cref="DraftOrphanNotLocked"/>. Jede steht in der Detailausgabe (<see cref="OrphanDetails"/>).
+    /// </summary>
     private void FinishPeriods()
     {
+        var assigned = new List<(int PeriodId, int LineId)>();
         foreach (var period in _periods)
         {
             if (_accountedPeriods.Contains(period.Id))
             {
+                if (_orphanMatches.TryGetValue(period.Id, out var match) && match.Outcome == InvoiceLegacyOrphanOutcome.Assigned)
+                {
+                    var isKept = _orphansKept.Contains(period.Id);
+                    assigned.Add((period.Id, match.LineId));
+                    Report.Count(isKept ? OrphanKept : OrphanAssigned);
+                    AddOrphanDetail(period, isKept ? "zugeordnet, unverändert" : "zugeordnet", match.LineId, InvoiceLegacyOrphanPeriods.Reason(match.Outcome));
+                }
+
                 continue;
             }
 
@@ -1261,17 +1857,47 @@ internal sealed class InvoiceImportFlow
             {
                 Report.Count($"{PeriodTable} nicht übernommen: {RowDeleted}");
             }
-            else if (period.LineId <= 0 || period.IsLineMissing)
+            else if (InvoiceLegacyOrphanPeriods.IsOrphan(period))
             {
+                var reason = OrphanReason(period);
                 Report.Count($"{PeriodTable} nicht übernommen: Position fehlt im Altsystem");
-                Run.Findings.Add("Periode ohne Position im Altsystem; nicht übernommen", PeriodColumn, period.Id);
+                Report.Count(OrphanNotTakenCount + reason);
+                Run.Findings.Add(OrphanNotTaken + reason, PeriodColumn, period.Id);
+                var hasMatch = _orphanMatches.TryGetValue(period.Id, out var match);
+                AddOrphanDetail(period, "nicht übernommen", hasMatch ? match.LineId : 0, reason);
+
+                // Nachprüfung PE, offen 2: Am übernommenen Entwurf hält sie keine Zeit (überholte verrechnet er nicht).
+                if (_heldDrafts.Contains(period.InvoiceId)
+                    && period.RentAccountLineId > 0
+                    && !(hasMatch && InvoiceLegacyOrphanPeriods.IsSuperseded(match.Outcome)))
+                {
+                    Report.Count(DraftOrphanNotLockedCount);
+                    Run.Findings.Add(DraftOrphanNotLocked, PeriodColumn, period.Id);
+                }
             }
             else
             {
                 Report.Count($"{PeriodTable} nicht übernommen: Position im Altsystem gelöscht oder nicht im Export der Positionen");
             }
         }
+
+        if (assigned.Count > 0)
+        {
+            Report.Issues.Add(InvoiceLegacyOrphanPeriods.DescribeAssignments(OrphanReassigned, assigned));
+        }
     }
+
+    /// <summary>Eine Zeile der Detailausgabe (<c>--orphan-details</c>) zu einer Periode ohne Position.</summary>
+    private void AddOrphanDetail(LegacyInvoiceLinePeriodRow period, string result, int lineId, string reason) =>
+        _orphanDetails.Add(new InvoiceLegacyOrphanDetail(
+            period.Id,
+            Math.Max(0, period.InvoiceId),
+            Math.Max(0, period.RentAccountLineId),
+            period.ItemId,
+            _orphanInvoiceStates.GetValueOrDefault(period.InvoiceId) ?? string.Empty,
+            result,
+            lineId,
+            reason));
 
     private void NoteNumber(LegacyInvoiceRow row)
     {

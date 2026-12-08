@@ -21,7 +21,15 @@ namespace Helios.LegacyImport;
 /// <item>Ein Konto je Kunde und Art: das mit dem kleinsten Schlüssel; die Positionen der übrigen hängen daran.</item>
 /// <item>
 /// Wiederholbar über den alten Schlüssel: bereits übernommene Konten und Positionen bleiben, wie sie
-/// sind (Mengen ändern sich im neuen System nur über Buchungen); neue kommen dazu.
+/// sind (Mengen ändern sich im neuen System nur über Buchungen); neue kommen dazu. Einzig «fakturiert bis»
+/// aus dem Altsystem (<c>LegacyBilledThrough</c>) wird bei jedem Lauf aus dem Export nachgeführt: Das
+/// neue System ändert es nie (es führt <c>LastInvoicedThrough</c>), und nur so wirkt eine berichtigte
+/// Ermittlung (Prüfbericht Mietperioden, Fehler A bis C) auch auf schon übernommene Positionen. Eine im
+/// neuen System gelöschte Position bleibt auch dabei unberührt.
+/// </item>
+/// <item>
+/// «Fakturiert bis» nach <see cref="RentBilledThroughRules"/>; Ersatzdatum, Zelle, Zukunft, Entwurf und
+/// Perioden einer anderen Firma stehen als Befund mit dem alten Schlüssel im Bericht, getrennt nach offener und geschlossener Position.
 /// </item>
 /// <item>Der Bericht nennt nur Anzahlen, Saldo-Summen und alte Schlüssel.</item>
 /// </list>
@@ -89,6 +97,7 @@ public static class RentAccountImport
                 await warehouse.SaveChangesAsync(token);
                 warehouse.ChangeTracker.Clear();
             },
+            UpdateBilledThrough = (changes, token) => RentImportLookups.UpdateBilledThroughAsync(warehouse, tenantId, changes, token),
         };
 
         await flow.RunAsync(accountPath, linePath, cancellationToken);
@@ -134,6 +143,37 @@ internal sealed class RentAccountImportFlow
 
     public const string ItemMissing = "Artikel fehlt im neuen System";
 
+    // Befunde zu «fakturiert bis» (Prüfbericht Mietperioden, Abschnitt 4); im Bericht mit dem Zusatz
+    // «offene Position» bzw. «geschlossene Position», damit die offenen nicht unter den geschlossenen untergehen.
+    public const string BilledThroughFromFallback =
+        "«fakturiert bis» aus einem Ersatzdatum: Periode ohne Bis-Datum, Bis der Rechnungszeile bzw. Periodenende der Rechnung eingesetzt";
+
+    public const string UndatedPeriodCounted =
+        "Periode ohne Bis-Datum mit Ersatzdatum (Rechnungszeile bzw. Rechnung) gezählt; «fakturiert bis» bestimmt eine andere Periode";
+
+    public const string BilledThroughMovedToCellEnd =
+        "«fakturiert bis» mitten in einer Zelle; die Rechnungszeile deckt die Zelle ab (Faktor), auf das Zellende gesetzt";
+
+    public const string BilledThroughMidCellKept =
+        "«fakturiert bis» mitten in einer Zelle; Abdeckung durch die Rechnungszeile nicht nachgewiesen (Faktor zu klein oder leer, Zeile fehlt oder gehört zu einer anderen Position), Wert behalten (Helios fakturiert die Zelle ganz; von Hand prüfen)";
+
+    public const string BilledThroughFarFuture =
+        "«fakturiert bis» mehr als 24 Monate nach dem Stichtag des Laufs; Wert behalten (von Hand prüfen)";
+
+    public const string UnbookedLater =
+        "Entwurf (oder fehlende bzw. gelöschte Rechnung oder Rechnungszeile) reicht weiter als die verbuchten Rechnungen; für «fakturiert bis» nicht gezählt";
+
+    public const string OtherCompanyPeriods =
+        "Rechnungsperioden einer anderen oder ohne Firma; für «fakturiert bis» nicht gezählt (wie im Original)";
+
+    public const string OpenSuffix = " (offene Position)";
+
+    public const string ClosedSuffix = " (geschlossene Position)";
+
+    public const string BilledThroughUpdated = "«fakturiert bis» einer übernommenen Position nachgeführt";
+
+    public const string LineDeletedHere = "Position im neuen System gelöscht";
+
     private readonly Dictionary<int, RentAccountId> _accountTargets = [];
     private readonly Dictionary<int, (string Reason, OrderSkip Kind)> _accountSkips = [];
     private readonly Dictionary<RentAccountId, RentAccountKind> _kinds = [];
@@ -170,6 +210,15 @@ internal sealed class RentAccountImportFlow
     /// <summary>Fügt neue Konten und Positionen hinzu und speichert (nicht im Probelauf).</summary>
     public required Func<IReadOnlyList<RentAccount>, IReadOnlyList<RentAccountLine>, CancellationToken, Task> Persist { get; init; }
 
+    /// <summary>Setzt «fakturiert bis» bereits übernommener Positionen (nicht im Probelauf); liefert die Anzahl.</summary>
+    public required Func<IReadOnlyList<RentBilledThroughChange>, CancellationToken, Task<int>> UpdateBilledThrough { get; init; }
+
+    /// <summary>Stichtag des Laufs (Schweizer Tag); leer: der Tag von <see cref="OrderImportRun.Now"/>.</summary>
+    public DateOnly? KeyDate { get; init; }
+
+    /// <summary>Die in diesem Lauf nachgeführten «fakturiert bis» (nur im Probelauf behalten, sonst nach dem Speichern geleert).</summary>
+    public List<RentBilledThroughChange> BilledThroughChanges { get; } = [];
+
     /// <summary>Die in diesem Lauf angelegten Konten (auch im Probelauf, dann nicht gespeichert).</summary>
     public List<RentAccount> CreatedAccounts { get; } = [];
 
@@ -177,6 +226,8 @@ internal sealed class RentAccountImportFlow
     public List<RentAccountLine> CreatedLines { get; } = [];
 
     private OrderImportReport Report => Run.Report;
+
+    private DateOnly Today => KeyDate ?? RentalValues.SwissDate(Run.Now);
 
     public async Task RunAsync(string accountPath, string linePath, CancellationToken cancellationToken)
     {
@@ -224,11 +275,16 @@ internal sealed class RentAccountImportFlow
 
             var lookups = await LoadBlock(rows, cancellationToken);
             var created = new List<RentAccountLine>();
+            var changes = new List<RentBilledThroughChange>();
             foreach (var row in rows)
             {
-                if (lookups.ExistingLines.Contains(row.Id))
+                if (lookups.ExistingLines.TryGetValue(row.Id, out var existing))
                 {
-                    Report.Unchanged++;
+                    if (Refresh(row, existing) is { } change)
+                    {
+                        changes.Add(change);
+                    }
+
                     continue;
                 }
 
@@ -238,13 +294,13 @@ internal sealed class RentAccountImportFlow
                 }
             }
 
-            await SaveAsync(pendingAccounts, created, cancellationToken);
+            await SaveAsync(pendingAccounts, created, changes, cancellationToken);
             pendingAccounts = [];
         }
 
         if (pendingAccounts.Count > 0)
         {
-            await SaveAsync(pendingAccounts, [], cancellationToken);
+            await SaveAsync(pendingAccounts, [], [], cancellationToken);
         }
 
         FinishReport();
@@ -423,6 +479,7 @@ internal sealed class RentAccountImportFlow
             IsOrderDeleted: false);
 
         var snapshot = Snapshot(row, item);
+        var billedThrough = BilledThrough(row, snapshot.Grid);
         if (row.IsQuantityMissing || row.IsReturnedQuantityMissing)
         {
             Report.Count("Menge oder Rücknahme leer (NULL); als 0 übernommen");
@@ -443,12 +500,84 @@ internal sealed class RentAccountImportFlow
             ReturnedQuantity = row.ReturnedQuantity,
             EnteredAt = RentLegacyValues.EnteredAt(row.DateEntered, row.Stamp.CreatedAt, Run.Now),
             IsClosed = row.IsClosed,
-            LegacyBilledThrough = RentLegacyValues.BilledThrough(row.LastDateTo),
+            LegacyBilledThrough = billedThrough,
         });
         Run.Stamp(line, row.Stamp);
         Report.Imported++;
         Check(row, accountId);
         return line;
+    }
+
+    /// <summary>
+    /// Eine bereits übernommene Position: bleibt, wie sie ist, ausser «fakturiert bis» aus dem Altsystem
+    /// (siehe Klasse <see cref="RentAccountImport"/>). Eine im neuen System gelöschte Position bleibt ganz
+    /// unberührt (wie ein dort gelöschtes Konto, <see cref="AccountDeletedHere"/>), ebenso eine im Altsystem
+    /// inzwischen gelöschte. Liefert die Änderung oder <c>null</c>.
+    /// </summary>
+    private RentBilledThroughChange? Refresh(LegacyRentAccountLineRow row, RentImportExistingLine existing)
+    {
+        if (existing.IsDeleted)
+        {
+            Report.Unchanged++;
+            Report.Count(LineDeletedHere + "; unberührt");
+            return null;
+        }
+
+        if (row.IsDeleted)
+        {
+            Report.Unchanged++;
+            return null;
+        }
+
+        var billedThrough = BilledThrough(row, existing.Grid);
+        if (billedThrough == existing.LegacyBilledThrough)
+        {
+            Report.Unchanged++;
+            return null;
+        }
+
+        Report.Updated++;
+        Report.Count(BilledThroughUpdated);
+        return new RentBilledThroughChange(existing.Id, billedThrough);
+    }
+
+    /// <summary>«Fakturiert bis» nach <see cref="RentBilledThroughRules"/>; jede Auffälligkeit als Befund mit dem alten Schlüssel.</summary>
+    private DateOnly? BilledThrough(LegacyRentAccountLineRow row, RentGridKind grid)
+    {
+        var result = RentBilledThroughRules.Evaluate(row.BilledThroughSource, grid, Today);
+        var suffix = row.IsClosed ? ClosedSuffix : OpenSuffix;
+        void Note(string text) => Run.Findings.Add(text + suffix, LegacyRentAccountLineRow.IdColumn, row.Id);
+
+        if (row.IsLastDateToFallback)
+        {
+            Note(BilledThroughFromFallback);
+        }
+        else if (row.UndatedPeriodCount > 0)
+        {
+            Note(UndatedPeriodCounted);
+        }
+
+        if (result.IsMidCell)
+        {
+            Note(result.MovedToCellEnd ? BilledThroughMovedToCellEnd : BilledThroughMidCellKept);
+        }
+
+        if (result.IsFarFuture)
+        {
+            Note(BilledThroughFarFuture);
+        }
+
+        if (result.IsUnbookedLater)
+        {
+            Note(UnbookedLater);
+        }
+
+        if (row.OtherCompanyPeriodCount > 0)
+        {
+            Note(OtherCompanyPeriods);
+        }
+
+        return result.Value;
     }
 
     private RentImportTask? ResolveTask(LegacyRentAccountLineRow row, RentImportOrder order, RentLineBlockLookups lookups)
@@ -574,21 +703,35 @@ internal sealed class RentAccountImportFlow
         return null;
     }
 
-    private async Task SaveAsync(List<RentAccount> accounts, List<RentAccountLine> lines, CancellationToken cancellationToken)
+    private async Task SaveAsync(
+        List<RentAccount> accounts,
+        List<RentAccountLine> lines,
+        List<RentBilledThroughChange> changes,
+        CancellationToken cancellationToken)
     {
         if (Run.DryRun)
         {
             CreatedLines.AddRange(lines);
+            BilledThroughChanges.AddRange(changes);
             return;
         }
 
-        if (accounts.Count == 0 && lines.Count == 0)
+        if (accounts.Count > 0 || lines.Count > 0)
         {
-            return;
+            await Persist(accounts, lines, cancellationToken);
+            Report.Batches++;
         }
 
-        await Persist(accounts, lines, cancellationToken);
-        Report.Batches++;
+        if (changes.Count > 0)
+        {
+            var updated = await UpdateBilledThrough(changes, cancellationToken);
+            if (updated < changes.Count)
+            {
+                Report.Count("«fakturiert bis»: Position beim Nachführen nicht gefunden", changes.Count - updated);
+            }
+
+            Report.Batches++;
+        }
     }
 
     private void FinishReport()

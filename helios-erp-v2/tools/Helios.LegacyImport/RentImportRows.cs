@@ -95,12 +95,46 @@ public sealed class LegacyRentAccountLineRow : IOrderLegacyRow
     public decimal JournalOut { get; init; }
     public int JournalCount { get; init; }
 
-    /// <summary>Spätestes «bis» der nicht gelöschten Rechnungsperioden.</summary>
+    /// <summary>
+    /// <c>dtmLastDateTo</c>: spätestes «bis» der nicht gelöschten Perioden auf verbuchten Rechnungen; eine
+    /// Periode ohne eigenes «bis» mit dem der Rechnungszeile, sonst dem Periodenende der Rechnung (Fehler A, C).
+    /// </summary>
     public DateTime? LastDateTo { get; init; }
+
+    /// <summary><c>IsLastDateToFallback</c>: das Ersatzdatum einer Periode ohne «bis» bestimmt <see cref="LastDateTo"/>.</summary>
+    public bool IsLastDateToFallback { get; init; }
+
+    /// <summary><c>intUndatedPeriodCount</c>: gezählte (verbuchte) Perioden ohne eigenes «bis».</summary>
+    public int UndatedPeriodCount { get; init; }
+
+    /// <summary><c>dtmLastLineDateFrom</c>: frühestes «von» dieser Position auf der Rechnungszeile, die <see cref="LastDateTo"/> bestimmt.</summary>
+    public DateTime? LastLineDateFrom { get; init; }
+
+    /// <summary>
+    /// <c>decLastLineFactor</c>: Faktor (<c>decHRPeriod</c>) dieser Rechnungszeile; leer, wenn die Zeile fehlt
+    /// oder nicht zur Position gehört (anderer Artikel oder andere Auftragsposition).
+    /// </summary>
+    public decimal? LastLineFactor { get; init; }
+
+    /// <summary><c>dtmUnbookedLastDateTo</c>: spätestes «bis» auf Entwürfen und auf fehlenden oder gelöschten Rechnungen (zählt nicht).</summary>
+    public DateTime? UnbookedLastDateTo { get; init; }
+
+    /// <summary>
+    /// <c>intOtherCompanyPeriodCount</c>: nicht gelöschte Perioden einer anderen (oder ohne) Firma; sie zählen
+    /// wie im Original nicht für «fakturiert bis» (usp_INVOv3_InitInvoiceMakeRentItem.sql:276).
+    /// </summary>
+    public int OtherCompanyPeriodCount { get; init; }
 
     public bool IsLastInvoice { get; init; }
 
     public decimal Balance => Quantity - ReturnedQuantity;
+
+    /// <summary>Die Angaben zu «fakturiert bis» für <see cref="RentBilledThroughRules"/>.</summary>
+    public RentBilledThroughSource BilledThroughSource => new(
+        RentLegacyValues.BilledThrough(LastDateTo),
+        RentLegacyValues.BilledThrough(LastLineDateFrom),
+        LastLineFactor,
+        RentLegacyValues.BilledThrough(UnbookedLastDateTo));
 
     public static LegacyRentAccountLineRow Parse(JsonElement row) => new()
     {
@@ -135,6 +169,12 @@ public sealed class LegacyRentAccountLineRow : IOrderLegacyRow
         JournalOut = OrderJson.Decimal(row, "decQtyOut"),
         JournalCount = OrderJson.Int(row, "intJournalCount"),
         LastDateTo = OrderJson.Moment(row, "dtmLastDateTo"),
+        IsLastDateToFallback = OrderJson.Flag(row, "IsLastDateToFallback"),
+        UndatedPeriodCount = OrderJson.Int(row, "intUndatedPeriodCount"),
+        LastLineDateFrom = OrderJson.Moment(row, "dtmLastLineDateFrom"),
+        LastLineFactor = RentJson.NullableDecimal(row, "decLastLineFactor"),
+        UnbookedLastDateTo = OrderJson.Moment(row, "dtmUnbookedLastDateTo"),
+        OtherCompanyPeriodCount = OrderJson.Int(row, "intOtherCompanyPeriodCount"),
         IsLastInvoice = OrderJson.Flag(row, "IsLastInvoice"),
     };
 }
@@ -207,6 +247,10 @@ internal static class RentJson
         !row.TryGetProperty(name, out var value)
         || value.ValueKind == JsonValueKind.Null
         || (value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
+
+    /// <summary>Dezimalzahl; leer ergibt <c>null</c> (sonst wie <see cref="OrderJson.Decimal"/>).</summary>
+    public static decimal? NullableDecimal(JsonElement row, string name) =>
+        IsEmpty(row, name) ? null : OrderJson.Decimal(row, name);
 
     /// <summary>Ganze Zahl bis 64 Bit; leer ergibt <c>null</c>.</summary>
     public static long? NullableLong(JsonElement row, string name)

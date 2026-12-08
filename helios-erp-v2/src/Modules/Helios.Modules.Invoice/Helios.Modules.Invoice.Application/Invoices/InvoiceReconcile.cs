@@ -1,6 +1,7 @@
 using FluentResults;
 using Helios.Modules.Invoice.Application.Common;
 using Helios.Modules.Invoice.Application.Common.Ports;
+using Helios.Modules.Invoice.Application.Rental;
 using Helios.Modules.Invoice.Domain.Invoices;
 using Helios.Shared.Application.Abstractions;
 using Helios.Shared.Application.Messaging;
@@ -14,7 +15,8 @@ namespace Helios.Modules.Invoice.Application.Invoices;
 /// <summary>
 /// Abgleich zwischen Rechnung und Auftrag (Entwurf 5.10; Vertrag S-2, S-5, S-6): (a) wiederholt für
 /// jede definitive Rechnung der letzten 30 Tage die Nachmeldung des Abschliessens an Auftrag,
-/// Rückmeldung und Mietkonto (5.5 Schritte 3 und 4) und gibt Reste gescheiterter Speicherversuche frei,
+/// Rückmeldung und Mietkonto (5.5 Schritte 3 und 4; bei einer Storno-Gutschrift samt der Freigabe ihrer
+/// Mietperioden, Reg. C-092) und gibt Reste gescheiterter Speicherversuche frei,
 /// (b) gibt Auftragspositionen und Ist-Zeilen frei, die auf eine Rechnung zeigen, die es nicht (mehr) gibt
 /// (ohne Bezüge der Ist-Zeilen im Port: Ist-Zeilen gelöschter Entwürfe der letzten 30 Tage), (c) gleicht
 /// je Entwurf die enthaltenen Auftragspositionen und Ist-Zeilen mit dem Auftrag ab. Recht:
@@ -30,7 +32,8 @@ public sealed class ReconcileInvoiceLinksHandler(
     ICurrentUser currentUser,
     IDateTimeProvider clock,
     IInvoiceFeedbackSource? feedback = null,
-    ILogger<ReconcileInvoiceLinksHandler>? logger = null) : ICommandHandler<ReconcileInvoiceLinks, ReconcileInvoiceLinksResult>
+    ILogger<ReconcileInvoiceLinksHandler>? logger = null,
+    IInvoiceSaveGuard? saveGuard = null) : ICommandHandler<ReconcileInvoiceLinks, ReconcileInvoiceLinksResult>
 {
     /// <summary>Zeitraum, für den die Nachmeldung wiederholt wird.</summary>
     public static readonly TimeSpan FollowUpWindow = TimeSpan.FromDays(30);
@@ -71,16 +74,30 @@ public sealed class ReconcileInvoiceLinksHandler(
         var creditsBySource = InvoiceCredits.BySource(finals);
         foreach (var invoice in finals)
         {
+            var credits = creditsBySource.GetValueOrDefault(invoice.Id.Value) ?? InvoiceCredits.None;
             if (orders.IsAvailable)
             {
-                await FollowUpAsync(invoice, creditsBySource.GetValueOrDefault(invoice.Id.Value) ?? InvoiceCredits.None, counter, cancellationToken).ConfigureAwait(false);
+                await FollowUpAsync(invoice, credits, counter, cancellationToken).ConfigureAwait(false);
             }
 
-            // R-87: Die Nachmeldung der fakturierten Mietperioden ist wiederholbar.
-            IReadOnlyCollection<InvoicedRentPeriod> periods = rent.IsAvailable ? InvoiceFinalizer.InvoicedRentPeriods(invoice) : [];
+            if (!rent.IsAvailable)
+            {
+                continue;
+            }
+
+            // R-87: Die Nachmeldung der fakturierten Mietperioden ist wiederholbar; ohne die Perioden, die eine
+            // Storno-Gutschrift freigegeben hat (Reg. C-092, wie InvoiceFinalizer bei einer Wiederholung).
+            var periods = InvoiceFinalizer.InvoicedRentPeriods(invoice, credits);
             if (periods.Count > 0)
             {
                 await CountAsync(() => rent.ConfirmInvoicedAsync(invoice.Id.Value, periods, cancellationToken), invoice.Id.Value, counter).ConfigureAwait(false);
+            }
+
+            // Reg. C-092: Die Freigabe der Mietperioden einer Storno-Gutschrift ist ebenso wiederholbar; wie beim
+            // Abschliessen mit allen freien Perioden der betroffenen Positionen (Nachprüfung ST, offen 1, RentReleasePlan).
+            if (InvoiceLinks.FreesRentPeriods(invoice) && InvoiceLinks.RentPeriodKeys(invoice).Count > 0)
+            {
+                await ReleaseRentAsync(invoice, counter, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -281,6 +298,32 @@ public sealed class ReconcileInvoiceLinksHandler(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             Failed(invoiceId, "Die Freigabe der Ist-Zeilen einer gelöschten Rechnung", exception, counter);
+        }
+    }
+
+    /// <summary>
+    /// Reg. C-092: wiederholt die Freigabe der Mietperioden einer definitiven Storno-Gutschrift (<see cref="RentReleasePlan"/>).
+    /// Gibt die Gutschrift nichts frei (z. B. eine Kulanzgutschrift, Nachprüfung ST, offen 2), wird nichts gemeldet und nichts gezählt.
+    /// </summary>
+    private async Task ReleaseRentAsync(InvoiceDocument creditNote, Counter counter, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ReleasedRentPeriod> released;
+        try
+        {
+            released = await RentReleasePlan.ForAsync(repository, saveGuard, creditNote, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Failed(creditNote.Id.Value, "Die Freigabe der Mietperioden", exception, counter);
+            return;
+        }
+
+        if (released.Count > 0)
+        {
+            await CountAsync(
+                async () => (await rent.ReleaseCreditedAsync(creditNote.SourceInvoiceId!.Value, released, cancellationToken).ConfigureAwait(false)).ToResult(),
+                creditNote.Id.Value,
+                counter).ConfigureAwait(false);
         }
     }
 
