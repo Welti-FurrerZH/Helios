@@ -642,7 +642,7 @@ mit Berichtigung in 4.11.
 
 | Nr. | Regel | Beleg |
 |---|---|---|
-| WR-M10 | Lagerkunde Pflicht; vorbelegt mit dem Lagerkunden der Kopfzeile; nach dem Anlegen nur mit dem Recht Administrator änderbar und nur ohne Bestand und Seriennummern (Teil 1) | `WCTX/Item:14`, `:58`, `:548-549` |
+| WR-M10 | Lagerkunde Pflicht; vorbelegt mit dem Lagerkunden der Kopfzeile; **nach dem Anlegen nicht änderbar** (Auftraggeber 15.12.2026, A-139; Kern WR-10): die Maske zeigt das Feld nur an und meldet beim Versuch `wms.item.client_change_not_allowed`; einen falsch zugeordneten Artikel löschen und neu anlegen. Original: nur mit dem Recht Administrator und nur ohne Bestand und Seriennummern änderbar | `WCTX/Item:14`, `:58`, `:548-549` |
 | WR-M11 | Gruppe, Kategorie und Hersteller nur desselben Lagerkunden (das Original zeigt alle Hersteller, FW-08) | `WCTX/Item:174-191`, `:65-69` |
 | WR-M12 | Gesamtmenge, Kundenmenge, Reservierte Menge und Lagermenge sind berechnet und gesperrt | `WCTX/Item:616-631` (Felder mit `enabled="false"`) |
 | WR-M13 | Volumen 0–10'000, übrige Mengen und Masse ≥ 0 mit zwei Stellen | Prüfer `Number.Min0.Max10000`, `Number.Min0` (`WCTX/Item:619`, `:621-641`) |

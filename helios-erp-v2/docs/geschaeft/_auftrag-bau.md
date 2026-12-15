@@ -528,7 +528,7 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
   C-096 (4)); Serien Januar 2026 als Liste für den Fachbereich (Blätter 4 und 5, nicht im Git; C-096 (3)).
 - Offen für W6 und später: Masken der Rechte `WmsScanner` (`warehouse.wms.scanner`) und `WmsTracking`
   (`warehouse.wms.tracking`) für die Gerätesitzung (S1, S6); `--create-missing` der Übernahme (braucht Auftrag und
-  Dossier im Werkzeug); Bestätigung WR-M10 (Lagerkunde eines Artikels fest); Port-Methode «WMS-Aufträge eines
+  Dossier im Werkzeug); Port-Methode «WMS-Aufträge eines
   Lagerkunden im Zeitraum» für die Schrittkosten (heute über die Auftrags-Ids, höchstens 32 Aufrufe); Vorschläge an
   den Kern: `WmsDeliveryPosition` mit Status, Fenster IET in `WmsOrderRules`, `WmsItem.MoveToClient`,
   `WmsPriceModel.UpdateStepGroup`; Bestandsliste und offene Umlagerungen über 20'000 Zeilen eines Lagerkunden

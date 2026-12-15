@@ -11,8 +11,8 @@ Abschnitte «Stand nach Lager-Welle W1» bis «Stand nach WMS-Welle W5»), im Re
   Bilder, Excel), S2 (Anmeldung der Handgeräte, Maske «Handgeräte»). Je Paket nachgeprüft und nachgebessert,
   zusammengeführt. Migrationen `WarehouseWms`, `OrderWarehouseRequests`, `DeviceSignIn` (in der
   Entwicklungsdatenbank). 11'552 Tests grün, Typprüfung grün, im Browser geprüft. Register A-138 bis A-147.
-- **Die Fragen an den Auftraggeber sind beantwortet** (C-096, C-097, 15.12.2026); neu aus W5 nur die Bestätigung
-  WR-M10 (Lagerkunde eines Kundenartikels fest, A-139). Umgesetzt: PE (mehrdeutige
+- **Alle Fragen an den Auftraggeber sind beantwortet** (C-096, C-097, 15.12.2026; dazu WR-M10: der Lagerkunde eines
+  Kundenartikels bleibt fest, bestätigt 15.12.2026, A-139). Umgesetzt: PE (mehrdeutige
   Perioden gepaart, A-131), Absender der Mails ist der Sachbearbeiter (C-042, `SendAsClerk` = `true` für Rechnung und
   Offerte; in der Produktion muss `Helios:Mail:AllowedFrom` die Firmendomäne erlauben), Paletten «nur am neuen Fach»
   ab Stichtag (C-097). Die Liste für den Fachbereich (`output/analysis/fachbereich/listen-fachbereich-2026-12-15.xlsx`,
