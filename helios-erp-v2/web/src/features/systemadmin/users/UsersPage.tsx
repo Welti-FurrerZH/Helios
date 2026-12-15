@@ -34,6 +34,8 @@ import {
 } from '../../../components/ui'
 import { ApiError } from '../../../lib/api'
 import { useAuth } from '../../auth/authContext'
+import { type DevicePinStatus, devicePinApi, devicePinStatusQueryKey } from '../devices/devicesApi'
+import { SetDevicePinDialog } from './SetDevicePinDialog'
 import { SetPasswordDialog } from './SetPasswordDialog'
 import { type User, type UserInput, usersApi } from './usersApi'
 
@@ -41,6 +43,8 @@ import { type User, type UserInput, usersApi } from './usersApi'
 // Oben das Formular des gewählten Benutzers, darunter die Liste aller Benutzer der Firma mit
 // Suche. Gespeichert wird ausdrücklich (Schaltfläche oder Ctrl+S), wie im Original. Das
 // Passwort wird nie angezeigt; «Passwort setzen» vergibt eines für die erste Anmeldung.
+// «PIN setzen» und «PIN löschen» (nur Administrator) betreffen die Anmeldung an Handgeräten mit
+// Personal-Nr. («Mitarb.-Nr.») und PIN; auch die PIN wird nie angezeigt.
 
 /** Was der Benutzer gewählt hat – nur der Schlüssel; der Datensatz dazu steht in der geladenen Liste. */
 type Selection = { kind: 'none' } | { kind: 'user'; id: string } | { kind: 'new' }
@@ -220,8 +224,9 @@ export function UsersPage({ active, onDirtyChange }: ScreenProps) {
   const queryClient = useQueryClient()
   // Ohne Änderungsrecht ist die Maske nur lesbar (das Original sperrte dann Neu, Speichern und
   // «Passwort»), ohne Löschrecht ist «Löschen» gesperrt. Die API prüft dieselben Rechte noch einmal.
-  const { hasPermission } = useAuth()
+  const { hasPermission, session } = useAuth()
   const canEdit = hasPermission('systemadmin.users.edit')
+  const isAdministrator = session?.isAdministrator ?? false
   const canRemove = hasPermission('systemadmin.users.delete')
   const { data, isLoading, isFetching, error: loadError, refetch } = useQuery({
     queryKey,
@@ -235,6 +240,8 @@ export function UsersPage({ active, onDirtyChange }: ScreenProps) {
   const [search, setSearch] = useState('')
   // Id des Benutzers, für den der Dialog «Passwort setzen» offen ist.
   const [passwordDialogFor, setPasswordDialogFor] = useState<string | null>(null)
+  // Id des Benutzers, für den der Dialog «PIN setzen» offen ist.
+  const [pinDialogFor, setPinDialogFor] = useState<string | null>(null)
 
   const selected = useMemo(() => resolve(selection, users), [selection, users])
   const selectedUser = selected.kind === 'user' ? selected.user : null
@@ -271,6 +278,7 @@ export function UsersPage({ active, onDirtyChange }: ScreenProps) {
     }
     setError(null)
     setPasswordDialogFor(null)
+    setPinDialogFor(null)
     // Auch wenn derselbe Eintrag erneut gewählt wird, sind die Eingaben damit verworfen.
     discardChanges()
     setSelection(next)
@@ -333,6 +341,56 @@ export function UsersPage({ active, onDirtyChange }: ScreenProps) {
     : isDirty ? 'Zuerst die Änderungen speichern'
     : null
   const canSetPassword = passwordBlockedBy === null && !busy
+
+  // Stand der PIN des gewählten Benutzers (nur Benutzer der eigenen Firma).
+  const pinStatusQuery = useQuery({
+    queryKey: devicePinStatusQueryKey(selectedId ?? ''),
+    queryFn: () => devicePinApi.status(selectedId ?? ''),
+    enabled: selectedUser !== null && selectedUser.isCompanyMember,
+  })
+  const pinStatus = selectedUser?.isCompanyMember ? pinStatusQuery.data : undefined
+  const refreshPinStatus = useCallback(() => {
+    if (selectedId) {
+      void queryClient.invalidateQueries({ queryKey: devicePinStatusQueryKey(selectedId) })
+    }
+  }, [queryClient, selectedId])
+
+  // «PIN setzen» und «PIN löschen» verlangen wie «Passwort setzen» einen Benutzer allein der eigenen
+  // Firma, dazu das Kennzeichen «Administrator». Die eigene PIN wird am Handgerät geändert.
+  const pinBlockedBy =
+    selectedUser === null ? 'Zuerst einen Benutzer wählen'
+    : !canEdit ? 'Dafür fehlt das Recht, Benutzer zu ändern'
+    : !isAdministrator ? 'Nur ein Administrator setzt oder löscht eine PIN'
+    : !selectedUser.isCompanyMember ? 'Der Benutzer ist noch keiner Firma zugeordnet (Maske «Firmenbenutzer»)'
+    : selectedUser.belongsToOtherCompany ? 'Der Benutzer gehört auch einer anderen Firma an'
+    : isDirty ? 'Zuerst die Änderungen speichern'
+    : null
+  const setPinBlockedBy =
+    pinBlockedBy ??
+    (selectedUser?.isCurrentUser ? 'Die eigene PIN wird am Handgerät über «PIN ändern» geändert'
+    : selectedUser?.abacusNumber == null ? 'Zuerst eine Mitarb.-Nr. erfassen; am Handgerät meldet man sich damit an'
+    : null)
+
+  const clearPin = useMutation({
+    mutationFn: (user: User) => devicePinApi.clear(user.id),
+    onSuccess: () => {
+      setError(null)
+      refreshPinStatus()
+    },
+    onError: (failure) => setError(toApiError(failure)),
+  })
+  const canSetPin = setPinBlockedBy === null && !busy && !clearPin.isPending
+  const canClearPin = pinBlockedBy === null && !busy && !clearPin.isPending && pinStatus?.hasPin === true
+
+  const onClearPin = () => {
+    if (
+      selectedUser &&
+      canClearPin &&
+      window.confirm(`Soll die PIN von «${selectedUser.userName}» gelöscht werden? Er kann sich danach an keinem Handgerät mehr anmelden; laufende Sitzungen an Handgeräten enden.`)
+    ) {
+      clearPin.mutate(selectedUser)
+    }
+  }
 
   const { mutate: startSave } = save
   const onSave = useCallback(() => {
@@ -456,6 +514,17 @@ export function UsersPage({ active, onDirtyChange }: ScreenProps) {
         <ToolbarSeparator />
         <ToolbarButton icon="key" onClick={() => setPasswordDialogFor(selectedId)} disabled={!canSetPassword} title={passwordBlockedBy ?? undefined}>
           Passwort setzen
+        </ToolbarButton>
+        <ToolbarButton icon="key" onClick={() => setPinDialogFor(selectedId)} disabled={!canSetPin} title={setPinBlockedBy ?? 'Start-PIN für die Anmeldung am Handgerät setzen'}>
+          PIN setzen
+        </ToolbarButton>
+        <ToolbarButton
+          icon="close"
+          onClick={onClearPin}
+          disabled={!canClearPin}
+          title={pinBlockedBy ?? (pinStatus?.hasPin === true ? 'PIN löschen: keine Anmeldung am Handgerät mehr' : 'Der Benutzer hat keine PIN')}
+        >
+          PIN löschen
         </ToolbarButton>
         <ToolbarSeparator />
         <ToolbarButton icon="refresh" onClick={onRefresh} disabled={busy || isFetching}>
@@ -617,7 +686,7 @@ export function UsersPage({ active, onDirtyChange }: ScreenProps) {
           </div>
         </Fieldset>
 
-        {selectedUser && <SignInStatus user={selectedUser} />}
+        {selectedUser && <SignInStatus user={selectedUser} pin={pinStatus} />}
         {isNew && (
           <FieldHint className="mt-2">
             Ein neuer Benutzer hat noch kein Passwort und ist noch keiner Firma zugeordnet. Anmelden kann er sich, sobald er in der Maske
@@ -650,14 +719,28 @@ export function UsersPage({ active, onDirtyChange }: ScreenProps) {
       {selectedUser && passwordDialogFor === selectedUser.id && (
         <SetPasswordDialog user={selectedUser} onChanged={onPasswordChanged} onClose={() => setPasswordDialogFor(null)} />
       )}
+      {selectedUser && pinDialogFor === selectedUser.id && (
+        <SetDevicePinDialog user={selectedUser} onChanged={refreshPinStatus} onClose={() => setPinDialogFor(null)} />
+      )}
     </Screen>
   )
 }
 
 const columnClass = 'grid-cols-[9rem_1fr] content-start items-center gap-x-3 gap-y-1.5'
 
+/** Stand der PIN für die Anzeige; nie die PIN selbst. */
+function pinText(pin: DevicePinStatus): ReactNode {
+  if (!pin.hasPin) {
+    return 'keine – keine Anmeldung am Handgerät'
+  }
+  if (pin.isStartPinExpired) {
+    return <span className="text-warning-text">Start-PIN abgelaufen – neue PIN setzen</span>
+  }
+  return pin.mustChange ? 'Start-PIN gesetzt, muss am Handgerät ersetzt werden' : 'gesetzt'
+}
+
 /** Was die Maske über Anmeldung und Zuordnung des Benutzers weiss. Nur Anzeige. */
-function SignInStatus({ user }: { user: User }) {
+function SignInStatus({ user, pin }: { user: User; pin?: DevicePinStatus | undefined }) {
   const password = !user.hasPassword
     ? 'Kein Passwort gesetzt – Anmeldung nicht möglich'
     : user.mustChangePassword
@@ -666,6 +749,7 @@ function SignInStatus({ user }: { user: User }) {
   return (
     <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-ink-muted">
       <StatusItem label="Passwort">{password}</StatusItem>
+      {pin && <StatusItem label="PIN Handgerät">{pinText(pin)}</StatusItem>}
       <StatusItem label="Letzte Anmeldung">{user.lastSignInAt ? formatDateTime(user.lastSignInAt) : 'noch nie'}</StatusItem>
       {user.isLockedOut && (
         <StatusItem label="Fehlversuche">

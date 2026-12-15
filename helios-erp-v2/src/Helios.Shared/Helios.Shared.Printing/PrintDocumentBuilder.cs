@@ -1,5 +1,6 @@
 using Helios.Shared.Application.Printing;
 using Helios.Shared.Domain.Text;
+using Helios.Shared.Printing.Barcodes;
 using Helios.Shared.Printing.PaymentSlip;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
@@ -18,6 +19,7 @@ internal static class PrintTags
     public const string KeyValues = "helios:keyvalues";
     public const string Spacer = "helios:spacer";
     public const string Signature = "helios:signature";
+    public const string FlowImage = "helios:flowimage";
 }
 
 /// <summary>
@@ -604,8 +606,60 @@ internal sealed class PrintDocumentBuilder
                 case PrintPaymentSlip paymentSlip:
                     AddPaymentSlip(paymentSlip);
                     break;
+                case PrintBarcode barcode:
+                    AddFlowImage(BarcodeDrawing.Draw(barcode, FlowHeightMm), barcode.Alignment, barcode.ShowText ? barcode.Text : null);
+                    break;
+                case PrintPicture picture:
+                    AddFlowImage(PrintPictures.Fit(picture, FlowHeightMm), picture.Alignment, null);
+                    break;
             }
         }
+    }
+
+    /// <summary>Höhe zwischen dem oberen Rand und der Fusszeile, die ein Baustein höchstens haben kann.</summary>
+    private double FlowHeightMm => _page.HeightMm - _page.MarginTopMm - _section.PageSetup.BottomMargin.Millimeter;
+
+    /// <summary>
+    /// Strichcode oder Bild im Fluss: eine Tabelle ohne Linien mit einer Spalte in der Breite des Bilds, im Satzspiegel
+    /// ausgerichtet; der Klartext steht mittig darunter in derselben Zeile, die nie auf zwei Seiten geteilt wird. Der
+    /// Klartext ist immer eine Zeile (<see cref="BarcodeCaption"/>), denn die Prüfung rechnet nur mit einer.
+    /// </summary>
+    private void AddFlowImage(FlowImage image, PrintAlignment alignment, string? caption)
+    {
+        var width = Math.Min(image.WidthMm, ContentWidthMm);
+        StartContent();
+        BeforeTable(PrintStyles.BlockGapMm);
+        var table = AddLayoutTable(_section.Elements);
+        table.Tag = PrintTags.FlowImage;
+        table.Rows.Alignment = alignment switch
+        {
+            PrintAlignment.Center => RowAlignment.Center,
+            PrintAlignment.Right => RowAlignment.Right,
+            _ => RowAlignment.Left,
+        };
+        table.AddColumn(Mm(width));
+        var cell = table.AddRow().Cells[0];
+
+        // Schrift 1 Punkt: Die Zeile ist so hoch wie das Bild, ohne Unterlänge darunter.
+        var paragraph = cell.AddParagraph();
+        paragraph.Format.Alignment = ParagraphAlignment.Center;
+        paragraph.Format.Font.Size = Unit.FromPoint(1);
+        var picture = paragraph.AddImage(image.Image.Name);
+        picture.LockAspectRatio = false;
+        picture.Width = Mm(width);
+        picture.Height = Mm(image.HeightMm);
+        picture.Interpolate = image.Interpolate;
+
+        if (caption is not null)
+        {
+            var text = cell.AddParagraph();
+            text.Format.Alignment = ParagraphAlignment.Center;
+            text.Format.Font.Size = Unit.FromPoint(PrintBarcodeRules.TextSizePt);
+            text.Format.SpaceBefore = Mm(1);
+            PrintText.Append(text, BarcodeCaption.Line(caption, _measurer, width));
+        }
+
+        After(PrintStyles.BlockGapMm);
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using Helios.Api.Integration.Warehouse.CustomerStorage;
 using Helios.Api.Integration.Warehouse.Orders;
 using Helios.Api.Integration.Warehouse.Printing;
 using Helios.Api.Integration.Warehouse.Rental;
+using Helios.Api.Integration.Warehouse.Wms;
 using Helios.Modules.Warehouse.Application.Common.Ports;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -36,6 +37,9 @@ public static class WarehouseIntegrationRegistration
 
         // Kundenlager (CustomerStorage/, Paket KV: P-W1, P-W4).
         services.AddWarehouseCustomerStorageIntegration();
+
+        // WMS (Wms/, Welle W5): nach dem Katalog-Adapter, weil der Dekorator IWarehouseItemCatalog ersetzt.
+        services.AddWarehouseWmsIntegration(configuration);
         return services;
     }
 }

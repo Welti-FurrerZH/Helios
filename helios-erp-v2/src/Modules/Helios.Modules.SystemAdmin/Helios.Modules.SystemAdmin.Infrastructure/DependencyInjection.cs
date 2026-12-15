@@ -15,6 +15,8 @@ using Helios.Modules.SystemAdmin.Application.Memberships;
 using Helios.Modules.SystemAdmin.Application.Roles;
 using Helios.Modules.SystemAdmin.Application.Users;
 using Helios.Modules.SystemAdmin.Application.Identity;
+using Helios.Modules.SystemAdmin.Application.Identity.Devices;
+using Helios.Modules.SystemAdmin.Infrastructure.Persistence.Devices;
 using Helios.Modules.SystemAdmin.Infrastructure.Persistence;
 using Helios.Shared.Application.Security;
 using Helios.Shared.Domain.Abstractions;
@@ -43,6 +45,7 @@ public static class DependencyInjection
 
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<SystemAdminDbContext>());
         services.AddScoped<IIdentityStore, IdentityStore>();
+        services.AddScoped<ISignInDeviceStore, SignInDeviceStore>();
         services.AddScoped<ICompanyRepository, CompanyRepository>();
         services.AddScoped<IDepartmentRepository, DepartmentRepository>();
         services.AddScoped<ITypeGroupRepository, TypeGroupRepository>();

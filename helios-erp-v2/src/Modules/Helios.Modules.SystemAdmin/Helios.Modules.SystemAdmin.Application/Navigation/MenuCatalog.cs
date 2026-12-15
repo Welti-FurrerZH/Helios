@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Text.Json;
+using Helios.Modules.SystemAdmin.Application.Identity.Devices;
 using Helios.Modules.SystemAdmin.Domain.Identity;
 
 namespace Helios.Modules.SystemAdmin.Application.Navigation;
@@ -89,6 +90,7 @@ public sealed class MenuCatalog
         ["PrintEmptyNoteOfMaterial"] = "order.emptymaterialslips",
         ["PrintOrderPapers"] = "order.orderslips",
         ["User"] = SystemAdminPermissions.Users.Prefix,
+        ["SignInDevices"] = SignInDevicePermissions.Prefix,
         ["Role"] = SystemAdminPermissions.Roles.Prefix,
         ["UserCompany"] = SystemAdminPermissions.Memberships.Prefix,
         ["ContextAccess"] = SystemAdminPermissions.Access.Prefix,

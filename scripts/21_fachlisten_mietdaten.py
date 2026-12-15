@@ -245,6 +245,88 @@ for r in raw3:
 head3 = ["Kunden-Nr.", "Kunde", "Laufnummer", "Etiketten-Nr.", "Bezeichnung", "Eigentümer", "Menge", "Rücknahme", "Bestand", "eingelagert seit", "Lagerort",
          "Mietkonto-Zeile (Alt-ID)", "Auftrag der Zeile", "Befund", "Gut (Alt-ID)"]
 
+# ---- Liste 4: Serienläufe vom 21./23.01.2026 nachfakturieren (Entscheid C-096, 15.12.2026) ---------
+ANALYSIS = os.path.join(ROOT, "output", "analysis", "mietperioden")
+JANUARY_RUNS = ("2026-01-21", "2026-01-23")
+with io.open(os.path.join(ANALYSIS, "perioden-details-invoice-lines.csv"), encoding="utf-8-sig") as handle:
+    check_lines = list(csv.DictReader(handle, delimiter=";"))
+with io.open(os.path.join(ANALYSIS, "perioden-details.csv"), encoding="utf-8-sig") as handle:
+    check_periods = list(csv.DictReader(handle, delimiter=";"))
+check_by_line = {row["invoice_line_legacy_id"]: row for row in check_lines}
+january = [row for row in check_lines
+           if row["invoice_date"] in JANUARY_RUNS and row["is_series"] == "1" and float(row["chf_difference"] or 0) != 0]
+january_positions = {position for row in january for position in row["position_legacy_ids"].split(",") if position}
+periods_by_line = collections.defaultdict(list)
+for row in check_periods:
+    periods_by_line[row["invoice_line_legacy_id"]].append(row)
+drafts = [row for row in check_periods if row["invoice_status"] == "35" and row["line_legacy_id"] in january_positions]
+
+invoices4 = {row["legacy_id"]: row for row in copy("d-rechnungen", f"""
+    select i.legacy_id, i.number, i.invoice_date, d.number as dossier_number, d.name1 as dossier_name,
+           c.number as customer_number, c.name as customer_name
+    from invoice.invoices i left join project.dossiers d on d.id = i.dossier_id left join customer.customers c on c.id = i.customer_id
+    where i.is_legacy and i.legacy_id in ({ids([row['invoice_legacy_id'] for row in january] + [row['invoice_legacy_id'] for row in drafts])})""")}
+positions4 = {row["legacy_id"]: row for row in copy("d-positionen", f"""
+    select l.legacy_id, l.order_number, l.task_number, l.dossier_number, it.number as item_number, it.name as item_name,
+           l.is_warehouse_rent, l.is_closed, l.legacy_billed_through
+    from warehouse.rent_account_lines l left join item.items it on it.id = l.item_id
+    where l.legacy_id in ({ids(january_positions)})""")}
+
+
+def position_of(row_positions):
+    first = next((position for position in row_positions.split(",") if position), "")
+    return positions4.get(first, {}), first
+
+
+list4 = []
+for row in january:
+    invoice = invoices4.get(row["invoice_legacy_id"], {})
+    line, position_id = position_of(row["position_legacy_ids"])
+    spans = periods_by_line.get(row["invoice_line_legacy_id"], [])
+    starts = [day(span["date_from"]) for span in spans if day(span["date_from"])]
+    ends = [day(span["date_to"]) for span in spans if day(span["date_to"])]
+    quantity = number(row["line_quantity"]) or 0
+    difference_chf = round(float(row["chf_difference"]), 2)
+    list4.append([
+        dossier_no(invoice.get("dossier_number") or line.get("dossier_number")), invoice.get("dossier_name", ""),
+        number(invoice.get("customer_number")), invoice.get("customer_name", ""),
+        number(invoice.get("number")), day(row["invoice_date"]),
+        order_no(line.get("order_number")), number(line.get("task_number")), line.get("item_number", ""), line.get("item_name", ""),
+        "Lagermiete" if line.get("is_warehouse_rent") == "t" else "Mietartikel" if line else "",
+        min(starts) if starts else None, max(ends) if ends else None,
+        quantity, number(row["line_factor"]),
+        round(float(row["rebuilt_checked"]) / quantity, 2) if quantity else None,
+        number(row["legacy_value"]), number(row["rebuilt_checked"]), number(row["difference"]),
+        number(row["chf_per_unit"]), difference_chf,
+        "nachfakturieren" if difference_chf > 0 else "nach Regel zu viel verrechnet: prüfen, keine Gutschrift vorgesehen",
+        "offen" if line.get("is_closed") == "f" else "geschlossen" if line else "",
+        int(row["invoice_legacy_id"]), int(row["invoice_line_legacy_id"]), int(position_id) if position_id else None,
+    ])
+list4.sort(key=lambda r: (r[0], r[4] or 0, r[6], str(r[8])))
+head4 = ["Dossier-Nr.", "Dossier", "Kunden-Nr.", "Kunde", "Rechnung", "Rechnungsdatum", "Auftrag", "Etappe", "Artikel-Nr.", "Artikel", "Art",
+         "Periode von", "Periode bis", "Menge", "Faktor verrechnet", "Faktor nach Regel", "Einheiten verrechnet", "Einheiten nach Regel",
+         "Differenz Einheiten", "CHF je Einheit", "Differenz CHF", "Zu tun", "Mietposition", "Rechnung (Alt-ID)", "Rechnungszeile (Alt-ID)",
+         "Mietposition (Alt-ID)"]
+
+list5 = []
+for row in drafts:
+    invoice = invoices4.get(row["invoice_legacy_id"], {})
+    line = positions4.get(row["line_legacy_id"], {})
+    source = check_by_line.get(row["invoice_line_legacy_id"], {})
+    units = float(row["legacy_value"] or 0)
+    list5.append([
+        dossier_no(invoice.get("dossier_number") or line.get("dossier_number")), invoice.get("dossier_name", ""),
+        number(invoice.get("customer_number")), invoice.get("customer_name", ""),
+        day(row["invoice_date"]), order_no(line.get("order_number")), number(line.get("task_number")),
+        line.get("item_number", ""), line.get("item_name", ""), day(row["date_from"]), day(row["date_to"]),
+        number(row["legacy_quantity"]), number(row["legacy_period"]), number(row["legacy_value"]),
+        number(source.get("chf_per_unit")), round(units * float(source.get("chf_per_unit") or 0), 2),
+        int(row["invoice_legacy_id"]), int(row["period_legacy_id"]), int(row["line_legacy_id"]),
+    ])
+list5.sort(key=lambda r: (r[0], r[5], str(r[7]), r[9] or date.min))
+head5 = ["Dossier-Nr.", "Dossier", "Kunden-Nr.", "Kunde", "Datum Entwurf", "Auftrag", "Etappe", "Artikel-Nr.", "Artikel", "Periode von", "Periode bis",
+         "Menge", "Perioden", "Einheiten", "CHF je Einheit", "CHF", "Entwurf (Alt-ID)", "Periode (Alt-ID)", "Mietposition (Alt-ID)"]
+
 # ---- Arbeitsmappe ----------------------------------------------------------------------------------
 book = Workbook()
 intro = book.active
@@ -266,8 +348,18 @@ notes = [
     (f"3 Güter ohne Lagermiete ({len(list3)} Güter)",
      "Kundengüter, die am Lager stehen und Bestand haben, aber an keiner gültigen Lagermiete-Zeile des Mietkontos hängen. In Helios lassen sie sich im Kundenlager nicht auslagern. "
      "Zu tun: im Altsystem bereinigen (Gut der richtigen Lagermiete-Zeile zuordnen oder auslagern), vor der Schlussübernahme."),
+    (f"4 Januar-Serien nachfakturieren ({len(list4)} Rechnungszeilen)",
+     "Serienläufe vom 21. und 23.01.2026, bei denen der Faktor nach dem Entwurf von Hand gesetzt wurde. Die Spalte «Differenz CHF» ist der Betrag nach der Regel C-078 "
+     f"abzüglich des verrechneten Betrags (nachzufakturieren: CHF {sum(r[20] for r in list4 if r[20] > 0):,.2f}). "
+     "Entscheid des Auftraggebers vom 15.12.2026: nachfakturieren. Zu tun: die Differenz am einfachsten noch im Altsystem vor dem Stichtag in Rechnung stellen; "
+     "in Helios gelten diese Perioden als verrechnet und werden nicht noch einmal vorgeschlagen. Zeilen mit negativer Differenz nur prüfen (keine Gutschrift vorgesehen). "
+     "Vorher prüfen, ob ein Betrag anderswo schon verrechnet wurde (Blatt 5)."),
+    (f"5 Entwürfe derselben Positionen ({len(list5)} Perioden)",
+     "Nie verbuchte Entwurfsperioden (Sommer 2025) der Mietpositionen aus Blatt 4. Zu tun: prüfen, ob diese Zeit mit den Januar-Serien schon abgegolten ist; "
+     "dann den Entwurf im Altsystem löschen, sonst die Zeit mit nachfakturieren."),
     ("", None),
-    ("Hinweis", "Die Spalten «Alt-ID» sind die Schlüssel aus XS:Dispo (intInvoiceID, intInvoiceItemPeriodID, intCustGoodsID, intRentAccountDID) für Rückfragen."),
+    ("Hinweis", "Die Spalten «Alt-ID» sind die Schlüssel aus XS:Dispo (intInvoiceID, intInvoiceItemPeriodID, intCustGoodsID, intRentAccountDID) für Rückfragen. "
+                "Die Beträge der Blätter 4 und 5 stammen aus der Prüfung der Mietperioden (Rechnungen Stand 26.11.2026) und gelten nach allen Rabatten."),
 ]
 for index, (title, text) in enumerate(notes, start=1):
     intro.cell(row=index, column=1, value=title).font = Font(bold=True, size=14 if index == 1 else 11)
@@ -302,6 +394,8 @@ def sheet(title, head, rows):
 sheet("1 Entwürfe ohne Sperre", head1, list1)
 sheet("2 Entwürfe über Verbuchtem", head2, list2)
 sheet("3 Güter ohne Lagermiete", head3, list3)
+sheet("4 Januar-Serien", head4, list4)
+sheet("5 Entwürfe Januar-Positionen", head5, list5)
 book.save(OUT)
 
 print("Liste 1:", len(list1), "Perioden,", len({row[18] for row in list1}), "Entwürfe; ohne Rechnung in Helios:", sum(1 for row in list1 if row[13] is None),
@@ -310,4 +404,7 @@ print("Liste 2:", len(list2), "Zeilen,", len({row[-1] for row in list2}), "Perio
 print("Liste 3:", len(list3), "Güter von", len(good_ids))
 print("  Befunde:", dict(collections.Counter(row[13] for row in list3)))
 print("  Bestand gesamt:", sum(row[8] for row in list3), "; Kunden:", len({row[0] for row in list3}))
+print("Liste 4:", len(list4), "Rechnungszeilen; nachfakturieren:", sum(1 for r in list4 if r[20] > 0), "Zeilen, CHF",
+      round(sum(r[20] for r in list4 if r[20] > 0), 2), "; negativ:", sum(1 for r in list4 if r[20] < 0), "; ohne Rechnung in Helios:", sum(1 for r in list4 if r[4] is None))
+print("Liste 5:", len(list5), "Entwurfsperioden, CHF", round(sum(r[15] for r in list5), 2))
 print("Datei:", OUT)

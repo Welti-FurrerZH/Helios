@@ -78,11 +78,15 @@ public sealed class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<
         return ResultFactory.CreateFailedResult<TResponse>(errors);
     }
 
-    /// <summary>Abgelehnte Passwörter und Tokens gehören nicht in Fehler-Angaben oder Protokolle.</summary>
+    /// <summary>
+    /// Abgelehnte Passwörter, Tokens und PINs gehören nicht in Fehler-Angaben oder Protokolle. «Pin» nur am Ende des
+    /// Namens (<c>Pin</c>, <c>NewPin</c>): ein Vergleich auf «enthält» träfe auch «Shipping» und «Mapping».
+    /// </summary>
     private static bool IsSecret(string? propertyName) =>
         propertyName is not null
         && (propertyName.Contains("Password", StringComparison.OrdinalIgnoreCase)
-            || propertyName.Contains("Token", StringComparison.OrdinalIgnoreCase));
+            || propertyName.Contains("Token", StringComparison.OrdinalIgnoreCase)
+            || propertyName.EndsWith("Pin", StringComparison.Ordinal));
 
     private static string MapErrorCode(string? fluentValidationErrorCode) => fluentValidationErrorCode switch
     {

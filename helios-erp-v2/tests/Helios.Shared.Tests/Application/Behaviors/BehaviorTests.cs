@@ -77,6 +77,33 @@ public sealed class ValidationBehaviorTests
             .Contain(error => error.Code == ErrorCodes.Validation.Required);
     }
 
+    private sealed record SetDevicePin(string NewPin, string ShippingNote) : ICommand<Guid>;
+
+    private sealed class SetDevicePinValidator : AbstractValidator<SetDevicePin>
+    {
+        public SetDevicePinValidator()
+        {
+            RuleFor(command => command.NewPin).Length(6);
+            RuleFor(command => command.ShippingNote).MaximumLength(3);
+        }
+    }
+
+    [Fact]
+    public async Task Handle_HidesTheAttemptedValueOfAPin()
+    {
+        var behavior = new ValidationBehavior<SetDevicePin, Result<Guid>>(
+            [new SetDevicePinValidator()], NullLogger<ValidationBehavior<SetDevicePin, Result<Guid>>>.Instance);
+
+        var result = await behavior.Handle(
+            new SetDevicePin("1234", "Rampe Nord"),
+            () => Task.FromResult(Result.Ok(Guid.NewGuid())),
+            CancellationToken.None);
+
+        var errors = result.Errors.Cast<ValidationError>().ToList();
+        errors.Single(error => error.PropertyName == "NewPin").AttemptedValue.Should().BeNull();
+        errors.Single(error => error.PropertyName == "ShippingNote").AttemptedValue.Should().Be("Rampe Nord");
+    }
+
     [Fact]
     public async Task Handle_WithoutValidators_CallsNext()
     {

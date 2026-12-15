@@ -172,10 +172,11 @@ public static class SystemAdminApi
             || options.SessionAbsoluteDays < 1
             || options.StartPasswordValidDays < 1
             || options.PasswordMinLength < 8
-            || options.PasswordMinLength > PasswordPolicy.MaxLength)
+            || options.PasswordMinLength > PasswordPolicy.MaxLength
+            || !options.HasValidDeviceSettings())
         {
             throw new InvalidOperationException(
-                $"Der Abschnitt '{AuthOptions.SectionName}' enthält unzulässige Werte (alle Grenzen mindestens 1, Passwortlänge mindestens 8).");
+                $"Der Abschnitt '{AuthOptions.SectionName}' enthält unzulässige Werte (alle Grenzen mindestens 1, Passwortlänge mindestens 8; Handgeräte: Grenzen mindestens 1, PIN-Länge 6 bis 12, Bereiche nicht leer).");
         }
     }
 

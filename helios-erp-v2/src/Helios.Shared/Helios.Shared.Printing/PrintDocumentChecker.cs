@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Helios.Shared.Application.Printing;
+using Helios.Shared.Printing.Barcodes;
 using Helios.Shared.Printing.PaymentSlip;
 
 namespace Helios.Shared.Printing;
@@ -104,6 +105,12 @@ internal static class PrintDocumentChecker
                     break;
                 case PrintPaymentSlip paymentSlip:
                     PaymentSlipChecker.Check(paymentSlip, page);
+                    break;
+                case PrintBarcode barcode:
+                    PrintCodeChecker.CheckBarcode(barcode, page);
+                    break;
+                case PrintPicture picture:
+                    PrintCodeChecker.CheckPicture(picture, page);
                     break;
                 default:
                     throw new PrintDocumentException(

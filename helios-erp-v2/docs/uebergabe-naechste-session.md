@@ -1,11 +1,52 @@
-# Übergabe für die nächste Session (Stand 08.12.2026, nach Lager-Welle W4)
+# Übergabe für die nächste Session (Stand 15.12.2026, nach WMS-Welle W5)
 
 Kurzfassung für den Neustart. Die Einzelheiten stehen im Bauauftrag (`docs/geschaeft/_auftrag-bau.md`,
-Abschnitte «Stand nach Lager-Welle W1» bis «Stand nach Lager-Welle W4»), im Register
-(`docs/abweichungen-vom-original.md`, A-109 bis A-137, C-078 bis C-095), in der WMS-Gliederung
-(`docs/geschaeft/wms-gliederung.md`, besonders 7.3 und 7.6) und in den Entwürfen.
+Abschnitte «Stand nach Lager-Welle W1» bis «Stand nach WMS-Welle W5»), im Register
+(`docs/abweichungen-vom-original.md`, A-109 bis A-147, C-078 bis C-097), in der WMS-Gliederung
+(`docs/geschaeft/wms-gliederung.md`, besonders 7.3, 7.6 und **7.7**) und in den Entwürfen.
 
-## Stand 08.12.2026, nach Lager-Welle W4 (gilt vor allem Folgenden)
+## Stand 15.12.2026, nach WMS-Welle W5 (gilt vor allem Folgenden)
+
+- **WMS-Welle W5** fertig: WK, WS, WL, WB, WA, WH, WU (Teil 1 Kern), TRK (Tracking-Grundlage), OX (Strichcodes, QR,
+  Bilder, Excel), S2 (Anmeldung der Handgeräte, Maske «Handgeräte»). Je Paket nachgeprüft und nachgebessert,
+  zusammengeführt. Migrationen `WarehouseWms`, `OrderWarehouseRequests`, `DeviceSignIn` (in der
+  Entwicklungsdatenbank). 11'552 Tests grün, Typprüfung grün, im Browser geprüft. Register A-138 bis A-147.
+- **Die Fragen an den Auftraggeber sind beantwortet** (C-096, C-097, 15.12.2026); neu aus W5 nur die Bestätigung
+  WR-M10 (Lagerkunde eines Kundenartikels fest, A-139). Umgesetzt: PE (mehrdeutige
+  Perioden gepaart, A-131), Absender der Mails ist der Sachbearbeiter (C-042, `SendAsClerk` = `true` für Rechnung und
+  Offerte; in der Produktion muss `Helios:Mail:AllowedFrom` die Firmendomäne erlauben), Paletten «nur am neuen Fach»
+  ab Stichtag (C-097). Die Liste für den Fachbereich (`output/analysis/fachbereich/listen-fachbereich-2026-12-15.xlsx`,
+  nicht im Git) hat neu die Blätter 4 «Januar-Serien» und 5 «Entwürfe Januar-Positionen».
+
+### Start der nächsten Session: WMS-Welle W6
+
+1. **Vorarbeit:** WMS-Tabellen exportieren (die Historie hat zwei neue Spalten, siehe Bericht WU) und die Übernahme
+   WU im Probelauf (`--dry-run`) laufen lassen: `wms-clients` → `wms-items` → `wms-pictures` → `wms-locations` →
+   `wms-stock` → `serial-numbers` → `wms-serials` → `wms-orders` → `wms-pricing` → `wms-history` → `wms-check`.
+   Befunde (doppelte Nummern, zweites Preismodell je Lagerkunde, fehlende Personal-Nr.) dem Fachbereich geben.
+   In der Entwicklung den Nachtlauf mit `Helios:Warehouse:Wms:HistoryEnabled` = `false` ausschalten, solange keine
+   WMS-Daten übernommen sind (Datei der Entwicklung, nicht im Git).
+2. **Welle W6** mit `scripts/workflows/wms-welle.js` (Konstante `SP` auf den Notizordner der neuen Session), Pakete
+   nach wms-gliederung **7.7**: Teil 2 **OD, OL, OM, OA, OW** (`part: 2`), Teil 3 **S1, S3, S4, S5, S6** (`part: 3`),
+   Teil 4 **WP1, WP2, WP3, WP4, WP6** (`part: 4`), Nachzug Teil 1 **WN** (`part: 1`). Grundsatz des Auftraggebers:
+   nur bauen, was XS:Lager nachweislich nutzt, mit Fundstelle je Maske, Liste und Route. OW: eigener Menüpunkt
+   «WMS» auf oberster Ebene (der Test der Oberpunkte zählt einen mehr); OM ohne Maske für Hersteller.
+3. Für den Brief an S1/S6: Masken der Rechte `WmsScanner` (`warehouse.wms.scanner`) und `WmsTracking`
+   (`warehouse.wms.tracking`) fehlen noch; die Gerätesitzung trägt nur Rechte dieser Bereiche
+   (`Helios:Auth:DevicePermissionPrefixes`).
+4. Danach W7 (WP5); TRE, TRA, TRO, TRU nach dem Stichtag (C-097); TRB unabhängig vor dem Stichtag.
+
+### Weiterhin offen
+
+- **Generalprobe der Übernahme** (alle Tabellen am selben Tag exportieren, feste Reihenfolge; dabei Logo,
+  Bereichsfilter des Lagerjournals, Inventur-Zählungen und die WMS-Übernahme messen).
+- **Nachtläufe Mietkonto** bleiben aus, bis der Auftraggeber freigibt.
+- Kleinigkeiten aus W5 ohne Paket: Bauauftrag «Stand nach WMS-Welle W5», letzter Punkt.
+- Der Arbeitsbaum `wt-w1` im Notizordner der Session vom 15.12.2026 hält nur einen älteren Entwurf von
+  `rent-period-check --details` (in main weiterentwickelt); er kann mit `git worktree remove --force` weg. `wt-pe`
+  und der Zweig `pe/verwaiste-perioden` sind entfernt (in main übernommen).
+
+## Stand 08.12.2026, nach Lager-Welle W4 (überholt, siehe oben)
 
 - **Lager-Welle W4** fertig: KO (Kundenlager, Güter, Korrektur der Güterbuchungen), LN (Lager-Inventur), PL und PO
   (Materialschein-Listen, Materialschein bearbeiten und drucken, leerer Materialschein, Auftragsscheine), NZ (Nachzug
@@ -16,7 +57,7 @@ Abschnitte «Stand nach Lager-Welle W1» bis «Stand nach Lager-Welle W4»), im 
 - **Damit sind die Lager-Wellen W1 bis W4 abgeschlossen.** Als Nächstes kommt das **WMS** als Bereich `Wms` im
   Lagermodul (Entscheid des Auftraggebers: Pause nach W4, WMS in der nächsten Session).
 
-### Start der nächsten Session: WMS-Welle W5
+### Start WMS-Welle W5 (erledigt 15.12.2026)
 
 1. **Vorarbeit des Koordinators (vor dem Start der Welle, wms-gliederung 7.3 «Vor W5»):**
    - **VW-6**: Maske der Rechte `WmsDeskBooking` mit Präfix `warehouse.wms.deskbookings` in `MenuCatalog.cs`

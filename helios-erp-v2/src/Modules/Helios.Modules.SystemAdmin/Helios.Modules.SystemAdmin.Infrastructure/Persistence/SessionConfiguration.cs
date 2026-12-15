@@ -1,4 +1,5 @@
 using Helios.Modules.SystemAdmin.Domain.Identity;
+using Helios.Modules.SystemAdmin.Domain.Identity.Devices;
 using Helios.Shared.Domain.Primitives;
 using Helios.Shared.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,9 @@ internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
         // Der Fremdschlüssel auf den Benutzer steht in dessen Konfiguration.
         builder.Property(session => session.UserId).HasConversion(new GuidIdConverter<UserId>());
 
+        // Handgerät einer Sitzung mit PIN; der Fremdschlüssel steht in der Konfiguration des Geräts.
+        builder.Property(session => session.DeviceId).HasConversion(new GuidIdConverter<SignInDeviceId>());
+
         builder.Property(session => session.TokenHash)
             .HasMaxLength(Session.TokenHashLength)
             .IsFixedLength()
@@ -33,9 +37,13 @@ internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
         builder.Property(session => session.ClientAddress).HasMaxLength(Session.ClientAddressMaxLength).IsRequired();
         builder.Property(session => session.UserAgent).HasMaxLength(Session.UserAgentMaxLength).IsRequired();
 
+        builder.Ignore(session => session.IsDeviceSession);
         builder.Ignore(session => session.DomainEvents);
 
         builder.HasIndex(session => session.TokenHash).IsUnique();
         builder.HasIndex(session => session.UserId);
+
+        // Sperren eines Geräts: dessen offene Sitzungen.
+        builder.HasIndex(session => new { session.DeviceId, session.ExpiresAt });
     }
 }

@@ -16,6 +16,7 @@ import { AccessPage } from '../features/systemadmin/access/AccessPage'
 import { MembershipsPage } from '../features/systemadmin/memberships/MembershipsPage'
 import { RolesPage } from '../features/systemadmin/roles/RolesPage'
 import { UsersPage } from '../features/systemadmin/users/UsersPage'
+import { SignInDevicesPage } from '../features/systemadmin/devices/SignInDevicesPage'
 import { CustomerGroupsPage } from '../features/customer/groups/CustomerGroupsPage'
 import { LedgerAccountsPage } from '../features/finance/ledgeraccounts/LedgerAccountsPage'
 import { ApprovalLimitsPage } from '../features/systemadmin/approvallimits/ApprovalLimitsPage'
@@ -112,6 +113,7 @@ const screens = new Map<string, ScreenDefinition>([
   ['TextDashboard', { component: NoticesPage }],
   ['UserReplacement', { component: ReplacementsPage }],
   ['User', { component: UsersPage }],
+  ['SignInDevices', { component: SignInDevicesPage }],
   ['Role', { component: RolesPage }],
   ['UserCompany', { component: MembershipsPage }],
   ['ContextAccess', { component: AccessPage }],

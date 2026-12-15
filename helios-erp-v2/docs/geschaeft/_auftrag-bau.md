@@ -442,7 +442,8 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
   «fakturiert bis».
 - Offen beim Auftraggeber: C-092 – genügt «unveränderte Abschrift» als Merkmal eines Stornos, oder braucht es ein
   Kennzeichen «Storno»; VF – soll die Bestätigung der Vorausfakturierung im Rechnungsjournal stehen (heute nur im
-  Protokoll); PE – mehrdeutige Perioden (1'492 + 241) über gleichwertige Zeilen paaren; Serien Januar 2026.
+  Protokoll). Erledigt 15.12.2026: PE – mehrdeutige Perioden (1'492 + 241) über gleichwertige Zeilen gepaart (A-131);
+  Serien Januar 2026 als Liste für den Fachbereich (C-096).
 
 ### Stand nach Lager-Welle W4 (08.12.2026)
 
@@ -488,6 +489,53 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
   für VW-5) als geschlossen typisierter `IPipelineBehavior<…>` ist zulässig; WH meldet ihn in `AddWmsDeskBookings()`
   ausdrücklich an und prüft mit einem Test, dass er vor dem Handler läuft. Die Inventur bucht Kundenartikel des WMS
   mit Seriennummern erst mit WH nicht mehr (VW-5); bis dahin gibt es keine solchen Artikel in Helios.
+
+### Stand nach WMS-Welle W5 (15.12.2026)
+
+- Gebaut, je Paket nachgeprüft und nachgebessert, zusammengeführt (Bereich `Wms` im Lagermodul, `wms-gliederung.md`
+  7.6 und 7.7): WK Kern (Lagerkunden, Lagerplätze mit Kürzeln und Massen, Seriennummern, Zähler, Einstellungen), WS
+  Stammdaten (Lagerkunden, Kundenartikel, Bilder, Preismodelle, Schrittkosten), WL Lagerplätze und Seriennummern
+  (Fachgenerator, Etiketten, Nachtlauf der Historie, Abweichungsliste und Angleichung), WB Buchungen (Buchungsdienst
+  des WMS über den Lager-Buchungsweg, Artikelcodes, Umlagerungen), WA Lageraufträge (Geräteliste, Annehmen,
+  Freigeben, Abschliessen, Schnellerfassung über eine Anfrage-Id, Lieferschein, Abschluss der Etappe), WH Handbuchung
+  der Kundenartikel am Arbeitsplatz (mit den zwei vorgeschalteten Schritten vor Lagerbuchung und Inventur), WU
+  Übernahme aus dem alten WMS (elf Befehle `wms-clients` bis `wms-check`), TRK Tracking-Grundlage
+  (`wms_tracking_entries`, Leser, Grundstufen), OX Strichcodes, QR, Bilder und Excel-Schreiber für alle Module, S2
+  Anmeldung der Handgeräte (Maske «Handgeräte», PIN in der Maske «Benutzer»). Register A-138 bis A-147; C-097
+  (Einstellung `JournalPalletsRelocationAtBothBins` = `true` ab Stichtag) umgesetzt.
+- Vom Koordinator eingetragen: `AddWmsFoundation`, `AddWmsMasterData`, `AddWmsSerials`, `AddWmsTrackingFoundation`,
+  `AddWmsBookings`, `AddWmsOrders`, `AddWmsDeskBookings` in `Warehouse.Infrastructure/DependencyInjection.cs`;
+  `AddWarehouseWmsIntegration(configuration)` am Ende von `AddHeliosWarehouseIntegration` und darin
+  `AddWmsOrderAdapters`, `AddWarehouseWmsTrackingIntegration`; `AddOrderWms` im Auftragsmodul; `ISpreadsheetWriter`
+  im Druck; `ISignInDeviceStore`, Prüfung der Geräte-Einstellungen beim Start, PINs in Fehlermeldungen verborgen
+  (`ValidationBehavior`, Namen auf «Pin»); Maske `SignInDevices` in Katalog, Menü (Stammdaten nach «Benutzer») und
+  `screens.tsx` (69 Masken); `Helios:Warehouse:Wms` in `appsettings.json`; elf Übernahmebefehle in
+  `tools/Helios.LegacyImport/Program.cs`; Indizes nach den Nachprüfungen (ein Preismodell je Lagerkunde, Artikel je
+  Hersteller, Seriennummern je Kundenartikel-Zeile, offene Umlagerungen nach Beginn); ein wiederholter Abschluss einer
+  Etappe liefert das gespeicherte Ergebnis (WR-40); die Übernahme der Preismodelle meldet ein zweites Modell je
+  Lagerkunde, statt am Index abzubrechen.
+- Migrationen: `WarehouseWms` (27 Tabellen des WMS samt `wms_tracking_entries`, sechs Spalten an `storage_locations`,
+  von Hand die zwei Fremdschlüssel des Trackings und der Präfix-Index `ix_serial_numbers_number_prefix` mit
+  `text_pattern_ops`), `OrderWarehouseRequests` (`orders.order_warehouse_requests`), `DeviceSignIn`
+  (`system_admin.sign_in_devices`, PIN-Spalten an `users`, Gerät an `sessions`, Index der Personal-Nr.). In die
+  Entwicklungsdatenbank eingespielt.
+- Tests: 11'552 grün, 10 übersprungen (ganze Lösung), ohne Warnungen; Typprüfung der Oberfläche grün;
+  `scripts/test-postgres.ps1` siehe unten.
+- Browser (15.12.2026): «Handgeräte» (Gerät anlegen, Einmalcode mit Ablaufzeit, Zustand «Code offen»), «Benutzer»
+  (Schaltflächen «PIN setzen», «PIN löschen»). Gefunden und behoben: Die Namen der WMS-Läufe trugen «system:» und
+  scheiterten an der Prüfung des Hintergrunddiensts (Nachtlauf der Historie und Abgleich der Etappen; mit Test).
+- Mietkorrekturen erledigt: PE (mehrdeutige verwaiste Perioden über gleichwertige Zeilen gepaart, A-131 Nachtrag,
+  C-096 (4)); Serien Januar 2026 als Liste für den Fachbereich (Blätter 4 und 5, nicht im Git; C-096 (3)).
+- Offen für W6 und später: Masken der Rechte `WmsScanner` (`warehouse.wms.scanner`) und `WmsTracking`
+  (`warehouse.wms.tracking`) für die Gerätesitzung (S1, S6); `--create-missing` der Übernahme (braucht Auftrag und
+  Dossier im Werkzeug); Bestätigung WR-M10 (Lagerkunde eines Artikels fest); Port-Methode «WMS-Aufträge eines
+  Lagerkunden im Zeitraum» für die Schrittkosten (heute über die Auftrags-Ids, höchstens 32 Aufrufe); Vorschläge an
+  den Kern: `WmsDeliveryPosition` mit Status, Fenster IET in `WmsOrderRules`, `WmsItem.MoveToClient`,
+  `WmsPriceModel.UpdateStepGroup`; Bestandsliste und offene Umlagerungen über 20'000 Zeilen eines Lagerkunden
+  blättern in SQL; die Maske «Benutzer» warnt nicht, wenn ein entsperrtes Altkonto dieselbe Personal-Nr. trägt.
+- Noch nicht gelaufen: Export der WMS-Tabellen (die Historie hat zwei neue Spalten) und die Übernahme WU gegen echte
+  Daten; gehört zur Generalprobe. In der Entwicklung den Nachtlauf mit `Helios:Warehouse:Wms:HistoryEnabled` = `false`
+  ausschalten, solange keine WMS-Daten übernommen sind.
 
 ## Muster für Ports, Ersatz-Umsetzung und Adapter (gebaut, verbindlich)
 

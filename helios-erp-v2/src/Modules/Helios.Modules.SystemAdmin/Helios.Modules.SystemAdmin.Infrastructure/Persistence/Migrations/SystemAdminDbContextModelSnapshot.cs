@@ -731,6 +731,137 @@ namespace Helios.Modules.SystemAdmin.Infrastructure.Persistence.Migrations
                     b.ToTable("companies", "system_admin");
                 });
 
+            modelBuilder.Entity("Helios.Modules.SystemAdmin.Domain.Identity.Devices.SignInDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("BlockedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("blocked_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTimeOffset?>("EnrolledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enrolled_at");
+
+                    b.Property<string>("EnrollmentCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("enrollment_code_hash")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset?>("EnrollmentExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enrollment_expires_at");
+
+                    b.Property<bool>("IsBlocked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_blocked");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTimeOffset?>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<Guid?>("LastUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_user_id");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("SecretHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("secret_hash")
+                        .IsFixedLength();
+
+                    b.Property<string>("SerialNumber")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("serial_number");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sign_in_devices");
+
+                    b.HasIndex("EnrollmentCodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sign_in_devices_enrollment_code_hash")
+                        .HasFilter("enrollment_code_hash IS NOT NULL");
+
+                    b.HasIndex("LastUserId")
+                        .HasDatabaseName("ix_sign_in_devices_last_user_id");
+
+                    b.HasIndex("SecretHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sign_in_devices_secret_hash")
+                        .HasFilter("secret_hash IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Name")
+                        .HasDatabaseName("ix_sign_in_devices_tenant_id_name")
+                        .HasFilter("is_deleted = false");
+
+                    b.ToTable("sign_in_devices", "system_admin");
+                });
+
             modelBuilder.Entity("Helios.Modules.SystemAdmin.Domain.Identity.Membership", b =>
                 {
                     b.Property<Guid>("Id")
@@ -983,6 +1114,10 @@ namespace Helios.Modules.SystemAdmin.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
                     b.Property<string>("EndReason")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -1030,6 +1165,9 @@ namespace Helios.Modules.SystemAdmin.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_sessions_user_id");
+
+                    b.HasIndex("DeviceId", "ExpiresAt")
+                        .HasDatabaseName("ix_sessions_device_id_expires_at");
 
                     b.ToTable("sessions", "system_admin");
                 });
@@ -1080,6 +1218,18 @@ namespace Helios.Modules.SystemAdmin.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("deleted_by");
+
+                    b.Property<string>("DevicePinHash")
+                        .HasColumnType("text")
+                        .HasColumnName("device_pin_hash");
+
+                    b.Property<bool>("DevicePinMustChange")
+                        .HasColumnType("boolean")
+                        .HasColumnName("device_pin_must_change");
+
+                    b.Property<DateTimeOffset?>("DevicePinSetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("device_pin_set_at");
 
                     b.Property<string>("Email")
                         .IsRequired()
@@ -1232,6 +1382,10 @@ namespace Helios.Modules.SystemAdmin.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_users");
+
+                    b.HasIndex("AbacusNumber")
+                        .HasDatabaseName("ix_users_abacus_number")
+                        .HasFilter("abacus_number IS NOT NULL");
 
                     b.HasIndex("LegacyId")
                         .IsUnique()
@@ -1633,6 +1787,15 @@ namespace Helios.Modules.SystemAdmin.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_department_locations_departments_department_id");
                 });
 
+            modelBuilder.Entity("Helios.Modules.SystemAdmin.Domain.Identity.Devices.SignInDevice", b =>
+                {
+                    b.HasOne("Helios.Modules.SystemAdmin.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("LastUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_sign_in_devices_users_last_user_id");
+                });
+
             modelBuilder.Entity("Helios.Modules.SystemAdmin.Domain.Identity.Membership", b =>
                 {
                     b.HasOne("Helios.Modules.SystemAdmin.Domain.Departments.Department", null)
@@ -1668,6 +1831,12 @@ namespace Helios.Modules.SystemAdmin.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Helios.Modules.SystemAdmin.Domain.Identity.Session", b =>
                 {
+                    b.HasOne("Helios.Modules.SystemAdmin.Domain.Identity.Devices.SignInDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_sessions_sign_in_devices_device_id");
+
                     b.HasOne("Helios.Modules.SystemAdmin.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")

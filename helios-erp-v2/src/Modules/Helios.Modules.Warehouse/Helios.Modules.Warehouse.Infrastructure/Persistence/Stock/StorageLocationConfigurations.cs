@@ -1,5 +1,6 @@
 using Helios.Modules.Warehouse.Domain.Locations;
 using Helios.Modules.Warehouse.Domain.Rules;
+using Helios.Modules.Warehouse.Domain.Wms;
 using Helios.Shared.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -49,6 +50,14 @@ internal sealed class StorageLocationConfiguration : IEntityTypeConfiguration<St
         builder.Property(location => location.LegacyMappingId);
         builder.Property(location => location.LegacyElementId);
 
+        // Felder des WMS (Entwurf «WMS-Kern» 3.7, WR-31; gesetzt nur über SetWmsAttributes).
+        builder.Property(location => location.Abbreviation).IsText(WmsValues.AbbreviationMaxLength);
+        builder.Property(location => location.BinLengthCm).HasPrecision(WmsValues.MeasurePrecision, WmsValues.Scale);
+        builder.Property(location => location.BinWidthCm).HasPrecision(WmsValues.MeasurePrecision, WmsValues.Scale);
+        builder.Property(location => location.BinHeightCm).HasPrecision(WmsValues.MeasurePrecision, WmsValues.Scale);
+        builder.Property(location => location.PalletCapacity);
+        builder.Property(location => location.IsWmsWarehouse).IsRequired();
+
         builder.Property(location => location.CreatedBy).HasMaxLength(WarehouseValues.AuditUserMaxLength).IsRequired();
         builder.Property(location => location.ModifiedBy).HasMaxLength(WarehouseValues.AuditUserMaxLength);
         builder.Property(location => location.DeletedBy).HasMaxLength(WarehouseValues.AuditUserMaxLength);
@@ -82,6 +91,10 @@ internal sealed class StorageLocationConfiguration : IEntityTypeConfiguration<St
         builder.HasIndex(location => new { location.TenantId, location.LegacyMappingId })
             .IsUnique()
             .HasFilter("legacy_mapping_id IS NOT NULL");
+
+        // Platzcode des WMS (WR-32, WR-33): Kürzel unter den Geschwistern; nicht eindeutig (übernommene Doppel bleiben).
+        builder.HasIndex(location => new { location.TenantId, location.ParentId, location.Abbreviation })
+            .HasFilter("abbreviation <> '' AND is_deleted = false");
     }
 }
 

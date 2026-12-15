@@ -37,9 +37,9 @@ public sealed class MenuCatalogTests
     }
 
     [Fact]
-    public void Katalog_enthaelt_68_Masken()
+    public void Katalog_enthaelt_69_Masken()
     {
-        Catalog.Screens.Should().HaveCount(68, "67 Masken des Originals und die Maske der Rechte «Lager: Kundenartikel buchen» (VW-6)");
+        Catalog.Screens.Should().HaveCount(69, "67 Masken des Originals, die Maske der Rechte «Lager: Kundenartikel buchen» (VW-6) und «Handgeräte» (S2)");
     }
 
     [Fact]

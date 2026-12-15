@@ -1,6 +1,8 @@
 using FluentAssertions;
 using FluentResults;
 using Helios.Api.Background;
+using Helios.Modules.Warehouse.Infrastructure.Wms.History;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Orders;
 using Helios.Modules.SystemAdmin.Application;
 using Helios.Modules.SystemAdmin.Application.Identity;
 using Helios.Modules.SystemAdmin.Domain.Identity;
@@ -242,6 +244,23 @@ public sealed class BackgroundRunnerTests : IDisposable
 
         await act.Should().ThrowAsync<ArgumentException>();
         _host.Sender.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Die_Namen_der_WMS_Laeufe_sind_zulaessig()
+    {
+        // W5: mit «system:» davor scheiterte jeder Lauf des WMS an der Prüfung des Namens (Nachtlauf und Abgleich).
+        _host.TenantsAre(TenantA);
+        var services = new ServiceCollection();
+        services.AddWmsOrders();
+        using var provider = services.BuildServiceProvider();
+        var names = provider.GetServices<IWmsIntervalJob>().Select(job => job.Name).Append(WmsJobsWorker.HistoryJobName).ToList();
+
+        names.Should().HaveCountGreaterThan(1);
+        foreach (var name in names)
+        {
+            await _host.Runner.RunForEachTenantAsync(name, [], (_, _) => Task.CompletedTask, CancellationToken.None);
+        }
     }
 
     [Fact]

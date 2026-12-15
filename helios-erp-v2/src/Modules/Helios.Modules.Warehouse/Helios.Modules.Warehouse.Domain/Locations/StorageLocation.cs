@@ -1,4 +1,6 @@
 using Helios.Modules.Warehouse.Domain.Rules;
+using Helios.Modules.Warehouse.Domain.Wms;
+using Helios.Modules.Warehouse.Domain.Wms.Rules;
 using Helios.Shared.Domain.Exceptions;
 using Helios.Shared.Domain.Primitives;
 
@@ -94,6 +96,24 @@ public sealed class StorageLocation : AuditableEntity<StorageLocationId>
 
     /// <summary>«Vermietet» (nur Container und Liftvan): nur Anzeige, nur aus der Übernahme (kein Schreiber im Original).</summary>
     public bool IsRented { get; private set; }
+
+    /// <summary>Kürzel des WMS (Arten 1 bis 4, leer erlaubt; Platzcode WR-33). Gesetzt nur über <see cref="SetWmsAttributes"/>.</summary>
+    public string Abbreviation { get; private set; } = string.Empty;
+
+    /// <summary>Länge des Fachs in cm (nur Fach; WMS-Kern 3.7).</summary>
+    public decimal? BinLengthCm { get; private set; }
+
+    /// <summary>Breite des Fachs in cm (nur Fach).</summary>
+    public decimal? BinWidthCm { get; private set; }
+
+    /// <summary>Höhe des Fachs in cm (nur Fach).</summary>
+    public decimal? BinHeightCm { get; private set; }
+
+    /// <summary>Paletten je Regal (nur Gestell).</summary>
+    public int? PalletCapacity { get; private set; }
+
+    /// <summary>Kennzeichen «WMS-Lagerhaus» (nur Lagerhaus; WR-30, WR-94).</summary>
+    public bool IsWmsWarehouse { get; private set; }
 
     /// <summary>Freigaben für Bereiche (nur Fach, Container, Liftvan; R-L06).</summary>
     public IReadOnlyList<StorageLocationShare> Shares => _shares.AsReadOnly();
@@ -215,6 +235,70 @@ public sealed class StorageLocation : AuditableEntity<StorageLocationId>
         {
             _shares.Add(new StorageLocationShare(Id, department));
         }
+    }
+
+    /// <summary>
+    /// Setzt die Felder des WMS (WMS-Kern 3.7, WR-31): Kürzel nur an den Arten 1 bis 4, an den Arten 1 bis 3 ohne
+    /// <c>-</c> (Trenner des Platzcodes); Masse nur am Fach, ab 0; Paletten je Regal nur am Gestell, ab 0; das
+    /// Kennzeichen «WMS-Lagerhaus» nur am Lagerhaus. <see cref="StorageLocationData"/> bleibt unverändert; die
+    /// Eindeutigkeit des Kürzels unter Geschwistern (WR-32) prüft die Anwendung.
+    /// </summary>
+    public void SetWmsAttributes(
+        string abbreviation,
+        decimal? binLengthCm,
+        decimal? binWidthCm,
+        decimal? binHeightCm,
+        int? palletCapacity,
+        bool isWmsWarehouse = false)
+    {
+        var text = WmsValues.Text(abbreviation, WmsValues.AbbreviationMaxLength, "Kürzel");
+        if (text.Length > 0 && Kind is StorageLocationKind.Container or StorageLocationKind.Liftvan)
+        {
+            throw new BusinessRuleViolationException(
+                WmsRuleNames.LocationAbbreviationNotAllowed,
+                "Ein Kürzel tragen nur Lagerhaus, Stockwerk, Gestell und Fach.");
+        }
+
+        if (Kind != StorageLocationKind.Bin && text.Contains(WmsLocationCode.Separator, StringComparison.Ordinal))
+        {
+            throw new BusinessRuleViolationException(
+                WmsRuleNames.LocationAbbreviationDash,
+                "Das Kürzel von Lagerhaus, Stockwerk und Gestell enthält kein «-».");
+        }
+
+        var isBin = Kind == StorageLocationKind.Bin;
+        if (!isBin && (binLengthCm is not null || binWidthCm is not null || binHeightCm is not null))
+        {
+            throw new BusinessRuleViolationException(
+                WmsRuleNames.LocationDimensionsNotAllowed,
+                "Masse in cm tragen nur Fächer.");
+        }
+
+        if (Kind != StorageLocationKind.Rack && palletCapacity is not null)
+        {
+            throw new BusinessRuleViolationException(
+                WmsRuleNames.LocationPalletsNotAllowed,
+                "Paletten je Regal tragen nur Gestelle.");
+        }
+
+        if (palletCapacity is < 0)
+        {
+            throw new BusinessRuleViolationException(WmsRuleNames.ValueInvalid, "Die Paletten je Regal sind nie negativ.");
+        }
+
+        if (isWmsWarehouse && Kind != StorageLocationKind.Warehouse)
+        {
+            throw new BusinessRuleViolationException(
+                WmsRuleNames.LocationWmsFlagNotAllowed,
+                "Das Kennzeichen «WMS-Lagerhaus» trägt nur ein Lagerhaus.");
+        }
+
+        Abbreviation = text;
+        BinLengthCm = binLengthCm is { } length ? WmsValues.Measure(length, "Länge (cm)") : null;
+        BinWidthCm = binWidthCm is { } width ? WmsValues.Measure(width, "Breite (cm)") : null;
+        BinHeightCm = binHeightCm is { } height ? WmsValues.Measure(height, "Höhe (cm)") : null;
+        PalletCapacity = palletCapacity;
+        IsWmsWarehouse = isWmsWarehouse;
     }
 
     private bool IsContainerOrLiftvan => Kind is StorageLocationKind.Container or StorageLocationKind.Liftvan;

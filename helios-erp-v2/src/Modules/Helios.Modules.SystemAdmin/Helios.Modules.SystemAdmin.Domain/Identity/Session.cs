@@ -1,3 +1,4 @@
+using Helios.Modules.SystemAdmin.Domain.Identity.Devices;
 using Helios.Shared.Domain.Primitives;
 
 namespace Helios.Modules.SystemAdmin.Domain.Identity;
@@ -9,6 +10,12 @@ public static class SessionEndReason
     public const string Expired = "expired";
     public const string PasswordChanged = "password_changed";
     public const string AccessRevoked = "access_revoked";
+
+    /// <summary>Das Handgerät der Sitzung wurde gesperrt oder neu eingerichtet.</summary>
+    public const string DeviceBlocked = "device_blocked";
+
+    /// <summary>Die PIN des Benutzers wurde gesetzt, geändert oder gelöscht.</summary>
+    public const string PinChanged = "pin_changed";
 }
 
 /// <summary>
@@ -68,6 +75,36 @@ public sealed class Session : Entity<SessionId>
     public string ClientAddress { get; private set; }
 
     public string UserAgent { get; private set; }
+
+    /// <summary>
+    /// Handgerät, an dem die Sitzung mit Personal-Nr. und PIN begann; <c>null</c> für eine Sitzung am
+    /// Arbeitsplatz. Für eine Gerätesitzung gelten eigene Grenzen und nur die Rechte des Handscanners.
+    /// </summary>
+    public SignInDeviceId? DeviceId { get; private set; }
+
+    public bool IsDeviceSession => DeviceId is not null;
+
+    /// <summary>Beginnt eine Sitzung an einem eingerichteten Handgerät (Anmeldung mit Personal-Nr. und PIN).</summary>
+    public static Session StartOnDevice(
+        SessionId id,
+        UserId userId,
+        TenantId tenantId,
+        string tokenHash,
+        DateTimeOffset now,
+        TimeSpan absoluteLifetime,
+        SignInDeviceId deviceId,
+        string? clientAddress,
+        string? userAgent)
+    {
+        if (deviceId.IsEmpty)
+        {
+            throw new ArgumentException("Das Gerät muss angegeben sein.", nameof(deviceId));
+        }
+
+        var session = Start(id, userId, tenantId, tokenHash, now, absoluteLifetime, clientAddress, userAgent);
+        session.DeviceId = deviceId;
+        return session;
+    }
 
     public static Session Start(
         SessionId id,

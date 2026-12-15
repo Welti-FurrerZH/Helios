@@ -196,10 +196,16 @@ public sealed class WarehouseStockModelTests
             .SelectMany(entity => entity.GetProperties())
             .Where(property => (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == typeof(decimal))
             .ToList();
-        decimals.Should().HaveCount(11);
+        decimals.Should().HaveCount(14);
 
         (int, int) Digits<T>(string name) => (Entity<T>(model).FindProperty(name)!.GetPrecision() ?? -1, Entity<T>(model).FindProperty(name)!.GetScale() ?? -1);
         foreach (var name in new[] { "VolumeM3", "LengthM", "BreadthM", "HeightM" })
+        {
+            Digits<StorageLocation>(name).Should().Be((10, 2), name);
+        }
+
+        // Masse der Fächer im WMS (W5, WK).
+        foreach (var name in new[] { "BinLengthCm", "BinWidthCm", "BinHeightCm" })
         {
             Digits<StorageLocation>(name).Should().Be((10, 2), name);
         }

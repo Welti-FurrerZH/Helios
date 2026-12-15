@@ -6,6 +6,7 @@ using Helios.Modules.Order.Infrastructure.Persistence.Invoicing;
 using Helios.Modules.Order.Infrastructure.Persistence.Rental;
 using Helios.Modules.Order.Infrastructure.Persistence.Tablet;
 using Helios.Modules.Order.Infrastructure.Persistence.Warehouse;
+using Helios.Modules.Order.Infrastructure.Persistence.Wms;
 using Helios.Modules.Order.Infrastructure.Persistence;
 using Helios.Modules.Order.Application.Assignments;
 using Helios.Modules.Order.Application.Common;
@@ -70,6 +71,8 @@ public static class DependencyInjection
         services.AddOrderCustomerStorage();
         services.AddOrderPaperListReader();
         services.AddOrderPaperLists();
+        // WMS-Welle W5 (WA): Anfragen des WMS an Auftrag und Etappe.
+        services.AddOrderWms();
         return services;
     }
 }

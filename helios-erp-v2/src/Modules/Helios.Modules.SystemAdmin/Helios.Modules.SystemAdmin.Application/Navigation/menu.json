@@ -17,6 +17,10 @@
           "screen": "User"
         },
         {
+          "title": "Handgeräte",
+          "screen": "SignInDevices"
+        },
+        {
           "title": "Rolle",
           "screen": "Role"
         },
@@ -745,6 +749,13 @@
       "title": "Benutzer",
       "legacyContextId": "a0670272-949e-4727-bb0b-763372926cf7",
       "legacyMenuItem": "mnuUser",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "SignInDevices",
+      "title": "Handgeräte",
+      "legacyContextId": "a05dcf4f-becc-416d-a7ee-aabfc8d359eb",
+      "legacyMenuItem": null,
       "legacyAction": "ShowContext"
     },
     {

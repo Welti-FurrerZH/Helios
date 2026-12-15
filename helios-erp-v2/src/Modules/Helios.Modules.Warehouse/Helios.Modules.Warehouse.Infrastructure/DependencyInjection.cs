@@ -8,11 +8,18 @@ using Helios.Modules.Warehouse.Infrastructure.Persistence;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.CustomerStorage;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Rental;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Stock;
+using Helios.Modules.Warehouse.Infrastructure.Persistence.Wms;
+using Helios.Modules.Warehouse.Infrastructure.Persistence.Wms.Tracking;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Accounts;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Integration;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Jobs;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Ledger;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Transfers;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Bookings;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Clients;
+using Helios.Modules.Warehouse.Infrastructure.Wms.DeskBookings;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Orders;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Serials;
 using Helios.Shared.Domain.Abstractions;
 using Helios.Shared.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -58,6 +65,17 @@ public static class DependencyInjection
         // Lager-Welle W3: Kundenlager-Server (KS) mit Lesespeicher und Kontoeröffnung, Güter und Korrektur (KG).
         services.AddCustomerStorageScreenReads();
         services.AddCustomerGoodsReads();
+
+        // WMS-Welle W5 (Bereich Wms): Kern (WK), Stammdaten (WS), Seriennummern (WL; ersetzt IRentSerialNumbers aus
+        // AddRentalPersistence), Tracking-Grundlage (TRK; WB und WA brauchen Journal und Leser), Buchungen (WB),
+        // Lageraufträge (WA), zuletzt die Handbuchung (WH; ihre zwei Schritte vor BookStock und der Inventur).
+        services.AddWmsFoundation();
+        services.AddWmsMasterData();
+        services.AddWmsSerials();
+        services.AddWmsTrackingFoundation();
+        services.AddWmsBookings();
+        services.AddWmsOrders();
+        services.AddWmsDeskBookings();
         return services;
     }
 }

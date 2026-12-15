@@ -198,7 +198,10 @@ public sealed class Dossier : AuditableEntity<DossierId>
     /// <summary>Altsystem <c>IsTransfered</c>: ohne Maske aufbewahrt; die Serienrechnung liest es.</summary>
     public bool IsTransferred { get; private set; }
 
-    /// <summary>Jahresdossier der Lager-Schnittstellen (Altsystem <c>IsWMS</c>).</summary>
+    /// <summary>
+    /// Monatsdossier des WMS («Lager Monatsdossier ‹Monat› ‹Jahr›», Altsystem <c>IsWMS</c>; WMS-Kern WR-55,
+    /// A-WK-12). Gesetzt von <see cref="MarkAsWarehouseDossier"/> oder der Datenübernahme.
+    /// </summary>
     public bool IsWarehouseDossier { get; private set; }
 
     /// <summary>Schlüssel im Altsystem (<c>tblProject.intProjectID</c>), nur für übernommene Zeilen.</summary>
@@ -363,6 +366,16 @@ public sealed class Dossier : AuditableEntity<DossierId>
         }
 
         ClosingDate = closingDate;
+    }
+
+    /// <summary>
+    /// Kennzeichnet das Dossier als Monatsdossier des WMS (WMS-Kern WR-55): Das WMS legt Lageraufträge
+    /// ohne gewähltes Dossier in das Monatsdossier des Kunden. Wiederholbar; zurücksetzen lässt es sich
+    /// nicht.
+    /// </summary>
+    public void MarkAsWarehouseDossier()
+    {
+        IsWarehouseDossier = true;
     }
 
     /// <summary>Frischt die Anzeigekopie des Kunden auf (Name und Kundennummer).</summary>

@@ -59,6 +59,7 @@ public sealed class OrderModelTests
             ("orders", "order_task_report_resources"),
             ("orders", "order_position_reports"),
             ("orders", "order_warehouse_deliveries"),
+            ("orders", "order_warehouse_requests"),
         });
     }
 

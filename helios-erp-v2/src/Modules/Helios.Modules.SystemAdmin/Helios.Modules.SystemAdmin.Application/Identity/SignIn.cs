@@ -56,6 +56,15 @@ public sealed record SessionInfoDto(
     /// <summary>Wirksamer «3. Drucker».</summary>
     public string Printer3 { get; init; } = string.Empty;
 
+    /// <summary>Sitzung an einem Handgerät (Anmeldung mit Personal-Nr. und PIN).</summary>
+    public bool IsDeviceSession { get; init; }
+
+    /// <summary>Die Start-PIN muss ersetzt werden, bevor am Handgerät gearbeitet werden kann.</summary>
+    public bool MustChangeDevicePin { get; init; }
+
+    /// <summary>Name des Handgeräts; leer am Arbeitsplatz.</summary>
+    public string DeviceName { get; init; } = string.Empty;
+
     public static SessionInfoDto From(SessionPrincipal principal, AuthOptions options) => new(
         principal.UserName,
         principal.DisplayName,
@@ -78,6 +87,9 @@ public sealed record SessionInfoDto(
         Printer1 = principal.Printer1,
         Printer2 = principal.Printer2,
         Printer3 = principal.Printer3,
+        IsDeviceSession = principal.IsDeviceSession,
+        MustChangeDevicePin = principal.MustChangeDevicePin,
+        DeviceName = principal.DeviceName,
     };
 }
 

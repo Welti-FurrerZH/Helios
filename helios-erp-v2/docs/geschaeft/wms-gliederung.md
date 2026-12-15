@@ -671,7 +671,7 @@ Wellen nach 7.6 (Stand 08.12.2026; am 26.11. «vor W4», «nach W4», «nach W5�
   `AddWmsMasterData()`, `AddWmsSerials()` (nach `AddRentalPersistence()`), `AddWmsBookings()`, `AddWmsOrders()`,
   `AddWmsDeskBookings()` (WH, nach der Anmeldung der Buchungen von LB und der Inventur von LN; meldet auch
   `BookStockWmsItemGuard` und `BookInventoryWmsItemGuard` an),
-  `AddWmsTrackingFoundation()`; Masken-Katalog: Maske der Rechte `WmsDeskBooking` (`warehouse.wms.deskbookings`, ohne Menüknoten; VW-6, Nachbesserung 08.12.2026); am Ende von `AddHeliosWarehouseIntegration`: `services.AddWarehouseWmsIntegration();` (Datei
+  `AddWmsTrackingFoundation()`; Masken-Katalog: Maske der Rechte `WmsDeskBooking` (`warehouse.wms.deskbookings`, ohne Menüknoten; VW-6, Nachbesserung 08.12.2026); am Ende von `AddHeliosWarehouseIntegration`: `services.AddWarehouseWmsIntegration(configuration);` (Datei
   von WK; ruft Katalog-Dekorator, Adapter von WA und `AddWarehouseWmsTrackingIntegration()`); `O/Infrastructure/DependencyInjection.cs`
   `AddOrderWms()`; `PrintingServiceCollectionExtensions.cs` `ISpreadsheetWriter` (OX); `IMP/Program.cs` elf Befehle (WU);
   `appsettings.json` `Helios:Warehouse:Wms` (WK) und `Helios:Auth` (S2); Masken-Katalog, Menü und `screens.tsx` für
@@ -770,6 +770,24 @@ Begründung 7: Die WMS-Pakete rücken um eine Welle, ihre Zusammensetzung bleibt
 4. **Bestätigung durch den Koordinator:** Die Verschiebung folgt aus dem Stand von W4, nicht aus einem eigenen Entscheid
    des Auftraggebers. Sollen einzelne Pakete ohne Abhängigkeit zu Teil 1 (S2, OX) doch vorgezogen werden, ändert das an
    den Ordnern nichts (7.2).
+
+### 7.7 Stand 15.12.2026: W6 und W7 nach den Antworten des Auftraggebers
+
+Die Antworten vom 15.12.2026 (Register C-097, § 8) ändern die Zusammensetzung von W6 und W7, nicht die Ordner (7.2).
+Verbindlich für die Aufträge der Wellen ist diese Tabelle; 7.6 bleibt als Herleitung.
+
+| Welle | WMS-Pakete | Änderung gegen 7.6 |
+|---|---|---|
+| **W5** (fertig 15.12.2026) | WK, WS, WL, WB, WA, WH, WU · TRK · OX · S2 | beim Zusammenführen `Helios:Warehouse:Wms:JournalPalletsRelocationAtBothBins` = `true` (Q-WK-7 (c)); Stand im Bauauftrag «Stand nach WMS-Welle W5» |
+| **W6** | Teil 2: **OD, OL, OM, OA, OW** · Teil 3: **S1, S3, S4, S5, S6** · Teil 4: **WP1, WP2, WP3, WP4, WP6** · Nachzug Teil 1: **WN** | OW: eigener Menüpunkt «WMS» auf oberster Ebene (F-WM-7; der Test der Oberpunkte zählt dann einen mehr), Masken im gewohnten Aussehen von XS:Lager; OM ohne Maske für Hersteller (F-WM-9, die Entität bleibt, das Portal pflegt sie); **WN** (neu): der Abgleich des Administrators richtet den Rest nach dem **Bestand** (Q-WK-8, Kern WR-97), nur in den Ordnern von WK |
+| **W7** | Teil 4: **WP5** | TRE, TRA, TRO, TRU entfallen hier |
+| nach dem Stichtag | Teil 5: **TRE, TRA, TRO, TRU** | Erfassung und Anzeige der Sendungsverfolgung (F-6); TRK aus W5 hält die Tabelle und die Übernahme |
+| unabhängig, vor dem Stichtag | TRB | unverändert |
+
+**Grundsatz für jeden Auftrag ab W6 (Auftraggeber 15.12.2026):** XS:Lager ist eine Kopie von XS:Dispo und trägt viele
+Tabellen und Funktionen, die es nicht nutzt. Gebaut wird nur, was XS:Lager nachweislich nutzt (Fundstelle in den
+Entwürfen, im Gerät, im Portal oder in den Daten von `wms-check`); ein Paket nennt für jede Maske, Liste und Route die
+Fundstelle. Was ohne Fundstelle bleibt, entfällt und kommt ins Register (C-097).
 
 ---
 

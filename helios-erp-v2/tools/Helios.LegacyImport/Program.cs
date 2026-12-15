@@ -57,6 +57,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
     Console.WriteLine("  invoices zusätzlich: [--from-year <jahr, Vorgabe 2020>] [--rebuild] [--advance-accounts <konto,konto>] [--orphan-details <datei.csv>] (je Periode ohne Position: Ergebnis, Zeile, Grund)");
     Console.WriteLine("  rent-period-check zusätzlich: [--details <datei.csv>] (je Periode und je Position, nur Schlüssel, Daten und Mengen)");
     Console.WriteLine("  warehouse-movements zusätzlich: [--from-year <jahr, Vorgabe 2020>]");
+    Console.WriteLine("  Helios.LegacyImport wms-clients|wms-items|wms-pictures|wms-locations|wms-stock|serial-numbers|wms-serials|wms-orders|wms-pricing|wms-history|wms-check --dir <ordner> --tenant <guid> [--department-number <nr, 301>] [--branch-number <nr, 3>] [--from-year <jahr, 2020>] [--create-missing] [--with-lines] [--settings <json>] [--report [<json>]] [--dry-run]");
     return 1;
 }
 
@@ -128,6 +129,18 @@ var tableImports = new Dictionary<string, (string ReportFile, Func<IServiceProvi
     [WarehouseMovementImport.Command] = ("warehouse-movements-report.json", (sp, dir, tenant, dry, rep, ct) => WarehouseMovementImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
     [WarehouseInventoryImport.Command] = ("warehouse-inventories-report.json", WarehouseInventoryImport.RunAsync),
     [CustomerGoodsImport.Command] = ("customer-goods-report.json", CustomerGoodsImport.RunAsync),
+    // WMS-Welle W5 (WU): Übernahme aus dem alten WMS, Reihenfolge nach Entwurf 7.
+    [WmsClientImport.Command] = ("wms-clients-report.json", (sp, dir, tenant, dry, rep, ct) => WmsClientImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
+    [WmsItemImport.Command] = ("wms-items-report.json", WmsItemImport.RunAsync),
+    [WmsPictureImport.Command] = ("wms-pictures-report.json", WmsPictureImport.RunAsync),
+    [WmsLocationImport.Command] = ("wms-locations-report.json", (sp, dir, tenant, dry, rep, ct) => WmsLocationImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
+    [WmsStockImport.Command] = ("wms-stock-report.json", WmsStockImport.RunAsync),
+    [SerialNumberImport.Command] = ("serial-numbers-report.json", (sp, dir, tenant, dry, rep, ct) => SerialNumberImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
+    [WmsSerialImport.Command] = ("wms-serials-report.json", WmsSerialImport.RunAsync),
+    [WmsOrderImport.Command] = ("wms-orders-report.json", (sp, dir, tenant, dry, rep, ct) => WmsOrderImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
+    [WmsPricingImport.Command] = ("wms-pricing-report.json", WmsPricingImport.RunAsync),
+    [WmsHistoryImport.Command] = ("wms-history-report.json", (sp, dir, tenant, dry, rep, ct) => WmsHistoryImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
+    [WmsCheck.Command] = ("wms-check-report.json", WmsCheck.RunAsync),
 };
 
 var command = args[0];

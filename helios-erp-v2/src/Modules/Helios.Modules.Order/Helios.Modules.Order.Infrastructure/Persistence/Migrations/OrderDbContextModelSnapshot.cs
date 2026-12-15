@@ -2614,6 +2614,82 @@ namespace Helios.Modules.Order.Infrastructure.Persistence.Migrations
                     b.ToTable("order_warehouse_deliveries", "orders");
                 });
 
+            modelBuilder.Entity("Helios.Modules.Order.Domain.Wms.OrderWarehouseRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_order_warehouse_requests");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_order_warehouse_requests_order_id");
+
+                    b.HasIndex("TaskId")
+                        .HasDatabaseName("ix_order_warehouse_requests_task_id");
+
+                    b.HasIndex("TenantId", "RequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_order_warehouse_requests_tenant_id_request_id");
+
+                    b.ToTable("order_warehouse_requests", "orders");
+                });
+
             modelBuilder.Entity("Helios.Modules.Order.Infrastructure.Persistence.Orders.OrderNumberCounter", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -2863,6 +2939,23 @@ namespace Helios.Modules.Order.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_order_warehouse_deliveries_order_positions_position_id");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Order.Domain.Wms.OrderWarehouseRequest", b =>
+                {
+                    b.HasOne("Helios.Modules.Order.Domain.Orders.OrderEntry", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_warehouse_requests_orders_order_id");
+
+                    b.HasOne("Helios.Modules.Order.Domain.Orders.OrderTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_warehouse_requests_order_tasks_task_id");
                 });
 
             modelBuilder.Entity("Helios.Modules.Order.Domain.Feedback.OrderTaskReport", b =>

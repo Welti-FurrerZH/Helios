@@ -104,6 +104,18 @@ public sealed class User : GlobalEntity<UserId>
     /// <summary>Der Benutzer muss nach der Anmeldung zuerst ein eigenes Passwort setzen.</summary>
     public bool MustChangePassword { get; private set; }
 
+    /// <summary>
+    /// Einweg-Hash der PIN für die Anmeldung an Handgeräten (Personal-Nr. und PIN, C-095);
+    /// <c>null</c>, solange keine PIN gesetzt ist.
+    /// </summary>
+    public string? DevicePinHash { get; private set; }
+
+    /// <summary>Zeitpunkt, zu dem die PIN zuletzt gesetzt wurde.</summary>
+    public DateTimeOffset? DevicePinSetAt { get; private set; }
+
+    /// <summary>Die PIN ist eine Start-PIN: der Benutzer muss sie bei der ersten Anmeldung am Gerät ersetzen.</summary>
+    public bool DevicePinMustChange { get; private set; }
+
     /// <summary>Fehlversuche in Folge seit der letzten erfolgreichen Anmeldung.</summary>
     public int FailedSignInCount { get; private set; }
 
@@ -169,6 +181,8 @@ public sealed class User : GlobalEntity<UserId>
     public UserFlags Flags => new(IsFieldStaff, CanTransferOrders, IsMiddleman, CanLockCustomers, CanEditInvoiceValueDate);
 
     public bool HasPassword => !string.IsNullOrEmpty(PasswordHash);
+
+    public bool HasDevicePin => !string.IsNullOrEmpty(DevicePinHash);
 
     /// <summary>Vor- und Nachname, ersatzweise der Anmeldename.</summary>
     public string DisplayName
@@ -346,6 +360,67 @@ public sealed class User : GlobalEntity<UserId>
     public void RegisterSuccessfulSignIn(DateTimeOffset now)
     {
         if (!MaySignIn(now))
+        {
+            throw new BusinessRuleViolationException(
+                "systemadmin.user.sign_in_not_allowed",
+                "Dieser Benutzer darf sich nicht anmelden.");
+        }
+
+        FailedSignInCount = 0;
+        LockoutEnd = null;
+        LastSignInAt = now;
+    }
+
+    /// <summary>Setzt den Hash einer neuen PIN für die Anmeldung an Handgeräten.</summary>
+    /// <param name="pinHash">Der fertige Hash; die PIN selbst erreicht die Domäne nie.</param>
+    /// <param name="mustChange">Start-PIN: der Benutzer muss sie bei der ersten Anmeldung am Gerät ersetzen.</param>
+    /// <param name="now">Zeitpunkt der Änderung.</param>
+    public void SetDevicePin(string pinHash, bool mustChange, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(pinHash))
+        {
+            throw new ArgumentException("Der PIN-Hash darf nicht leer sein.", nameof(pinHash));
+        }
+
+        DevicePinHash = pinHash;
+        DevicePinSetAt = now;
+        DevicePinMustChange = mustChange;
+    }
+
+    /// <summary>Ersetzt den Hash durch einen neu berechneten derselben PIN (stärkere Parameter).</summary>
+    public void UpgradeDevicePinHash(string pinHash)
+    {
+        if (string.IsNullOrWhiteSpace(pinHash))
+        {
+            throw new ArgumentException("Der PIN-Hash darf nicht leer sein.", nameof(pinHash));
+        }
+
+        DevicePinHash = pinHash;
+    }
+
+    /// <summary>Entfernt die PIN: der Benutzer kann sich an keinem Handgerät mehr anmelden.</summary>
+    public void ClearDevicePin()
+    {
+        DevicePinHash = null;
+        DevicePinSetAt = null;
+        DevicePinMustChange = false;
+    }
+
+    /// <summary>Die Start-PIN ist älter als <paramref name="startPinValidity"/> und gilt nicht mehr (WR-S02).</summary>
+    public bool IsStartPinExpired(DateTimeOffset now, TimeSpan startPinValidity) =>
+        DevicePinMustChange && DevicePinSetAt is { } setAt && now - setAt > startPinValidity;
+
+    /// <summary>
+    /// Der Benutzer darf sich grundsätzlich mit PIN anmelden (die PIN ist damit noch nicht geprüft):
+    /// nicht gelöscht, nicht gesperrt, PIN gesetzt, keine Sperre nach Fehlversuchen, Start-PIN nicht abgelaufen.
+    /// </summary>
+    public bool MaySignInWithPin(DateTimeOffset now, TimeSpan startPinValidity) =>
+        !IsDeleted && !IsLocked && HasDevicePin && !IsLockedOut(now) && !IsStartPinExpired(now, startPinValidity);
+
+    /// <summary>Vermerkt eine erfolgreiche Anmeldung mit PIN; die Fehlversuche zählen wieder von vorn.</summary>
+    public void RegisterSuccessfulDeviceSignIn(DateTimeOffset now, TimeSpan startPinValidity)
+    {
+        if (!MaySignInWithPin(now, startPinValidity))
         {
             throw new BusinessRuleViolationException(
                 "systemadmin.user.sign_in_not_allowed",

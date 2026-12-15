@@ -1,4 +1,5 @@
 using Helios.Modules.SystemAdmin.Domain.Identity;
+using Helios.Modules.SystemAdmin.Domain.Identity.Devices;
 using Helios.Shared.Domain.Primitives;
 using Helios.Shared.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -44,11 +45,15 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // Der Hash trägt Verfahren, Parameter und Salz in sich; seine Länge ist nicht begrenzt.
         builder.Property(user => user.PasswordHash).IsRequired(false);
 
+        // PIN für Handgeräte (C-095): nur der Hash, wie beim Passwort.
+        builder.Property(user => user.DevicePinHash).IsRequired(false);
+
         builder.Property(user => user.CreatedBy).HasMaxLength(100).IsRequired();
         builder.Property(user => user.ModifiedBy).HasMaxLength(100);
         builder.Property(user => user.DeletedBy).HasMaxLength(100);
 
         builder.Ignore(user => user.HasPassword);
+        builder.Ignore(user => user.HasDevicePin);
         builder.Ignore(user => user.DisplayName);
         builder.Ignore(user => user.Flags);
         builder.Ignore(user => user.DomainEvents);
@@ -67,6 +72,13 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .IsRequired()
             .OnDelete(DeleteBehavior.Restrict);
 
+        // Ein Handgerät nennt den Benutzer, der sich zuletzt angemeldet hat.
+        builder.HasMany<SignInDevice>()
+            .WithOne()
+            .HasForeignKey(device => device.LastUserId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
+
         // Ein Anmeldename kommt unter den nicht gelöschten Benutzern nur einmal vor.
         builder.HasIndex(user => user.NormalizedUserName)
             .IsUnique()
@@ -76,5 +88,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(user => user.LegacyId)
             .IsUnique()
             .HasFilter("legacy_id IS NOT NULL");
+
+        // Anmeldung am Handgerät: der Benutzer wird über die Personal-Nr. gefunden (WR-S01).
+        builder.HasIndex(user => user.AbacusNumber)
+            .HasFilter("abacus_number IS NOT NULL");
     }
 }
