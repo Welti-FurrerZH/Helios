@@ -1,11 +1,27 @@
-# Offene Fragen an den Auftraggeber (Stand 15.12.2026)
+# Fragen an den Auftraggeber (gestellt und beantwortet am 15.12.2026)
 
 Gesammelt aus dem Register (`abweichungen-vom-original.md`, Abschnitt C), der WMS-Gliederung
-(`geschaeft/wms-gliederung.md` § 8) und dem Prüfbericht der Mietperioden. Jede Frage hat eine **vorläufige Annahme**,
-und so ist Helios heute gebaut. Keine Frage hält den Bau auf.
+(`geschaeft/wms-gliederung.md` § 8) und dem Prüfbericht der Mietperioden. Jede Frage hatte eine **vorläufige Annahme**,
+nach der Helios gebaut war.
 
-**So antworten:** Es genügt die Nummer und «wie Annahme» oder die abweichende Antwort, zum Beispiel
-«1–6 wie Annahme, ausser 3: nachfakturieren». Alles, was nicht beantwortet ist, bleibt bei der Annahme.
+## Antworten vom 15.12.2026 (Register C-096 und C-097)
+
+Alle 56 Fragen sind beantwortet. **Wie die Annahme:** 1, 2, 5, 6, 9 bis 12, 14 bis 18, 20 bis 26, 28 bis 51 und
+53 bis 56; die Frage 7 (a, b) bleibt offen beim Fachbereich, Helios zeigt beide Palettenzahlen. **Anders als die
+Annahme** (mit Folge):
+
+| Nr. | Antwort | Folge |
+|---|---|---|
+| 3 | Serienläufe vom Januar 2026: **nachfakturieren**. | Der Fachbereich stellt die Differenz in Rechnung, am einfachsten noch im Altsystem vor dem Stichtag (in Helios sperrt «fakturiert bis» die Perioden); Liste der Positionen und Beträge mit den Fachlisten. |
+| 4 | Mehrdeutige verwaiste Perioden: **paaren**. | Die Übernahme der Rechnungen paart sie über gleichwertige Zeilen (Nachzug der Übernahme). |
+| 7 c | Umgelagertes Stück in «Paletten (Lagerjournal)» **nur am neuen Fach** zählen. | Einstellung `Helios:Warehouse:Wms:JournalPalletsRelocationAtBothBins` = `true` ab dem Stichtag für alle Lagerkunden. |
+| 8 | Abweichungen Bestand gegen Seriennummern: **im Zweifel gilt der Bestand**. | Der Fachbereich klärt die Liste weiterhin zuerst; der Abgleich des Administrators richtet den Rest nach dem Bestand statt nach den Seriennummern (Nachzug WMS-Kern in W6). |
+| 13 | Erfassung der Sendungsverfolgung am Stichtag: **nicht nötig**. | Die Tracking-Pakete der Welle W7 (TRE, TRA, TRO, TRU) rücken hinter den Stichtag; die Grundlage TRK aus W5 bleibt. |
+| 19 | **Eigener Bereich «WMS»** im Menü, Aussehen wie XS:Lager; nur Funktionen und Tabellen bauen, die XS:Lager wirklich nutzt (XS:Lager ist eine Kopie von XS:Dispo mit vielen ungenutzten Teilen). | Eigenes Menü «WMS» (Paket OW, W6); im Code bleibt das WMS beim Lager, weil es Lagerorte, Bestände, Journal und Buchungen teilt (Rückfrage 15.12.2026: eigener Bereich, kein eigenes Code-Modul). |
+| 27 | Absender der Mails: **persönliche Adresse** des Sachbearbeiters (auch für die Nachfass-Mail). | Einstellungen auf «senden als Sachbearbeiter»; das Mailkonto des Servers braucht in Exchange das Recht «Senden als» (Informatik). |
+| 52 | **Keine eigene Maske** für Hersteller. | Wie im Original: Hersteller pflegt das Kundenportal (und die Übernahme); am Kundenartikel bleiben sie wählbar. |
+
+**So antworten (für künftige Fragen):** Es genügt die Nummer und «wie Annahme» oder die abweichende Antwort.
 
 Übersicht:
 

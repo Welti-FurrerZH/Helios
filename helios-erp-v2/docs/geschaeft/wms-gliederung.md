@@ -786,6 +786,16 @@ Teil 2 (Kopf, 4.8, 4.9, 5.8, 8.6), Teil 3 (Kopf, nur Verweise); Teil 4 und Teil 
 Annahme» und sind nicht geändert. Aus den zwei anders entschiedenen Fragen folgen **zwei neue Fragen der Gruppe B**
 (Q-WK-7, Q-WK-8) und eine Ergänzung von F-WM-4; damit sind es 49 Einträge und 38 Fragen, davon 27 offen.
 
+**Stand 15.12.2026 (Register C-097).** Alle Fragen der Gruppen B und C sind beantwortet, alle wie die Annahme ausser:
+Q-WK-7 (c) ein umgelagertes Stück zählt in «Paletten (Lagerjournal)» nur am neuen Fach (`JournalPalletsRelocationAtBothBins`
+= `true` ab dem Stichtag; (a) bleibt beim Fachbereich, Helios zeigt beide Zahlen); Q-WK-8 im Zweifel gilt der **Bestand**
+(der Abgleich des Administrators richtet den Rest nach dem Bestand statt nach den Seriennummern; Nachzug des Kerns in W6,
+bis dahin gilt WR-97 wie beschrieben); F-6 die Erfassung der Sendungsverfolgung ist am Stichtag nicht nötig (TRE, TRA,
+TRO, TRU nach dem Stichtag; TRK bleibt in W5); F-WM-7 eigenes Menü «WMS» mit dem gewohnten Aussehen von XS:Lager (OW,
+W6), im Code weiter Bereich `Wms` des Moduls Lager; F-WM-9 keine Maske für Hersteller (wie im Original pflegt sie das
+Kundenportal; OM baut sie nicht). Grundsatz des Auftraggebers: nur Funktionen und Tabellen bauen, die XS:Lager wirklich
+nutzt. Die Spalte «Vorläufige Annahme» der Tabelle gilt damit als Antwort, wo oben nichts anderes steht.
+
 | Nr. | Gr. | Frage | Vorläufige Annahme | Teil | auch |
 |---|---|---|---|---|---|
 | F-1 | A | **Portal-Frontend:** Wer betreibt die Portal-Oberfläche der Lagerkunden (Firma, Quellcode), muss sie am Stichtag unverändert weiterlaufen, und gibt es daneben einen «Webshop»? | **Entschieden 08.12.2026:** wie Annahme. Variante A: neue, gesicherte Schnittstelle; Helios baut eine eigene Portal-Oberfläche (WP5) | 4 | Teil 4 F-1 |
