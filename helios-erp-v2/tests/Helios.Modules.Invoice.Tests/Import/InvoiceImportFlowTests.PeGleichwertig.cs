@@ -84,7 +84,181 @@ public sealed partial class InvoiceImportFlowTests
             .And.NotBe(InvoiceLegacyOrphanPeriods.Reason(InvoiceLegacyOrphanOutcome.SupersededByOrphan));
     }
 
+    [Fact]
+    public void PE_Gleichwertig_Regel_Zeilen_verschiedener_Auftragspositionen_oder_Etappen_sind_nicht_gleichwertig()
+    {
+        var lines = new[]
+        {
+            // Auftrag 700, Positionen 7001 und 7002 mit gleichem Artikel, Zeitraum, Menge und Preis.
+            PeLine(1, item: 53, order: 700, from: "2025-03-01", to: "2025-03-31", price: 10m, orderPosition: 7001),
+            PeLine(2, item: 53, order: 700, from: "2025-03-01", to: "2025-03-31", price: 10m, orderPosition: 7002),
+            PeLine(3, item: 54, order: 700, from: "2025-03-01", to: "2025-03-31", task: 801),
+            PeLine(4, item: 54, order: 700, from: "2025-03-01", to: "2025-03-31", task: 802),
+            PeLine(5, item: 55, order: 700, from: "2025-03-01", to: "2025-03-31", orderPosition: 7005),
+            PeLine(6, item: 55, order: 700, from: "2025-03-01", to: "2025-03-31", orderPosition: 7005),
+        };
+        var orphans = new[]
+        {
+            // 100 gehört zu 7001, 99 zu 7002; der Export der Perioden sagt das nicht: der Reihe nach wäre über Kreuz.
+            PeOrphan(100, item: 53, order: 700, from: "2025-03-01", to: "2025-03-31", rentAccount: 880),
+            PeOrphan(99, item: 53, order: 700, from: "2025-03-01", to: "2025-03-31", rentAccount: 881),
+            PeOrphan(110, item: 54, order: 700, from: "2025-03-01", to: "2025-03-31", rentAccount: 882),
+            PeOrphan(120, item: 55, order: 700, from: "2025-03-01", to: "2025-03-31", rentAccount: 883),
+        };
+
+        Match(lines, orphans).Should().Equal(
+            new InvoiceLegacyOrphanMatch(99, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
+            new InvoiceLegacyOrphanMatch(100, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
+            new InvoiceLegacyOrphanMatch(110, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
+            new InvoiceLegacyOrphanMatch(120, InvoiceLegacyOrphanOutcome.Assigned, 5));
+        InvoiceLegacyOrphanPeriods.IsSameLine(lines[0], lines[1]).Should().BeFalse();
+        InvoiceLegacyOrphanPeriods.IsSameLine(lines[2], lines[3]).Should().BeFalse();
+        InvoiceLegacyOrphanPeriods.IsSameLine(lines[4], lines[5]).Should().BeTrue();
+    }
+
+    [Fact]
+    public void PE_Gleichwertig_Regel_Eine_aeltere_Periode_einer_gepaarten_Mietkonto_Position_auf_die_keine_Zeile_passt_ist_ueberholt()
+    {
+        var lines = new[]
+        {
+            PeLine(1, item: 53, from: "2025-03-01", to: "2025-03-31"),
+            PeLine(2, item: 53, from: "2025-03-01", to: "2025-03-31"),
+            PeLine(3, item: 54, from: "2025-03-01", to: "2025-03-31"),
+            PeLine(4, item: 54, from: "2025-03-01", to: "2025-03-31"),
+            PeLine(5, item: 54, from: "2025-04-01", to: "2025-04-30"),
+            PeLine(6, item: 54, from: "2025-04-01", to: "2025-04-30"),
+        };
+        var orphans = new[]
+        {
+            PeOrphan(50, item: 53, from: "2025-02-01", to: "2025-02-28", rentAccount: 880), // Vorgängerin von 51
+            PeOrphan(51, item: 53, from: "2025-03-01", to: "2025-03-31", rentAccount: 880),
+            PeOrphan(60, item: 53, from: "2025-02-01", to: "2025-02-28", rentAccount: 881), // Position nicht gepaart
+
+            // Position 890 kam an zwei Zeilen (März und April): Wessen Vorgängerin 72 ist, bleibt offen.
+            PeOrphan(70, item: 54, from: "2025-03-01", to: "2025-03-31", rentAccount: 890),
+            PeOrphan(71, item: 54, from: "2025-04-01", to: "2025-04-30", rentAccount: 890),
+            PeOrphan(72, item: 54, from: "2025-02-01", to: "2025-02-28", rentAccount: 890),
+        };
+
+        Match(lines, orphans).Should().Equal(
+            new InvoiceLegacyOrphanMatch(50, InvoiceLegacyOrphanOutcome.SupersededByOrphan, 1),
+            new InvoiceLegacyOrphanMatch(51, InvoiceLegacyOrphanOutcome.Assigned, 1),
+            new InvoiceLegacyOrphanMatch(60, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
+            new InvoiceLegacyOrphanMatch(70, InvoiceLegacyOrphanOutcome.Assigned, 3),
+            new InvoiceLegacyOrphanMatch(71, InvoiceLegacyOrphanOutcome.Assigned, 5),
+            new InvoiceLegacyOrphanMatch(72, InvoiceLegacyOrphanOutcome.Ambiguous, 0));
+    }
+
+    [Fact]
+    public void PE_Gleichwertig_Regel_Uhrzeiten_in_von_und_bis_zaehlen_nicht()
+    {
+        var lines = new[]
+        {
+            PeLine(1, item: 52, from: "2025-11-16 00:00:00", to: "2025-11-30 00:00:00", quantity: 2m),
+            PeLine(2, item: 53, from: "2025-03-01 07:00:00", to: "2025-03-31 18:00:00"),
+            PeLine(3, item: 53, from: "2025-03-01", to: "2025-03-31"),
+        };
+        var orphans = new[]
+        {
+            PeOrphan(10, item: 52, from: "2025-11-16 08:15:00", to: "2025-11-30 17:45:00", quantity: 2m, rentAccount: 880),
+            PeOrphan(11, item: 52, from: "2025-11-16", to: "2025-11-30", quantity: 2m, rentAccount: 880),
+            PeOrphan(20, item: 53, from: "2025-03-01 12:00:00", to: "2025-03-31 12:00:00", rentAccount: 881),
+        };
+
+        Match(lines, orphans).Should().Equal(
+            new InvoiceLegacyOrphanMatch(10, InvoiceLegacyOrphanOutcome.Duplicate, 1),
+            new InvoiceLegacyOrphanMatch(11, InvoiceLegacyOrphanOutcome.Assigned, 1),
+            new InvoiceLegacyOrphanMatch(20, InvoiceLegacyOrphanOutcome.Assigned, 2));
+    }
+
+    [Fact]
+    public void PE_Gleichwertig_Regel_Traegt_eine_Zeile_der_Gruppe_eine_eigene_Periode_derselben_Mietkonto_Position_bleibt_es_mehrdeutig()
+    {
+        var lines = new[] { PeLine(1, item: 53, from: "2025-03-01", to: "2025-03-31"), PeLine(2, item: 53, from: "2025-03-01", to: "2025-03-31") };
+        var orphans = new[] { PeOrphan(10, item: 53, from: "2025-03-01", to: "2025-03-31", rentAccount: 880) };
+
+        // Die Zeilen sind nicht gleichwertig (Zeile 1 trägt die Position schon); ob 10 die Vorgängerin dieser Periode ist
+        // oder zu Zeile 2 gehört, sagt der Export nicht.
+        var own = new[] { PeOrphan(90, item: 53, from: "2025-03-01", to: "2025-03-31", rentAccount: 880) };
+        InvoiceLegacyOrphanPeriods.Match(lines, orphans, lineId => lineId == 1 ? own : [])
+            .Should().Equal(new InvoiceLegacyOrphanMatch(10, InvoiceLegacyOrphanOutcome.Ambiguous, 0));
+    }
+
+    [Fact]
+    public void PE_Gleichwertig_Regel_Perioden_ohne_Mietkonto_Position_zaehlen_als_eigene_Einheiten()
+    {
+        var lines = new[] { PeLine(1, item: 53, from: "2025-03-01", to: "2025-03-31"), PeLine(2, item: 53, from: "2025-03-01", to: "2025-03-31") };
+        var orphans = new[]
+        {
+            PeOrphan(10, item: 53, from: "2025-03-01", to: "2025-03-31", rentAccount: 880),
+            PeOrphan(11, item: 53, from: "2025-03-01", to: "2025-03-31", rentAccount: 0),
+            PeOrphan(12, item: 53, from: "2025-03-01", to: "2025-03-31", rentAccount: 0),
+        };
+
+        // Drei Einheiten auf zwei Zeilen, nur wegen der beiden ohne Mietkonto-Position: mehrdeutig.
+        Match(lines, orphans).Should().Equal(
+            new InvoiceLegacyOrphanMatch(10, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
+            new InvoiceLegacyOrphanMatch(11, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
+            new InvoiceLegacyOrphanMatch(12, InvoiceLegacyOrphanOutcome.Ambiguous, 0));
+    }
+
     // ----- Ablauf -----
+
+    [Fact]
+    public async Task PE_Gleichwertig_Regel_6_im_Ablauf_Doppel_und_Vorgaengerinnen_sperren_nicht_und_eine_alte_Rechnung_wird_einmal_neu_aufgebaut()
+    {
+        IReadOnlyList<InvoiceLegacyOrphanDetail> details = [];
+        var first = await RunPeAsync(periodRows: PeriodRowsWithSameLines(), lineRows: LineRowsWithSameLines(), inspect: flow => details = [.. flow.OrphanDetails]);
+
+        var draft = PeriodKeys(first.Invoices.Single(invoice => invoice.LegacyId == 60));
+        draft[605].Should().Equal(6021);
+        draft[606].Should().BeEmpty();
+        PeriodKeys(first.Invoices.Single(invoice => invoice.LegacyId == 61)).Should().BeEquivalentTo(new Dictionary<int, int[]>
+        {
+            [611] = [6103, 6104],
+            [612] = [6110],
+            [613] = [6112],
+        });
+
+        var report = first.Report;
+        report.Issues.Should().Contain(
+            $"8 × {InvoiceImportFlow.OrphanReassigned} (intInvoiceItemPeriodID → intInvoiceDID: 6001 → 602, 6003 → 603, 6007 → 603, 6021 → 605, 6103 → 611, 6104 → 611, 6110 → 612, 6112 → 613).");
+        report.Issues.Should().Contain(NotTaken(InvoiceLegacyOrphanOutcome.Duplicate, "6020, 6111"));
+        report.Counts[InvoiceImportFlow.OrphanNotTakenCount + InvoiceLegacyOrphanPeriods.Reason(InvoiceLegacyOrphanOutcome.SupersededByOrphan)].Should().Be(4);
+        var rows = InvoiceLegacyOrphanPeriods.DetailsText(details).Split('\n');
+        rows.Should().Contain("6022;60;920;52;Entwurf;nicht übernommen;605;" + InvoiceLegacyOrphanPeriods.Reason(InvoiceLegacyOrphanOutcome.SupersededByOrphan));
+        rows.Should().Contain("6113;61;910;51;verbucht;nicht übernommen;612;" + InvoiceLegacyOrphanPeriods.Reason(InvoiceLegacyOrphanOutcome.SupersededByOrphan));
+
+        // Weder das Doppel 6020 noch die Vorgängerin 6022 des Entwurfs gelten als nicht gesperrt; 6111 und 6113 der
+        // verbuchten Rechnung zählen nicht als verbucht ohne Zeile.
+        report.Issues.Should().Contain($"2 × {InvoiceImportFlow.DraftOrphanNotLocked} (intInvoiceItemPeriodID: 6002, 6006).");
+        report.Counts[InvoiceImportFlow.BookedOrphanSpans].Should().Be(1);
+        report.Counts[InvoiceImportFlow.DraftPeriods].Should().Be(5);
+
+        // Eine Rechnung aus einem Lauf nach alter Regel (6110 und 6112 waren mehrdeutig) wird einmal neu aufgebaut ...
+        var second = await RunPeAsync(
+            existing: first.Invoices,
+            dryRun: false,
+            periodRows: PeriodRowsWithSameLines(),
+            lineRows: LineRowsWithSameLines(),
+            adjustPeriods: (invoice, ids) => Change(invoice, 61, () => ids.ExceptWith([6110, 6112])));
+
+        second.Report.Updated.Should().Be(1);
+        second.Report.Counts[InvoiceImportFlow.PeriodsRebuild].Should().Be(1);
+        var rebuilt = second.Invoices.Should().ContainSingle().Subject;
+        rebuilt.LegacyId.Should().Be(61);
+        PeriodKeys(rebuilt).Should().BeEquivalentTo(PeriodKeys(first.Invoices.Single(invoice => invoice.LegacyId == 61)));
+
+        // ... und bleibt danach unverändert.
+        var current = first.Invoices.Where(invoice => invoice.LegacyId != 61).Append(rebuilt).ToList();
+        var third = await RunPeAsync(existing: current, dryRun: false, periodRows: PeriodRowsWithSameLines(), lineRows: LineRowsWithSameLines());
+
+        third.Invoices.Should().BeEmpty();
+        third.Report.Unchanged.Should().Be(3);
+        third.Report.Counts.Should().NotContainKey(InvoiceImportFlow.PeriodsRebuild);
+        third.Report.Counts[InvoiceImportFlow.OrphanKept].Should().Be(8);
+        OrphanIssues(third.Report).Should().Equal(OrphanIssues(report));
+    }
 
     [Fact]
     public async Task PE_Gleichwertig_Doppel_kommen_nicht_an_die_Zeile_zaehlen_weder_als_nicht_gesperrt_noch_als_verbucht_und_bleiben_im_zweiten_Lauf_gleich()
@@ -142,6 +316,45 @@ public sealed partial class InvoiceImportFlowTests
             ("IsLastInvoice", 1)),
         PeOrphanRow(6107, 61, item: 52, order: 0, quantity: "1.00", rentAccount: 902, from: "2025-10-01 00:00:00", to: "2025-10-31 00:00:00"),
         PeOrphanRow(6108, 61, item: 52, order: 0, quantity: "1.00", rentAccount: 902, from: "2025-10-01 00:00:00", to: "2025-10-31 00:00:00"),
+    ];
+
+    /// <summary>
+    /// <see cref="PeLineRows"/> mit zwei gleichwertigen Zeilen je Rechnung: 605 und 606 am Entwurf 60 (Artikel 52, Auftrag
+    /// 700, November, Menge 1), 612 und 613 an der verbuchten Rechnung 61 (Artikel 51, November, Menge 1).
+    /// </summary>
+    private static List<Dictionary<string, object?>> LineRowsWithSameLines()
+    {
+        var rows = PeLineRows();
+        rows.InsertRange(
+            rows.FindIndex(row => (int)row["intInvoiceDID"]! == 611),
+            [
+                Dated(LineRow(605, 60, item: 52, order: 700, factor: "1.00", isRent: true), "2025-11-01 00:00:00", "2025-11-30 00:00:00"),
+                Dated(LineRow(606, 60, item: 52, order: 700, factor: "1.00", isRent: true), "2025-11-01 00:00:00", "2025-11-30 00:00:00"),
+            ]);
+        rows.InsertRange(
+            rows.FindIndex(row => (int)row["intInvoiceDID"]! == 621),
+            [
+                Dated(LineRow(612, 61, item: 51, factor: "1.00", isRent: true), "2025-11-01 00:00:00", "2025-11-30 00:00:00"),
+                Dated(LineRow(613, 61, item: 51, factor: "1.00", isRent: true), "2025-11-01 00:00:00", "2025-11-30 00:00:00"),
+            ]);
+        return rows;
+    }
+
+    /// <summary>
+    /// <see cref="PePeriodRows"/> mit verwaisten Perioden für die gleichwertigen Zeilen (<see cref="LineRowsWithSameLines"/>):
+    /// am Entwurf 6020 und 6021 gleich (Position 920), 6022 deren Vorgängerin im Oktober; an der verbuchten Rechnung 6110
+    /// (Position 910) und 6111 und 6112 gleich (Position 911), 6113 die Vorgängerin von 6110 im Oktober.
+    /// </summary>
+    private static List<Dictionary<string, object?>> PeriodRowsWithSameLines() =>
+    [
+        .. PePeriodRows(),
+        PeOrphanRow(6020, 60, item: 52, order: 700, quantity: "1.00", rentAccount: 920),
+        PeOrphanRow(6021, 60, item: 52, order: 700, quantity: "1.00", rentAccount: 920),
+        PeOrphanRow(6022, 60, item: 52, order: 700, quantity: "1.00", rentAccount: 920, from: "2025-10-01 00:00:00", to: "2025-10-31 00:00:00"),
+        PeOrphanRow(6110, 61, item: 51, order: 0, quantity: "1.00", rentAccount: 910),
+        PeOrphanRow(6111, 61, item: 51, order: 0, quantity: "1.00", rentAccount: 911),
+        PeOrphanRow(6112, 61, item: 51, order: 0, quantity: "1.00", rentAccount: 911),
+        PeOrphanRow(6113, 61, item: 51, order: 0, quantity: "1.00", rentAccount: 910, from: "2025-10-01 00:00:00", to: "2025-10-31 00:00:00"),
     ];
 
     private static LegacyInvoiceLineRow[] SameOrphanLines() =>

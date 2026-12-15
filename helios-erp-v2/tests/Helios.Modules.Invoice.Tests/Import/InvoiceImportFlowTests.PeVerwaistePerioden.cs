@@ -280,7 +280,8 @@ public sealed partial class InvoiceImportFlowTests
     /// Wie <see cref="RunAsync"/>, mit den Perioden-Schlüsseln der bestehenden Rechnungen
     /// (<see cref="InvoiceImportFlow.LoadPeriodLegacyIds"/>); <paramref name="adjustPeriods"/> verändert sie je Rechnung (alter
     /// Schlüssel) wie ein früherer Lauf, <paramref name="rejected"/> nennt Rechnungen (alter Schlüssel), deren Beleg
-    /// <see cref="InvoiceImportFlow.CreateDocument"/> ablehnt.
+    /// <see cref="InvoiceImportFlow.CreateDocument"/> ablehnt. Ohne <paramref name="periodRows"/> bzw.
+    /// <paramref name="lineRows"/> gelten <see cref="PePeriodRows"/> und <see cref="PeLineRows"/>.
     /// </summary>
     private async Task<FlowRun> RunPeAsync(
         IReadOnlyList<InvoiceDocument>? existing = null,
@@ -289,10 +290,11 @@ public sealed partial class InvoiceImportFlowTests
         Action<int, HashSet<int>>? adjustPeriods = null,
         IReadOnlyCollection<int>? rejected = null,
         List<Dictionary<string, object?>>? periodRows = null,
-        Action<InvoiceImportFlow>? inspect = null)
+        Action<InvoiceImportFlow>? inspect = null,
+        List<Dictionary<string, object?>>? lineRows = null)
     {
         var invoicePath = Write("tblInvoice.json", PeInvoiceRows());
-        var linePath = Write("tblInvoiceDetail.json", PeLineRows());
+        var linePath = Write("tblInvoiceDetail.json", lineRows ?? PeLineRows());
         var periodPath = Write("tblInvoiceItemPeriod.json", periodRows ?? PePeriodRows());
 
         using var context = CreateContext();
@@ -434,12 +436,16 @@ public sealed partial class InvoiceImportFlowTests
         string? to = null,
         decimal quantity = 1m,
         bool isDeleted = false,
-        decimal price = 0m) => new()
+        decimal price = 0m,
+        int orderPosition = 0,
+        int task = 0) => new()
     {
         Id = id,
         InvoiceId = 1,
         ItemId = item,
         OrderId = order,
+        OrderPositionId = orderPosition,
+        TaskId = task,
         Quantity = quantity,
         UnitPrice = price,
         NetAmount = price * quantity,

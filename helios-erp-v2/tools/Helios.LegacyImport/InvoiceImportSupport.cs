@@ -619,7 +619,8 @@ public enum InvoiceLegacyOrphanOutcome
 
     /// <summary>
     /// Mehrere solche Zeilen, nicht genau eine trägt Zeitraum und Menge der Periode, und die Zeilen, die beides tragen,
-    /// lassen sich nicht nach Regel 6 paaren (<see cref="InvoiceLegacyOrphanPeriods"/>).
+    /// lassen sich nicht nach Regel 6 paaren bzw. trägt keine beides, und keine andere Periode derselben
+    /// Mietkonto-Position kam nach Regel 6 an genau eine dieser Zeilen (<see cref="InvoiceLegacyOrphanPeriods"/>).
     /// </summary>
     Ambiguous,
 
@@ -628,7 +629,9 @@ public enum InvoiceLegacyOrphanOutcome
 
     /// <summary>
     /// Mehrere verwaiste Perioden derselben Mietkonto-Position fielen auf dieselbe Zeile, und eine andere trägt als einzige
-    /// Zeitraum und Menge der Zeile (mit ihren gleichen, <see cref="InvoiceLegacyOrphanPeriods.IsSame"/>); diese ist ihre Vorgängerin.
+    /// Zeitraum und Menge der Zeile (mit ihren gleichen, <see cref="InvoiceLegacyOrphanPeriods.IsSame"/>); diese ist ihre
+    /// Vorgängerin. Ebenso (Regel 6): Keine der Zeilen trägt ihren Zeitraum und ihre Menge, und eine andere derselben
+    /// Mietkonto-Position kam gepaart an eine ihrer Zeilen.
     /// </summary>
     SupersededByOrphan,
 
@@ -715,15 +718,21 @@ public readonly record struct InvoiceLegacyOrphanMatch(int PeriodId, InvoiceLega
 /// </para>
 /// </item>
 /// <item>
-/// Tragen mehrere Zeilen Zeitraum und Menge der Periode (Regel 3) und sind sie gleichwertig (<see cref="IsSameLine"/>;
-/// keine trägt eine eigene Periode), ändert die Wahl der Zeile an Menge, Zeitraum und Betrag nichts (Entscheid C-096 (4)).
-/// Die verwaisten Perioden, die genau diese Zeilen treffen, bilden je Mietkonto-Position eine Einheit, wenn sie gleich
-/// sind (<see cref="IsSame"/>; sonst bleiben alle mehrdeutig), ohne Mietkonto-Position jede für sich. Gibt es höchstens so
-/// viele Einheiten wie Zeilen, kommt der Reihe nach je Einheit eine Zeile dran (Einheiten nach dem Schlüssel ihrer
-/// jüngsten, Zeilen nach ihrem Schlüssel, je aufsteigend): die jüngste der Einheit an die Zeile, die übrigen sind ihre
-/// Doppel (<see cref="InvoiceLegacyOrphanOutcome.Duplicate"/>). So trägt jede Zeile je Mietkonto-Position höchstens einen
+/// Tragen mehrere Zeilen Zeitraum und Menge der Periode (Regel 3) und sind sie gleichwertig (<see cref="IsSameLine"/>,
+/// auch dieselbe Auftragsposition und Etappe; keine trägt eine eigene Periode), ändert die Wahl der Zeile an Menge,
+/// Zeitraum, Betrag und Herkunft nichts (Entscheid C-096 (4)). Die verwaisten Perioden, die genau diese Zeilen treffen,
+/// bilden je Mietkonto-Position eine Einheit, wenn sie gleich sind (<see cref="IsSame"/>; sonst bleiben alle
+/// mehrdeutig), ohne Mietkonto-Position jede für sich. Gibt es höchstens so viele Einheiten wie Zeilen, kommt der Reihe
+/// nach je Einheit eine Zeile dran (Einheiten nach dem Schlüssel ihrer jüngsten, Zeilen nach ihrem Schlüssel, je
+/// aufsteigend): die jüngste der Einheit an die Zeile, die übrigen sind ihre Doppel
+/// (<see cref="InvoiceLegacyOrphanOutcome.Duplicate"/>). So trägt jede Zeile je Mietkonto-Position höchstens einen
 /// Zeitraum (Regel 5), und es kommt nur Zeit an eine Zeile, die sie mit Zeitraum und Menge verrechnet. Mit mehr Einheiten
-/// als Zeilen ist nicht bekannt, welche Mietkonto-Positionen eine Zeile zusammen verrechnete: mehrdeutig.
+/// als Zeilen ist nicht bekannt, welche Mietkonto-Positionen eine Zeile zusammen verrechnete: mehrdeutig. Die
+/// Auftragsposition der Mietkonto-Position steht nicht im Export der Perioden; Zeilen verschiedener Auftragspositionen
+/// oder Etappen gelten darum nie als gleichwertig. Eine verwaiste Periode derselben Mietkonto-Position, auf die keine ihrer
+/// Zeilen passt, ist wie nach Regel 5 die überholte Vorgängerin der gepaarten
+/// (<see cref="InvoiceLegacyOrphanOutcome.SupersededByOrphan"/>), wenn die Position an genau eine Zeile kam und diese
+/// unter ihren Kandidaten ist.
 /// </item>
 /// </list>
 /// Die Zuordnung hängt nur am Export, nicht an früheren Läufen, am Stichjahr oder an der Reihenfolge der Eingabe: Jeder
@@ -755,18 +764,37 @@ public static class InvoiceLegacyOrphanPeriods
         var byId = new Dictionary<int, LegacyInvoiceLinePeriodRow>();
         var results = new SortedDictionary<int, InvoiceLegacyOrphanMatch>();
         var tied = new List<(LegacyInvoiceLinePeriodRow Orphan, List<LegacyInvoiceLineRow> Lines)>();
+        var unfit = new List<(LegacyInvoiceLinePeriodRow Orphan, List<LegacyInvoiceLineRow> Candidates)>();
         foreach (var orphan in orphans.OrderBy(period => period.Id))
         {
             byId[orphan.Id] = orphan;
-            var (match, fitting) = MatchOne(active, orphan, linkedPeriods);
+            var (match, candidates, fitting) = MatchOne(active, orphan, linkedPeriods);
             results[orphan.Id] = match;
-            if (match.Outcome == InvoiceLegacyOrphanOutcome.Ambiguous && fitting.Count > 1)
+            if (match.Outcome == InvoiceLegacyOrphanOutcome.Ambiguous)
             {
-                tied.Add((orphan, fitting));
+                if (fitting.Count > 1)
+                {
+                    tied.Add((orphan, fitting));
+                }
+                else if (fitting.Count == 0)
+                {
+                    unfit.Add((orphan, candidates));
+                }
             }
         }
 
-        PairSameLines(tied, linkedPeriods, results);
+        // Regel 6 und die Vorgängerinnen der gepaarten Mietkonto-Positionen, auf die keine Zeile passt.
+        var paired = PairSameLines(tied, linkedPeriods, results);
+        foreach (var (orphan, candidates) in unfit)
+        {
+            if (orphan.RentAccountLineId > 0
+                && paired.TryGetValue(orphan.RentAccountLineId, out var pairedLine)
+                && pairedLine > 0
+                && candidates.Exists(line => line.Id == pairedLine))
+            {
+                results[orphan.Id] = new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.SupersededByOrphan, pairedLine);
+            }
+        }
 
         // Je Zeile und Mietkonto-Position höchstens eine (Regel 5): die jüngste der gleichen, die als einzige Zeitraum und
         // Menge der Zeile tragen, oder die jüngste, wenn alle gleich sind.
@@ -827,9 +855,12 @@ public static class InvoiceLegacyOrphanPeriods
     }
 
     /// <summary>
-    /// Die beiden Zeilen sind gleichwertig (Regel 6, Entscheid C-096 (4)): derselbe Artikel und Auftrag, «von» und «bis»
-    /// als Datum gleich, dieselbe Menge, derselbe Faktor, Preis und Rabatt, derselbe Netto- und Bruttobetrag und dieselbe
-    /// Angabe «Abschlussrechnung». Welche eine Periode trägt, ändert an Menge, Zeitraum und Betrag nichts.
+    /// Die beiden Zeilen sind gleichwertig (Regel 6, Entscheid C-096 (4)): derselbe Artikel und Auftrag, dieselbe
+    /// Auftragsposition (<c>intOrderDID</c>), Rückmeldung, Etappe und Etappennummer, «von» und «bis» als Datum gleich,
+    /// dieselbe Menge, derselbe Faktor, Preis und Rabatt, derselbe Netto- und Bruttobetrag und dieselbe Angabe
+    /// «Abschlussrechnung». Welche eine Periode trägt, ändert an Menge, Zeitraum, Betrag und Herkunft nichts. Zeilen
+    /// verschiedener Auftragspositionen oder Etappen verrechnen verschiedene Mietkonto-Positionen; welche zu welcher gehört,
+    /// sagt der Export der Perioden nicht, darum sind sie nie gleichwertig.
     /// </summary>
     public static bool IsSameLine(LegacyInvoiceLineRow first, LegacyInvoiceLineRow second)
     {
@@ -837,6 +868,10 @@ public static class InvoiceLegacyOrphanPeriods
         ArgumentNullException.ThrowIfNull(second);
         return first.ItemId == second.ItemId
             && first.OrderId == second.OrderId
+            && first.OrderPositionId == second.OrderPositionId
+            && first.ReportId == second.ReportId
+            && first.TaskId == second.TaskId
+            && first.DocumentNumber == second.DocumentNumber
             && OrderLegacyValues.Date(first.DateFrom) == OrderLegacyValues.Date(second.DateFrom)
             && OrderLegacyValues.Date(first.DateTo) == OrderLegacyValues.Date(second.DateTo)
             && first.Quantity == second.Quantity
@@ -868,13 +903,13 @@ public static class InvoiceLegacyOrphanPeriods
     {
         InvoiceLegacyOrphanOutcome.NoLine => "keine Zeile der Rechnung mit demselben Artikel (und Auftrag)",
         InvoiceLegacyOrphanOutcome.Ambiguous =>
-            "mehrdeutig, mehrere Zeilen der Rechnung mit demselben Artikel (und Auftrag) und nicht genau eine mit ihrem Zeitraum und ihrer Menge",
+            "mehrdeutig, mehrere Zeilen der Rechnung mit demselben Artikel (und Auftrag), keine mit ihrem Zeitraum und ihrer Menge oder mehrere, die sich nicht paaren lassen (nicht gleichwertig oder mehr Mietkonto-Positionen als Zeilen, Regel 6)",
         InvoiceLegacyOrphanOutcome.Superseded =>
             "überholt, die Zeile trägt bereits eine eigene Periode derselben Mietkonto-Position (intRentAccountDID)",
         InvoiceLegacyOrphanOutcome.SupersededByOrphan =>
             "überholt, eine andere Periode ohne Position derselben Mietkonto-Position (intRentAccountDID) trägt Zeitraum und Menge der Zeile",
         InvoiceLegacyOrphanOutcome.AmbiguousRentLine =>
-            "mehrdeutig, mehrere Perioden ohne Position derselben Mietkonto-Position fielen auf dieselbe Zeile und nicht genau eine trägt deren Zeitraum und Menge",
+            "mehrdeutig, mehrere Perioden ohne Position derselben Mietkonto-Position fielen auf dieselbe Zeile, sie sind nicht alle gleich, und nicht genau eine Gruppe gleicher trägt deren Zeitraum und Menge",
         InvoiceLegacyOrphanOutcome.Duplicate =>
             "Doppel, eine gleiche jüngere Periode ohne Position derselben Mietkonto-Position (intRentAccountDID, gleicher Zeitraum, gleiche Menge und Periodenzahl) kam an die Zeile",
         _ => "zugeordnet",
@@ -933,8 +968,11 @@ public static class InvoiceLegacyOrphanPeriods
         return string.Create(CultureInfo.InvariantCulture, $"{list.Count} × {text} (intInvoiceItemPeriodID → intInvoiceDID: {shown}{rest}).");
     }
 
-    /// <summary>Regeln 1 bis 4 für eine Periode; dazu die Zeilen, die ihren Zeitraum und ihre Menge tragen, wenn es mehrere sind.</summary>
-    private static (InvoiceLegacyOrphanMatch Match, List<LegacyInvoiceLineRow> Fitting) MatchOne(
+    /// <summary>
+    /// Regeln 1 bis 4 für eine Periode; dazu die Kandidaten (Regel 1) und, wenn es mehrere Kandidaten sind, die Zeilen, die
+    /// ihren Zeitraum und ihre Menge tragen (Regel 3).
+    /// </summary>
+    private static (InvoiceLegacyOrphanMatch Match, List<LegacyInvoiceLineRow> Candidates, List<LegacyInvoiceLineRow> Fitting) MatchOne(
         List<LegacyInvoiceLineRow> lines,
         LegacyInvoiceLinePeriodRow orphan,
         Func<int, IReadOnlyList<LegacyInvoiceLinePeriodRow>> linkedPeriods)
@@ -944,13 +982,13 @@ public static class InvoiceLegacyOrphanPeriods
             : lines.Where(line => line.ItemId == orphan.ItemId && (orphan.OrderId <= 0 || line.OrderId == orphan.OrderId)).ToList();
         if (candidates.Count == 0)
         {
-            return (new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.NoLine, 0), []);
+            return (new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.NoLine, 0), candidates, []);
         }
 
         var fitting = candidates.Count == 1 ? candidates : candidates.Where(line => Fits(line, orphan)).ToList();
         if (fitting.Count != 1)
         {
-            return (new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.Ambiguous, 0), fitting);
+            return (new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.Ambiguous, 0), candidates, fitting);
         }
 
         var target = fitting[0];
@@ -959,7 +997,7 @@ public static class InvoiceLegacyOrphanPeriods
         return (new InvoiceLegacyOrphanMatch(
             orphan.Id,
             isSuperseded ? InvoiceLegacyOrphanOutcome.Superseded : InvoiceLegacyOrphanOutcome.Assigned,
-            target.Id), []);
+            target.Id), candidates, fitting);
     }
 
     /// <summary>
@@ -967,11 +1005,16 @@ public static class InvoiceLegacyOrphanPeriods
     /// Mietkonto-Position als Einheit gleicher (<see cref="IsSame"/>) der Reihe nach einer Zeile zuordnen, wenn es höchstens
     /// so viele Einheiten wie Zeilen gibt; sonst bleiben sie mehrdeutig.
     /// </summary>
-    private static void PairSameLines(
+    /// <returns>
+    /// Je gepaarte Mietkonto-Position (<c>intRentAccountDID</c>) die Zeile, an die sie kam; 0, wenn sie in mehreren
+    /// Gruppen an verschiedene Zeilen kam.
+    /// </returns>
+    private static Dictionary<int, int> PairSameLines(
         List<(LegacyInvoiceLinePeriodRow Orphan, List<LegacyInvoiceLineRow> Lines)> tied,
         Func<int, IReadOnlyList<LegacyInvoiceLinePeriodRow>> linkedPeriods,
         SortedDictionary<int, InvoiceLegacyOrphanMatch> results)
     {
+        var paired = new Dictionary<int, int>();
         var groups = tied.GroupBy(entry => string.Join(
             ',',
             entry.Lines.Select(line => line.Id).Order().Select(id => id.ToString(CultureInfo.InvariantCulture))));
@@ -1000,7 +1043,7 @@ public static class InvoiceLegacyOrphanPeriods
             }
 
             var index = 0;
-            foreach (var unit in units.OrderBy(unit => unit[^1].Id))
+            foreach (var unit in units.OrderBy(entry => entry[^1].Id))
             {
                 var line = lines[index++];
                 foreach (var period in unit)
@@ -1008,8 +1051,16 @@ public static class InvoiceLegacyOrphanPeriods
                     var outcome = period.Id == unit[^1].Id ? InvoiceLegacyOrphanOutcome.Assigned : InvoiceLegacyOrphanOutcome.Duplicate;
                     results[period.Id] = new InvoiceLegacyOrphanMatch(period.Id, outcome, line.Id);
                 }
+
+                var rentLineId = unit[0].RentAccountLineId;
+                if (rentLineId > 0)
+                {
+                    paired[rentLineId] = paired.TryGetValue(rentLineId, out var earlier) && earlier != line.Id ? 0 : line.Id;
+                }
             }
         }
+
+        return paired;
     }
 
     /// <summary>Teilt Perioden in Gruppen gleicher (<see cref="IsSame"/>); jede nach Schlüssel aufsteigend, die jüngste zuletzt.</summary>
