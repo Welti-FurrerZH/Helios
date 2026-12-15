@@ -37,9 +37,19 @@ public sealed class MenuCatalogTests
     }
 
     [Fact]
-    public void Katalog_enthaelt_67_Masken()
+    public void Katalog_enthaelt_68_Masken()
     {
-        Catalog.Screens.Should().HaveCount(67);
+        Catalog.Screens.Should().HaveCount(68, "67 Masken des Originals und die Maske der Rechte «Lager: Kundenartikel buchen» (VW-6)");
+    }
+
+    [Fact]
+    public void Maske_der_Rechte_fuer_die_Handbuchung_der_Kundenartikel_hat_keinen_Menuepunkt()
+    {
+        var screen = Catalog.Screens.Single(definition => definition.Key == "WmsDeskBooking");
+
+        screen.Title.Should().Be("Lager: Kundenartikel buchen");
+        screen.PermissionPrefix.Should().Be("warehouse.wms.deskbookings");
+        Flatten(Catalog.Menu).Should().NotContain(node => node.ScreenKey == "WmsDeskBooking", "die Rechte werden nur in der Zugriffsberechtigung vergeben (VW-6)");
     }
 
     [Fact]

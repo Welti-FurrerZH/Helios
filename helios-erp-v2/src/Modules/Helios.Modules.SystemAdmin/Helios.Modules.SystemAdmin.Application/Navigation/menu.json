@@ -790,6 +790,13 @@
       "legacyAction": "ShowContext"
     },
     {
+      "key": "WmsDeskBooking",
+      "title": "Lager: Kundenartikel buchen",
+      "legacyContextId": "117fcc03-4819-4471-adac-3fd2cc4e6a64",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
       "key": "WarehouseInventory",
       "title": "Lager Inventur",
       "legacyContextId": "0b841de7-6c6f-4dab-9376-1215cc8fd5f7",

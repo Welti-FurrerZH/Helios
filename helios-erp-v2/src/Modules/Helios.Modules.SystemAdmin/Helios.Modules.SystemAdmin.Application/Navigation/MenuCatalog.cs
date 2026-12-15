@@ -77,6 +77,7 @@ public sealed class MenuCatalog
         ["Customer"] = "customer.customers",
         ["ItemPrice"] = "item.prices",
         ["Warehouse"] = "warehouse.stock",
+        ["WmsDeskBooking"] = "warehouse.wms.deskbookings",
         ["RentAccount"] = "warehouse.rentaccounts",
         ["ProjectTransferRentItem"] = "warehouse.renttransfer",
         ["WarehouseInventory"] = "warehouse.inventory",

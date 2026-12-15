@@ -75,7 +75,7 @@ public sealed class AccessMatrixTests
         var keys = matrix.Screens.Select(screen => screen.Key).ToList();
         keys.Should().OnlyHaveUniqueItems();
         keys.Should().BeEquivalentTo(MenuCatalog.Default.Screens.Select(screen => screen.Key));
-        keys.Should().HaveCount(67);
+        keys.Should().HaveCount(68);
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public sealed class AccessMatrixTests
             .Should().Be(new AccessEntryDto(AccessWorld.Currency, IsEnabled: true, IsVisible: true, IsReadOnly: true, CanDelete: false));
 
         var withoutEntry = disposition.Entries.Where(entry => entry.ScreenKey != AccessWorld.Currency).ToList();
-        withoutEntry.Should().HaveCount(66);
+        withoutEntry.Should().HaveCount(67);
         withoutEntry.Should().OnlyContain(
             entry => !entry.IsEnabled && !entry.IsVisible && !entry.IsReadOnly && !entry.CanDelete,
             "ohne Eintrag hat eine Rolle keinen Zugriff (Abweichung A-012)");
@@ -214,7 +214,7 @@ public sealed class AccessMatrixTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Name.Should().Be("Verwaltung");
-        result.Value.Entries.Should().HaveCount(67);
+        result.Value.Entries.Should().HaveCount(68);
         result.Value.Entries.Single(entry => entry.ScreenKey == AccessWorld.AccessScreen)
             .Should().Be(AccessEntryDto.From(AccessWorld.AccessScreen, AccessRights.Full));
     }
