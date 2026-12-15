@@ -617,7 +617,10 @@ public enum InvoiceLegacyOrphanOutcome
     /// <summary>Keine nicht gelöschte Zeile der Rechnung mit demselben Artikel (und, falls die Periode einen trägt, demselben Auftrag).</summary>
     NoLine,
 
-    /// <summary>Mehrere solche Zeilen, und nicht genau eine trägt Zeitraum und Menge der Periode.</summary>
+    /// <summary>
+    /// Mehrere solche Zeilen, nicht genau eine trägt Zeitraum und Menge der Periode, und die Zeilen, die beides tragen,
+    /// lassen sich nicht nach Regel 6 paaren (<see cref="InvoiceLegacyOrphanPeriods"/>).
+    /// </summary>
     Ambiguous,
 
     /// <summary>Die gefundene Zeile trägt schon eine eigene Periode derselben Mietkonto-Position; die verwaiste ist ihre Vorgängerin.</summary>
@@ -625,15 +628,22 @@ public enum InvoiceLegacyOrphanOutcome
 
     /// <summary>
     /// Mehrere verwaiste Perioden derselben Mietkonto-Position fielen auf dieselbe Zeile, und eine andere trägt als einzige
-    /// Zeitraum und Menge der Zeile; diese ist ihre Vorgängerin.
+    /// Zeitraum und Menge der Zeile (mit ihren gleichen, <see cref="InvoiceLegacyOrphanPeriods.IsSame"/>); diese ist ihre Vorgängerin.
     /// </summary>
     SupersededByOrphan,
 
     /// <summary>
-    /// Mehrere verwaiste Perioden derselben Mietkonto-Position fielen auf dieselbe Zeile, und keine oder mehr als eine
-    /// trägt Zeitraum und Menge der Zeile.
+    /// Mehrere verwaiste Perioden derselben Mietkonto-Position fielen auf dieselbe Zeile, keine oder mehr als eine Gruppe
+    /// gleicher (<see cref="InvoiceLegacyOrphanPeriods.IsSame"/>) trägt Zeitraum und Menge der Zeile, und sie sind nicht alle gleich.
     /// </summary>
     AmbiguousRentLine,
+
+    /// <summary>
+    /// Doppel (Entscheid C-096 (4)): Eine gleiche, jüngere verwaiste Periode derselben Mietkonto-Position
+    /// (<see cref="InvoiceLegacyOrphanPeriods.IsSame"/>) kam an die Zeile <see cref="InvoiceLegacyOrphanMatch.LineId"/>; deren
+    /// Zeitraum trägt die Zeile damit schon.
+    /// </summary>
+    Duplicate,
 }
 
 /// <summary>Zuordnung einer Periode ohne Position im Altsystem.</summary>
@@ -667,7 +677,7 @@ public readonly record struct InvoiceLegacyOrphanMatch(int PeriodId, InvoiceLega
 /// Zeile trägt dieselben. Der Zeitraum allein genügt nicht (mehrere Mietpositionen desselben Artikels können
 /// denselben Zeitraum mit anderer Menge haben), die Menge allein auch nicht (eine geänderte Zeile träfe zufällig
 /// eine andere). Die Periodenzahl zählt nicht mit, weil Pauschalen den Faktor der Zeile von Hand ändern (C-091).
-/// Trägt keine oder mehr als eine Zeile beides: mehrdeutig, nicht übernommen.
+/// Trägt keine oder mehr als eine Zeile beides: mehrdeutig, nicht übernommen, ausser Regel 6 paart sie.
 /// </item>
 /// <item>
 /// Trägt die gefundene Zeile schon eine eigene Periode derselben Mietkonto-Position (<c>intRentAccountDID</c>),
@@ -677,8 +687,8 @@ public readonly record struct InvoiceLegacyOrphanMatch(int PeriodId, InvoiceLega
 /// Gutschrift schriebe sie doppelt ab.
 /// </item>
 /// <item>
-/// Fallen zwei oder mehr verwaiste Perioden derselben Mietkonto-Position auf dieselbe Zeile, kommt nur die eine an die
-/// Zeile, die als einzige Zeitraum und Menge der Zeile trägt (<see cref="Fits"/>); die übrigen sind ihre überholten
+/// Fallen zwei oder mehr verwaiste Perioden derselben Mietkonto-Position auf dieselbe Zeile, kommt nur eine an die
+/// Zeile: die, die als einzige Zeitraum und Menge der Zeile trägt (<see cref="Fits"/>); die übrigen sind ihre überholten
 /// Vorgängerinnen (<see cref="InvoiceLegacyOrphanOutcome.SupersededByOrphan"/>). Begründung: Eine Zeile trägt je
 /// Mietkonto-Position nur einen Zeitraum, weil das Altsystem beim Speichern den Zeitraum der Zeile in jede ihrer Perioden
 /// schreibt (<c>usp_INVO_SaveInvoice.sql:1003-1009</c>). Mehrere verwaiste derselben Position entstehen, wenn die Miete
@@ -686,13 +696,38 @@ public readonly record struct InvoiceLegacyOrphanMatch(int PeriodId, InvoiceLega
 /// verrechnet zählt (<c>usp_INVOv3_InitInvoiceMakeRentItem.sql:264-284</c>), und die Zeile verrechnet nur die neue. Die
 /// neue trägt die Werte der Zeile beim letzten Speichern, die alten nicht; auch wenn sie sich nicht überschneiden, käme
 /// sonst Zeit an die Zeile, die sie nie verrechnet hat (doppelt im Prüflauf und in der Abschrift einer Gutschrift,
-/// fälschlich frei nach einem Storno, C-092). Trägt keine oder mehr als eine Zeitraum und Menge der Zeile (die Zeile
-/// wurde danach von Hand geändert), ist nicht sicher, welche gilt: keine wird übernommen
-/// (<see cref="InvoiceLegacyOrphanOutcome.AmbiguousRentLine"/>). Perioden ohne Mietkonto-Position zählen für Sperre und
-/// «fakturiert bis» nicht und kommen ohne diese Prüfung an die Zeile.
+/// fälschlich frei nach einem Storno, C-092).
+/// <para>
+/// Gleiche Perioden (<see cref="IsSame"/>: Auftrag, Artikel, Periodenzahl, Menge, «von» und «bis») zählen dabei als eine
+/// (Entscheid C-096 (4)): Es sind Abschriften derselben Periode aus mehreren Speicherungen (im Export mit derselben
+/// Erfassung); welche an die Zeile kommt, ändert an Menge, Zeitraum und Betrag nichts. An die Zeile kommt die jüngste
+/// (grösster Schlüssel; das Altsystem vergibt sie aufsteigend, <c>usp_SYST_GetNextID.sql</c>), die übrigen gleichen sind
+/// ihre Doppel (<see cref="InvoiceLegacyOrphanOutcome.Duplicate"/>). Nur im Abschluss-Kennzeichen dürfen gleiche sich
+/// unterscheiden: Das Speichern setzt es auf 1, sobald die Mietposition ganz zurück ist
+/// (<c>usp_INVO_SaveInvoice.sql:1013-1018</c>), die jüngste trägt also den letzten Stand. Sind alle gleich und trägt keine
+/// Zeitraum und Menge der Zeile (die Zeile wurde danach von Hand geändert), kommt die jüngste ebenso an die Zeile wie eine
+/// einzelne nach Regel 2.
+/// </para>
+/// <para>
+/// Trägt keine oder mehr als eine Gruppe gleicher Zeitraum und Menge der Zeile und sind nicht alle gleich, ist nicht
+/// sicher, welche gilt: keine wird übernommen (<see cref="InvoiceLegacyOrphanOutcome.AmbiguousRentLine"/>). Perioden ohne
+/// Mietkonto-Position zählen für Sperre und «fakturiert bis» nicht und kommen ohne diese Prüfung an die Zeile.
+/// </para>
+/// </item>
+/// <item>
+/// Tragen mehrere Zeilen Zeitraum und Menge der Periode (Regel 3) und sind sie gleichwertig (<see cref="IsSameLine"/>;
+/// keine trägt eine eigene Periode), ändert die Wahl der Zeile an Menge, Zeitraum und Betrag nichts (Entscheid C-096 (4)).
+/// Die verwaisten Perioden, die genau diese Zeilen treffen, bilden je Mietkonto-Position eine Einheit, wenn sie gleich
+/// sind (<see cref="IsSame"/>; sonst bleiben alle mehrdeutig), ohne Mietkonto-Position jede für sich. Gibt es höchstens so
+/// viele Einheiten wie Zeilen, kommt der Reihe nach je Einheit eine Zeile dran (Einheiten nach dem Schlüssel ihrer
+/// jüngsten, Zeilen nach ihrem Schlüssel, je aufsteigend): die jüngste der Einheit an die Zeile, die übrigen sind ihre
+/// Doppel (<see cref="InvoiceLegacyOrphanOutcome.Duplicate"/>). So trägt jede Zeile je Mietkonto-Position höchstens einen
+/// Zeitraum (Regel 5), und es kommt nur Zeit an eine Zeile, die sie mit Zeitraum und Menge verrechnet. Mit mehr Einheiten
+/// als Zeilen ist nicht bekannt, welche Mietkonto-Positionen eine Zeile zusammen verrechnete: mehrdeutig.
 /// </item>
 /// </list>
-/// Die Zuordnung hängt nur am Export, nicht an früheren Läufen oder am Stichjahr: Jeder Lauf ergibt dieselbe.
+/// Die Zuordnung hängt nur am Export, nicht an früheren Läufen, am Stichjahr oder an der Reihenfolge der Eingabe: Jeder
+/// Lauf ergibt dieselbe.
 /// </remarks>
 public static class InvoiceLegacyOrphanPeriods
 {
@@ -719,29 +754,44 @@ public static class InvoiceLegacyOrphanPeriods
         var active = lines.Where(line => !line.IsDeleted).ToList();
         var byId = new Dictionary<int, LegacyInvoiceLinePeriodRow>();
         var results = new SortedDictionary<int, InvoiceLegacyOrphanMatch>();
-        foreach (var orphan in orphans)
+        var tied = new List<(LegacyInvoiceLinePeriodRow Orphan, List<LegacyInvoiceLineRow> Lines)>();
+        foreach (var orphan in orphans.OrderBy(period => period.Id))
         {
             byId[orphan.Id] = orphan;
-            results[orphan.Id] = MatchOne(active, orphan, linkedPeriods);
+            var (match, fitting) = MatchOne(active, orphan, linkedPeriods);
+            results[orphan.Id] = match;
+            if (match.Outcome == InvoiceLegacyOrphanOutcome.Ambiguous && fitting.Count > 1)
+            {
+                tied.Add((orphan, fitting));
+            }
         }
 
-        // Je Zeile und Mietkonto-Position höchstens eine (Regel 5): die einzige, die Zeitraum und Menge der Zeile trägt.
+        PairSameLines(tied, linkedPeriods, results);
+
+        // Je Zeile und Mietkonto-Position höchstens eine (Regel 5): die jüngste der gleichen, die als einzige Zeitraum und
+        // Menge der Zeile tragen, oder die jüngste, wenn alle gleich sind.
         var groups = results.Values
             .Where(match => match.Outcome == InvoiceLegacyOrphanOutcome.Assigned && byId[match.PeriodId].RentAccountLineId > 0)
             .GroupBy(match => (match.LineId, byId[match.PeriodId].RentAccountLineId))
-            .Select(group => group.ToList())
+            .Select(group => group.Select(match => byId[match.PeriodId]).ToList())
             .Where(group => group.Count > 1)
             .ToList();
         foreach (var group in groups)
         {
-            var line = active.First(candidate => candidate.Id == group[0].LineId);
-            var fitting = group.Where(match => Fits(line, byId[match.PeriodId])).ToList();
-            foreach (var match in group)
+            var lineId = results[group[0].Id].LineId;
+            var line = active.First(candidate => candidate.Id == lineId);
+            var copies = SameGroups(group);
+            var fitting = copies.Where(copy => Fits(line, copy[0])).ToList();
+            var kept = fitting.Count == 1 ? fitting[0]
+                : fitting.Count == 0 && copies.Count == 1 ? copies[0]
+                : null;
+            foreach (var period in group)
             {
-                var outcome = fitting.Count != 1 ? InvoiceLegacyOrphanOutcome.AmbiguousRentLine
-                    : match.PeriodId == fitting[0].PeriodId ? InvoiceLegacyOrphanOutcome.Assigned
-                    : InvoiceLegacyOrphanOutcome.SupersededByOrphan;
-                results[match.PeriodId] = match with { Outcome = outcome };
+                var outcome = kept is null ? InvoiceLegacyOrphanOutcome.AmbiguousRentLine
+                    : !kept.Exists(copy => copy.Id == period.Id) ? InvoiceLegacyOrphanOutcome.SupersededByOrphan
+                    : period.Id == kept[^1].Id ? InvoiceLegacyOrphanOutcome.Assigned
+                    : InvoiceLegacyOrphanOutcome.Duplicate;
+                results[period.Id] = new InvoiceLegacyOrphanMatch(period.Id, outcome, lineId);
             }
         }
 
@@ -749,11 +799,54 @@ public static class InvoiceLegacyOrphanPeriods
     }
 
     /// <summary>
-    /// Die Periode ist überholt: Die Zeile verrechnet ihre Zeit nicht (<see cref="InvoiceLegacyOrphanOutcome.Superseded"/>,
-    /// <see cref="InvoiceLegacyOrphanOutcome.SupersededByOrphan"/>); die übrigen nicht zugeordneten können sie verrechnen.
+    /// Die Periode ist überholt oder ein Doppel: Die Zeile verrechnet ihre Zeit nicht
+    /// (<see cref="InvoiceLegacyOrphanOutcome.Superseded"/>, <see cref="InvoiceLegacyOrphanOutcome.SupersededByOrphan"/>) oder
+    /// trägt sie schon mit der gleichen, die an die Zeile kam (<see cref="InvoiceLegacyOrphanOutcome.Duplicate"/>). Sie zählt
+    /// weder in der Prüfung auf Überschneidungen noch als nicht gesperrt; die übrigen nicht zugeordneten können ihre Zeit
+    /// verrechnen.
     /// </summary>
     public static bool IsSuperseded(InvoiceLegacyOrphanOutcome outcome) =>
-        outcome is InvoiceLegacyOrphanOutcome.Superseded or InvoiceLegacyOrphanOutcome.SupersededByOrphan;
+        outcome is InvoiceLegacyOrphanOutcome.Superseded or InvoiceLegacyOrphanOutcome.SupersededByOrphan or InvoiceLegacyOrphanOutcome.Duplicate;
+
+    /// <summary>
+    /// Die beiden Perioden sind gleich, Abschriften derselben Periode (Regel 5 und 6, Entscheid C-096 (4)): dieselbe
+    /// Mietkonto-Position, derselbe Auftrag und Artikel, dieselbe Periodenzahl und Menge, «von» und «bis» als Datum gleich
+    /// (beide leer zählt als gleich). Das Abschluss-Kennzeichen zählt nicht; es kommt von der jüngsten.
+    /// </summary>
+    public static bool IsSame(LegacyInvoiceLinePeriodRow first, LegacyInvoiceLinePeriodRow second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return first.RentAccountLineId == second.RentAccountLineId
+            && first.OrderId == second.OrderId
+            && first.ItemId == second.ItemId
+            && first.Period == second.Period
+            && first.Quantity == second.Quantity
+            && OrderLegacyValues.Date(first.DateFrom) == OrderLegacyValues.Date(second.DateFrom)
+            && OrderLegacyValues.Date(first.DateTo) == OrderLegacyValues.Date(second.DateTo);
+    }
+
+    /// <summary>
+    /// Die beiden Zeilen sind gleichwertig (Regel 6, Entscheid C-096 (4)): derselbe Artikel und Auftrag, «von» und «bis»
+    /// als Datum gleich, dieselbe Menge, derselbe Faktor, Preis und Rabatt, derselbe Netto- und Bruttobetrag und dieselbe
+    /// Angabe «Abschlussrechnung». Welche eine Periode trägt, ändert an Menge, Zeitraum und Betrag nichts.
+    /// </summary>
+    public static bool IsSameLine(LegacyInvoiceLineRow first, LegacyInvoiceLineRow second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return first.ItemId == second.ItemId
+            && first.OrderId == second.OrderId
+            && OrderLegacyValues.Date(first.DateFrom) == OrderLegacyValues.Date(second.DateFrom)
+            && OrderLegacyValues.Date(first.DateTo) == OrderLegacyValues.Date(second.DateTo)
+            && first.Quantity == second.Quantity
+            && first.Factor == second.Factor
+            && first.UnitPrice == second.UnitPrice
+            && first.DiscountPercent == second.DiscountPercent
+            && first.NetAmount == second.NetAmount
+            && first.GrossAmount == second.GrossAmount
+            && first.IsFinalInvoice == second.IsFinalInvoice;
+    }
 
     /// <summary>
     /// Die Zeile trägt genau den Zeitraum («von» und «bis», beide datiert) und die Menge der Periode, wie das
@@ -782,6 +875,8 @@ public static class InvoiceLegacyOrphanPeriods
             "überholt, eine andere Periode ohne Position derselben Mietkonto-Position (intRentAccountDID) trägt Zeitraum und Menge der Zeile",
         InvoiceLegacyOrphanOutcome.AmbiguousRentLine =>
             "mehrdeutig, mehrere Perioden ohne Position derselben Mietkonto-Position fielen auf dieselbe Zeile und nicht genau eine trägt deren Zeitraum und Menge",
+        InvoiceLegacyOrphanOutcome.Duplicate =>
+            "Doppel, eine gleiche jüngere Periode ohne Position derselben Mietkonto-Position (intRentAccountDID, gleicher Zeitraum, gleiche Menge und Periodenzahl) kam an die Zeile",
         _ => "zugeordnet",
     };
 
@@ -838,7 +933,8 @@ public static class InvoiceLegacyOrphanPeriods
         return string.Create(CultureInfo.InvariantCulture, $"{list.Count} × {text} (intInvoiceItemPeriodID → intInvoiceDID: {shown}{rest}).");
     }
 
-    private static InvoiceLegacyOrphanMatch MatchOne(
+    /// <summary>Regeln 1 bis 4 für eine Periode; dazu die Zeilen, die ihren Zeitraum und ihre Menge tragen, wenn es mehrere sind.</summary>
+    private static (InvoiceLegacyOrphanMatch Match, List<LegacyInvoiceLineRow> Fitting) MatchOne(
         List<LegacyInvoiceLineRow> lines,
         LegacyInvoiceLinePeriodRow orphan,
         Func<int, IReadOnlyList<LegacyInvoiceLinePeriodRow>> linkedPeriods)
@@ -848,22 +944,92 @@ public static class InvoiceLegacyOrphanPeriods
             : lines.Where(line => line.ItemId == orphan.ItemId && (orphan.OrderId <= 0 || line.OrderId == orphan.OrderId)).ToList();
         if (candidates.Count == 0)
         {
-            return new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.NoLine, 0);
+            return (new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.NoLine, 0), []);
         }
 
         var fitting = candidates.Count == 1 ? candidates : candidates.Where(line => Fits(line, orphan)).ToList();
         if (fitting.Count != 1)
         {
-            return new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.Ambiguous, 0);
+            return (new InvoiceLegacyOrphanMatch(orphan.Id, InvoiceLegacyOrphanOutcome.Ambiguous, 0), fitting);
         }
 
         var target = fitting[0];
         var isSuperseded = orphan.RentAccountLineId > 0
             && linkedPeriods(target.Id).Any(period => !period.IsDeleted && period.RentAccountLineId == orphan.RentAccountLineId);
-        return new InvoiceLegacyOrphanMatch(
+        return (new InvoiceLegacyOrphanMatch(
             orphan.Id,
             isSuperseded ? InvoiceLegacyOrphanOutcome.Superseded : InvoiceLegacyOrphanOutcome.Assigned,
-            target.Id);
+            target.Id), []);
+    }
+
+    /// <summary>
+    /// Regel 6: Perioden, die mehrere gleichwertige Zeilen ohne eigene Perioden treffen (<see cref="IsSameLine"/>), je
+    /// Mietkonto-Position als Einheit gleicher (<see cref="IsSame"/>) der Reihe nach einer Zeile zuordnen, wenn es höchstens
+    /// so viele Einheiten wie Zeilen gibt; sonst bleiben sie mehrdeutig.
+    /// </summary>
+    private static void PairSameLines(
+        List<(LegacyInvoiceLinePeriodRow Orphan, List<LegacyInvoiceLineRow> Lines)> tied,
+        Func<int, IReadOnlyList<LegacyInvoiceLinePeriodRow>> linkedPeriods,
+        SortedDictionary<int, InvoiceLegacyOrphanMatch> results)
+    {
+        var groups = tied.GroupBy(entry => string.Join(
+            ',',
+            entry.Lines.Select(line => line.Id).Order().Select(id => id.ToString(CultureInfo.InvariantCulture))));
+        foreach (var group in groups)
+        {
+            var lines = group.First().Lines.OrderBy(line => line.Id).ToList();
+            if (lines.Exists(line => !IsSameLine(lines[0], line))
+                || lines.Exists(line => linkedPeriods(line.Id).Any(period => !period.IsDeleted)))
+            {
+                continue;
+            }
+
+            var orphans = group.Select(entry => entry.Orphan).OrderBy(period => period.Id).ToList();
+            var units = orphans.Where(period => period.RentAccountLineId <= 0).Select(period => new List<LegacyInvoiceLinePeriodRow> { period }).ToList();
+            var isSame = true;
+            foreach (var rentLine in orphans.Where(period => period.RentAccountLineId > 0).GroupBy(period => period.RentAccountLineId))
+            {
+                var copies = SameGroups([.. rentLine]);
+                isSame &= copies.Count == 1;
+                units.Add(copies[0]);
+            }
+
+            if (!isSame || units.Count > lines.Count)
+            {
+                continue;
+            }
+
+            var index = 0;
+            foreach (var unit in units.OrderBy(unit => unit[^1].Id))
+            {
+                var line = lines[index++];
+                foreach (var period in unit)
+                {
+                    var outcome = period.Id == unit[^1].Id ? InvoiceLegacyOrphanOutcome.Assigned : InvoiceLegacyOrphanOutcome.Duplicate;
+                    results[period.Id] = new InvoiceLegacyOrphanMatch(period.Id, outcome, line.Id);
+                }
+            }
+        }
+    }
+
+    /// <summary>Teilt Perioden in Gruppen gleicher (<see cref="IsSame"/>); jede nach Schlüssel aufsteigend, die jüngste zuletzt.</summary>
+    private static List<List<LegacyInvoiceLinePeriodRow>> SameGroups(List<LegacyInvoiceLinePeriodRow> periods)
+    {
+        var groups = new List<List<LegacyInvoiceLinePeriodRow>>();
+        foreach (var period in periods.OrderBy(period => period.Id))
+        {
+            var group = groups.Find(candidate => IsSame(candidate[0], period));
+            if (group is null)
+            {
+                groups.Add([period]);
+            }
+            else
+            {
+                group.Add(period);
+            }
+        }
+
+        return groups;
     }
 }
 

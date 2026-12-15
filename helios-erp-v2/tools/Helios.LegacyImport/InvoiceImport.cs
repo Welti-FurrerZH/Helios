@@ -343,10 +343,10 @@ internal sealed class InvoiceImportFlow
 
     /// <summary>
     /// Befund (Nachprüfung PE, offen 2): Eine Periode ohne Position eines übernommenen Entwurfs ist nicht übernommen (keine
-    /// Zeile, mehrdeutig oder Neuaufbau gescheitert), nicht überholt und trägt eine Mietkonto-Position. Das Altsystem zählt
-    /// sie als verrechnet (<c>usp_INVOv3_InitInvoiceMakeRentItem.sql:264-284</c>); in Helios hält sie weder die Sperre gegen
-    /// Doppelfaktura noch «fakturiert bis» (A-121 nimmt nur verbuchte Rechnungen). Verrechnet eine Zeile des Entwurfs die
-    /// Zeit, schlägt eine Serie sie erneut vor.
+    /// Zeile, mehrdeutig oder Neuaufbau gescheitert), weder überholt noch ein Doppel und trägt eine Mietkonto-Position. Das
+    /// Altsystem zählt sie als verrechnet (<c>usp_INVOv3_InitInvoiceMakeRentItem.sql:264-284</c>); in Helios hält sie weder
+    /// die Sperre gegen Doppelfaktura noch «fakturiert bis» (A-121 nimmt nur verbuchte Rechnungen). Verrechnet eine Zeile des
+    /// Entwurfs die Zeit, schlägt eine Serie sie erneut vor.
     /// </summary>
     public const string DraftOrphanNotLocked =
         "Entwurf: Periode ohne Position nicht übernommen, Zeit nicht gesperrt (Fehler E); das Altsystem zählt sie als verrechnet, in Helios hält sie weder die Sperre gegen Doppelfaktura noch «fakturiert bis». Vor dem Abschliessen und vor dem nächsten Lauf der Serie prüfen, ob eine Zeile des Entwurfs sie verrechnet";
@@ -1268,8 +1268,8 @@ internal sealed class InvoiceImportFlow
     /// mehrdeutig; Nachprüfung PE, offen 2): Das Altsystem und «fakturiert bis» (A-121) zählen sie als verrechnet, ein
     /// Entwurf über dieselbe Zeit wäre nach dem Abschliessen doppelt verrechnet. Überholte nicht: Ihre Zeit hat die Zeile
     /// nie verrechnet (<see cref="InvoiceLegacyOrphanPeriods.IsSuperseded"/>), sie stünde sonst als falsche Überschneidung
-    /// im Bericht. «von» und «bis» wie beim Beleg, ohne Zeile (Fehler A; «bis» sonst aus dem Periodenende der Rechnung,
-    /// wie A-121).
+    /// im Bericht. Doppel auch nicht: Ihre Zeit trägt die gleiche, die an die Zeile kam (C-096 (4)). «von» und «bis» wie
+    /// beim Beleg, ohne Zeile (Fehler A; «bis» sonst aus dem Periodenende der Rechnung, wie A-121).
     /// </remarks>
     private void NoteRentSpans(InvoiceEntry entry)
     {
@@ -1866,7 +1866,8 @@ internal sealed class InvoiceImportFlow
                 var hasMatch = _orphanMatches.TryGetValue(period.Id, out var match);
                 AddOrphanDetail(period, "nicht übernommen", hasMatch ? match.LineId : 0, reason);
 
-                // Nachprüfung PE, offen 2: Am übernommenen Entwurf hält sie keine Zeit (überholte verrechnet er nicht).
+                // Nachprüfung PE, offen 2: Am übernommenen Entwurf hält sie keine Zeit (überholte verrechnet er nicht, die
+                // Zeit eines Doppels hält die gleiche an der Zeile).
                 if (_heldDrafts.Contains(period.InvoiceId)
                     && period.RentAccountLineId > 0
                     && !(hasMatch && InvoiceLegacyOrphanPeriods.IsSuperseded(match.Outcome)))

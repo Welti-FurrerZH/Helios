@@ -180,12 +180,14 @@ public sealed partial class InvoiceImportFlowTests
             PeOrphan(14, item: 53, from: "2025-03-01", to: "2025-03-31", quantity: 1m), // zwei gleiche Zeilen
         };
 
+        // Entscheid C-096 (4): Zwei gleichwertige Zeilen ohne eigene Perioden sind keine Mehrdeutigkeit mehr, 14 kommt an
+        // die erste (Regel 6; früher mehrdeutig).
         Match(lines, orphans).Should().Equal(
             new InvoiceLegacyOrphanMatch(10, InvoiceLegacyOrphanOutcome.Assigned, 1),
             new InvoiceLegacyOrphanMatch(11, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
             new InvoiceLegacyOrphanMatch(12, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
             new InvoiceLegacyOrphanMatch(13, InvoiceLegacyOrphanOutcome.Ambiguous, 0),
-            new InvoiceLegacyOrphanMatch(14, InvoiceLegacyOrphanOutcome.Ambiguous, 0));
+            new InvoiceLegacyOrphanMatch(14, InvoiceLegacyOrphanOutcome.Assigned, 4));
     }
 
     [Fact]
@@ -424,13 +426,24 @@ public sealed partial class InvoiceImportFlowTests
                 ("dtmCreatedDate", "2025-11-05 08:00:00")),
             rentAccount);
 
-    private static LegacyInvoiceLineRow PeLine(int id, int item, int order = 0, string? from = null, string? to = null, decimal quantity = 1m, bool isDeleted = false) => new()
+    private static LegacyInvoiceLineRow PeLine(
+        int id,
+        int item,
+        int order = 0,
+        string? from = null,
+        string? to = null,
+        decimal quantity = 1m,
+        bool isDeleted = false,
+        decimal price = 0m) => new()
     {
         Id = id,
         InvoiceId = 1,
         ItemId = item,
         OrderId = order,
         Quantity = quantity,
+        UnitPrice = price,
+        NetAmount = price * quantity,
+        GrossAmount = price * quantity,
         DateFrom = from is null ? null : DateTime.Parse(from, System.Globalization.CultureInfo.InvariantCulture),
         DateTo = to is null ? null : DateTime.Parse(to, System.Globalization.CultureInfo.InvariantCulture),
         IsDeleted = isDeleted,
@@ -443,7 +456,9 @@ public sealed partial class InvoiceImportFlowTests
         string? from = "2025-01-01",
         string? to = "2025-01-31",
         decimal quantity = 1m,
-        int rentAccount = 880) => new()
+        int rentAccount = 880,
+        decimal period = 1m,
+        bool isFinalInvoice = false) => new()
         {
             Id = id,
             InvoiceId = 1,
@@ -453,7 +468,8 @@ public sealed partial class InvoiceImportFlowTests
             OrderId = order,
             RentAccountLineId = rentAccount,
             Quantity = quantity,
-            Period = 1m,
+            Period = period,
+            IsFinalInvoice = isFinalInvoice,
             DateFrom = from is null ? null : DateTime.Parse(from, System.Globalization.CultureInfo.InvariantCulture),
             DateTo = to is null ? null : DateTime.Parse(to, System.Globalization.CultureInfo.InvariantCulture),
         };

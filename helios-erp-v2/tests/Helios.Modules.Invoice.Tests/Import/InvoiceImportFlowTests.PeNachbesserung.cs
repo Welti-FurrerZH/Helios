@@ -36,18 +36,20 @@ public sealed partial class InvoiceImportFlowTests
             PeOrphan(20, item: 53, from: "2025-11-01", to: "2025-11-15", quantity: 2m, rentAccount: 881),
             PeOrphan(21, item: 53, from: "2025-11-16", to: "2025-11-30", quantity: 3m, rentAccount: 881), // Menge danach von Hand geändert
             PeOrphan(30, item: 54, from: "2025-11-01", to: "2025-11-30", quantity: 1m, rentAccount: 882),
-            PeOrphan(31, item: 54, from: "2025-11-01", to: "2025-11-30", quantity: 1m, rentAccount: 882), // zwei passen
+            PeOrphan(31, item: 54, from: "2025-11-01", to: "2025-11-30", quantity: 1m, rentAccount: 882), // zwei gleiche passen
             PeOrphan(32, item: 54, from: "2025-10-01", to: "2025-10-31", quantity: 1m, rentAccount: 883), // allein für ihre Position
         };
 
+        // Entscheid C-096 (4): 30 und 31 sind gleich, die jüngere kommt an die Zeile, die ältere ist ihr Doppel (früher
+        // beide mehrdeutig).
         Match(lines, orphans).Should().Equal(
             new InvoiceLegacyOrphanMatch(10, InvoiceLegacyOrphanOutcome.SupersededByOrphan, 1),
             new InvoiceLegacyOrphanMatch(11, InvoiceLegacyOrphanOutcome.Assigned, 1),
             new InvoiceLegacyOrphanMatch(12, InvoiceLegacyOrphanOutcome.Assigned, 1),
             new InvoiceLegacyOrphanMatch(20, InvoiceLegacyOrphanOutcome.AmbiguousRentLine, 2),
             new InvoiceLegacyOrphanMatch(21, InvoiceLegacyOrphanOutcome.AmbiguousRentLine, 2),
-            new InvoiceLegacyOrphanMatch(30, InvoiceLegacyOrphanOutcome.AmbiguousRentLine, 3),
-            new InvoiceLegacyOrphanMatch(31, InvoiceLegacyOrphanOutcome.AmbiguousRentLine, 3),
+            new InvoiceLegacyOrphanMatch(30, InvoiceLegacyOrphanOutcome.Duplicate, 3),
+            new InvoiceLegacyOrphanMatch(31, InvoiceLegacyOrphanOutcome.Assigned, 3),
             new InvoiceLegacyOrphanMatch(32, InvoiceLegacyOrphanOutcome.Assigned, 3));
         InvoiceLegacyOrphanPeriods.IsSuperseded(InvoiceLegacyOrphanOutcome.SupersededByOrphan).Should().BeTrue();
         InvoiceLegacyOrphanPeriods.IsSuperseded(InvoiceLegacyOrphanOutcome.Superseded).Should().BeTrue();
