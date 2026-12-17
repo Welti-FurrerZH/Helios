@@ -1,6 +1,8 @@
 using FluentResults;
+using Helios.Modules.Warehouse.Application.Common.Ports;
 using Helios.Modules.Warehouse.Application.Wms.Common;
 using Helios.Modules.Warehouse.Application.Wms.Common.Ports;
+using Helios.Modules.Warehouse.Application.Wms.Orders.Portal;
 using Helios.Modules.Warehouse.Domain.Wms;
 using Helios.Modules.Warehouse.Domain.Wms.Rules;
 using Helios.Shared.Application.Business;
@@ -56,9 +58,13 @@ public static class WmsOrderRuleNames
 
     /// <summary>Zeitraum ungültig.</summary>
     public const string PeriodInvalid = "wms.order.period_invalid";
+
+    /// <summary>Das gewählte Dossier gehört nicht zum Kunden des Lagerkunden (WR-M31, Befund P4 der Prüfung OA).</summary>
+    public const string DossierNotOfCustomer = "wms.order.dossier_not_of_customer";
 }
 
 /// <summary>Ein neuer Lagerauftrag (Ablauf «Lagerauftrag anlegen», WR-56).</summary>
+/// <param name="PortalHeader">Portaldaten des Portals (Teil 4 B-4); ohne sie gelten die der Masken.</param>
 public sealed record WmsOrderCreation(
     Guid RequestId,
     Guid ClientId,
@@ -68,7 +74,11 @@ public sealed record WmsOrderCreation(
     WmsOrderInput Order,
     IReadOnlyList<WmsLineInputDto> Lines,
     WmsOrderSource Source,
-    Guid? PortalAccountId = null);
+    Guid? PortalAccountId = null,
+    WmsPortalOrderHeader? PortalHeader = null);
+
+/// <summary>Ergebnis von <see cref="WmsOrderService.CreateOrderAsync"/>: Rückgabe und WMS-Teil (neu oder bestehend, verfolgt).</summary>
+public sealed record WmsOrderCreatedResult(WmsOrderCreatedDto Created, WmsOrder Order);
 
 /// <summary>
 /// Ablauf der Lageraufträge über die Ports (WR-55 bis WR-58), gemeinsam für die Befehle und das Portal. Rechte prüft der
@@ -76,7 +86,10 @@ public sealed record WmsOrderCreation(
 /// </summary>
 /// <remarks>
 /// Berichtigt: wiederholbar statt zwei Datenbanken ohne Transaktion (F-WK-21), Monatsdossier nach Monat und Jahr nur
-/// unter Lagerdossiers (F-WK-17, F-WK-18; Suche im Dossier-Modul, <c>EnsureWarehouseMonthDossier</c>).
+/// unter Lagerdossiers (F-WK-17, F-WK-18; Suche im Dossier-Modul, <c>EnsureWarehouseMonthDossier</c>). Ein gewähltes Dossier
+/// muss zum Kunden des Lagerkunden gehören (WR-M31). Neu angelegte Aufträge erhalten Portaldaten (Teil 4 B-5), damit das
+/// Portal wie im Original alle Aufträge des Lagerkunden zeigt. <paramref name="names"/> und <paramref name="portalData"/>
+/// liefert der Container immer; fehlen sie (nur ältere Tests), entfallen Dossierprüfung und Portaldaten.
 /// </remarks>
 public sealed class WmsOrderService(
     IWmsOrderRepository orders,
@@ -84,10 +97,22 @@ public sealed class WmsOrderService(
     IWmsItemReader items,
     IWmsOrderGateway orderGateway,
     IWmsDossierGateway dossierGateway,
-    WmsSettings settings)
+    WmsSettings settings,
+    IWarehouseNames? names = null,
+    IWmsOrderPortalDataStore? portalData = null)
 {
+    /// <summary>Kurzname von <see cref="IWarehouseNames"/> in <c>IntegrationErrors.Unavailable</c>.</summary>
+    public const string NamesPort = "warehouse_names";
+
     /// <summary>Legt den Lagerauftrag an oder vollendet einen früheren Aufruf mit derselben <c>RequestId</c>.</summary>
     public async Task<Result<WmsOrderCreatedDto>> CreateAsync(WmsOrderCreation request, CancellationToken cancellationToken)
+    {
+        var created = await CreateOrderAsync(request, cancellationToken).ConfigureAwait(false);
+        return created.IsFailed ? created.ToResult<WmsOrderCreatedDto>() : Result.Ok(created.Value.Created);
+    }
+
+    /// <summary>Wie <see cref="CreateAsync"/>, mit dem WMS-Teil (für die Versionsmarke und die Etappe, Teil 4 B-4).</summary>
+    public async Task<Result<WmsOrderCreatedResult>> CreateOrderAsync(WmsOrderCreation request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -101,12 +126,12 @@ public sealed class WmsOrderService(
         var client = await clients.GetAsync(WmsClientId.From(request.ClientId), cancellationToken).ConfigureAwait(false);
         if (client is null || client.IsDeleted)
         {
-            return Result.Fail<WmsOrderCreatedDto>(WmsErrors.ClientNotFound(request.ClientId));
+            return Result.Fail<WmsOrderCreatedResult>(WmsErrors.ClientNotFound(request.ClientId));
         }
 
         if (!client.IsActive)
         {
-            return Result.Fail<WmsOrderCreatedDto>(WmsErrors.Rule(WmsOrderRuleNames.ClientInactive, "Der Lagerkunde ist inaktiv."));
+            return Result.Fail<WmsOrderCreatedResult>(WmsErrors.Rule(WmsOrderRuleNames.ClientInactive, "Der Lagerkunde ist inaktiv."));
         }
 
         WmsClientBranchId? branchId = null;
@@ -114,7 +139,7 @@ public sealed class WmsOrderService(
         {
             if (client.Branches.All(candidate => candidate.Id.Value != branch))
             {
-                return Result.Fail<WmsOrderCreatedDto>(WmsErrors.Rule(WmsOrderRuleNames.BranchNotOfClient, "Die Sparte gehört nicht zum Lagerkunden."));
+                return Result.Fail<WmsOrderCreatedResult>(WmsErrors.Rule(WmsOrderRuleNames.BranchNotOfClient, "Die Sparte gehört nicht zum Lagerkunden."));
             }
 
             branchId = WmsClientBranchId.From(branch);
@@ -123,21 +148,28 @@ public sealed class WmsOrderService(
         var lines = await CheckLinesAsync(request.ClientId, request.Lines, cancellationToken).ConfigureAwait(false);
         if (lines.IsFailed)
         {
-            return lines.ToResult<WmsOrderCreatedDto>();
+            return lines.ToResult<WmsOrderCreatedResult>();
         }
 
         if (Unavailable() is { } unavailable)
         {
-            return Result.Fail<WmsOrderCreatedDto>(unavailable);
+            return Result.Fail<WmsOrderCreatedResult>(unavailable);
         }
 
-        // (3) Dossier gegeben oder Monatsdossier (WR-55).
+        // (3) Dossier gegeben (Kunde des Lagerkunden, WR-M31) oder Monatsdossier (WR-55).
         var dossierId = request.DossierId is { } chosen && chosen != Guid.Empty ? chosen : Guid.Empty;
-        if (dossierId == Guid.Empty)
+        if (dossierId != Guid.Empty)
+        {
+            if (await CheckDossierAsync(dossierId, client.CustomerId, cancellationToken).ConfigureAwait(false) is { } dossierProblem)
+            {
+                return Result.Fail<WmsOrderCreatedResult>(dossierProblem);
+            }
+        }
+        else
         {
             if (client.ResponsibleUserId is not { } responsible || client.ConsultantUserId is not { } consultant || client.SalesUserId is not { } sales)
             {
-                return Result.Fail<WmsOrderCreatedDto>(WmsErrors.Rule(
+                return Result.Fail<WmsOrderCreatedResult>(WmsErrors.Rule(
                     WmsOrderRuleNames.ResponsiblesMissing,
                     "Für das Monatsdossier braucht der Lagerkunde Verantwortlichen, Berater und Verkauf."));
             }
@@ -157,17 +189,17 @@ public sealed class WmsOrderService(
                 cancellationToken).ConfigureAwait(false);
             if (dossier.IsFailed)
             {
-                return dossier.ToResult<WmsOrderCreatedDto>();
+                return dossier.ToResult<WmsOrderCreatedResult>();
             }
 
             dossierId = dossier.Value;
         }
 
         // (4) Auftrag (wiederholbar über RequestId).
-        var created = await orderGateway.CreateOrderAsync(Draft(request.RequestId, dossierId, request.Order), cancellationToken).ConfigureAwait(false);
+        var created = await orderGateway.CreateOrderAsync(Draft(request.RequestId, dossierId, request.Order, request.PortalHeader), cancellationToken).ConfigureAwait(false);
         if (created.IsFailed)
         {
-            return created.ToResult<WmsOrderCreatedDto>();
+            return created.ToResult<WmsOrderCreatedResult>();
         }
 
         // (5) Verknüpfung mit Checkliste: gewählt, sonst die des Lagerkunden, sonst die erste der Sparte (WR-56).
@@ -177,13 +209,13 @@ public sealed class WmsOrderService(
         var link = await dossierGateway.EnsureOrderLinkAsync(dossierId, created.Value.OrderId, checklistId, cancellationToken).ConfigureAwait(false);
         if (link.IsFailed)
         {
-            return link.ToResult<WmsOrderCreatedDto>();
+            return link.ToResult<WmsOrderCreatedResult>();
         }
 
         // (6) Eigene Zeilen; ein früherer Aufruf kann sie schon über den Auftrag angelegt haben.
         if (await orders.GetByOrderAsync(created.Value.OrderId, cancellationToken).ConfigureAwait(false) is { } partial)
         {
-            return Result.Ok(Dto(partial, created.Value, dossierId, wasCreated: false));
+            return Result.Ok(new WmsOrderCreatedResult(Dto(partial, created.Value, dossierId, wasCreated: false), partial));
         }
 
         try
@@ -203,16 +235,38 @@ public sealed class WmsOrderService(
             }
 
             orders.Add(order);
-            return Result.Ok(Dto(order, created.Value, dossierId, wasCreated: true));
+            portalData?.Add(WmsOrderPortalData.Create(
+                Guid.CreateVersion7(),
+                created.Value.OrderId,
+                created.Value.TaskId,
+                client.Id,
+                created.Value.OrderNumber,
+                created.Value.TaskNumber,
+                request.PortalHeader ?? WmsPortalOrderMapping.Header(request.Order)));
+            return Result.Ok(new WmsOrderCreatedResult(Dto(order, created.Value, dossierId, wasCreated: true), order));
         }
         catch (DomainException exception)
         {
-            return Result.Fail<WmsOrderCreatedDto>(WmsErrors.FromException(exception));
+            return Result.Fail<WmsOrderCreatedResult>(WmsErrors.FromException(exception));
         }
     }
 
     /// <summary>Ändert Kopf, Etappe 1, Adressen und Leistungspositionen über den Port (WR-57).</summary>
-    public async Task<Result<WmsOrder>> UpdateAsync(Guid orderId, WmsOrderInput input, WmsOrderSource source, CancellationToken cancellationToken)
+    public Task<Result<WmsOrder>> UpdateAsync(Guid orderId, WmsOrderInput input, WmsOrderSource source, CancellationToken cancellationToken) =>
+        UpdateAsync(orderId, input, source, null, cancellationToken);
+
+    /// <summary>
+    /// Ändert Kopf, Etappe 1, Adressen und Leistungspositionen über den Port (WR-57). Aus dem Portal mit dessen Kopf
+    /// (<paramref name="portalHeader"/>): Kontakt und Kostenstelle gehen in den Auftrag, die Kontaktperson der Kundenadresse
+    /// bleibt, und die interne Notiz wird nur bei Aufträgen aus dem Portal zu den Bemerkungen
+    /// (<c>usp_WMS_ORDE_SaveOrder.sql:745-749</c>); bei Aufträgen aus Masken und Übernahme bleibt sie.
+    /// </summary>
+    public async Task<Result<WmsOrder>> UpdateAsync(
+        Guid orderId,
+        WmsOrderInput input,
+        WmsOrderSource source,
+        WmsPortalOrderHeader? portalHeader,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
         var order = await orders.GetByOrderAsync(orderId, cancellationToken).ConfigureAwait(false);
@@ -238,8 +292,24 @@ public sealed class WmsOrderService(
             }
         }
 
-        var updated = await orderGateway.UpdateOrderAsync(orderId, Draft(order.RequestId ?? Guid.Empty, Guid.Empty, input), cancellationToken).ConfigureAwait(false);
-        return updated.IsFailed ? updated.ToResult<WmsOrder>() : Result.Ok(order);
+        var draft = source == WmsOrderSource.Portal && portalHeader is not null
+            ? PortalUpdateDraft(order, input, portalHeader)
+            : Draft(order.RequestId ?? Guid.Empty, Guid.Empty, input);
+        var updated = await orderGateway.UpdateOrderAsync(orderId, draft, cancellationToken).ConfigureAwait(false);
+        if (updated.IsFailed)
+        {
+            return updated.ToResult<WmsOrder>();
+        }
+
+        // Portaldaten der Masken nachführen; die des Portals schreibt das Portal selbst (Kontakt, Kostenstelle, Status).
+        if (source != WmsOrderSource.Portal
+            && portalData is not null
+            && await portalData.GetByOrderAsync(orderId, cancellationToken).ConfigureAwait(false) is { } data)
+        {
+            data.ApplyOrderFields(WmsPortalOrderMapping.Header(input));
+        }
+
+        return Result.Ok(order);
     }
 
     /// <summary>Löscht den Lagerauftrag: nur ohne gelieferte Menge und ohne Sperre; zuerst der Auftrag (WR-58).</summary>
@@ -397,8 +467,11 @@ public sealed class WmsOrderService(
         return existing.Count + added - removed;
     }
 
-    /// <summary>Der Entwurf für den Port (Feld für Feld).</summary>
-    internal static WmsOrderDraft Draft(Guid requestId, Guid dossierId, WmsOrderInput input) =>
+    /// <summary>
+    /// Der Entwurf für den Port (Feld für Feld). Mit dem Kopf des Portals gehen Kontakt und Kostenstelle mit; ohne ihn bleiben
+    /// sie im Auftrag unverändert (die Masken führen sie in der Maske «Auftrag»).
+    /// </summary>
+    internal static WmsOrderDraft Draft(Guid requestId, Guid dossierId, WmsOrderInput input, WmsPortalOrderHeader? portalHeader = null) =>
         new(
             requestId,
             dossierId,
@@ -410,30 +483,77 @@ public sealed class WmsOrderService(
             input.Notes ?? string.Empty,
             input.Task,
             input.Addresses ?? [],
-            input.ServicePositions ?? []);
+            input.ServicePositions ?? [],
+            portalHeader?.ContactPerson,
+            portalHeader?.ContactPhone,
+            portalHeader?.ContactMobile,
+            portalHeader?.ContactEmail,
+            portalHeader?.CostCenter);
+
+    /// <summary>
+    /// Entwurf beim Ändern aus dem Portal: Kontakt und Kostenstelle aus dem Portal, Kontaktperson der Kundenadresse bleibt
+    /// (Original lässt <c>intAddrDID</c> stehen); die Notiz wird nur bei Aufträgen aus dem Portal zu den Bemerkungen
+    /// (berichtigt: das Original überschrieb auch die interne Notiz eines Auftrags aus den Masken).
+    /// </summary>
+    internal static WmsOrderDraft PortalUpdateDraft(WmsOrder order, WmsOrderInput input, WmsPortalOrderHeader portalHeader) =>
+        Draft(order.RequestId ?? Guid.Empty, Guid.Empty, input, portalHeader) with
+        {
+            Notes = order.Source == WmsOrderSource.Portal ? input.Notes ?? string.Empty : null,
+            KeepCustomerContact = true,
+        };
 
     private static WmsOrderCreatedDto Dto(WmsOrder order, WmsOrderCreated created, Guid dossierId, bool wasCreated) =>
         new(order.Id.Value, created.OrderId, created.TaskId, created.OrderNumber, created.TaskNumber, dossierId, wasCreated);
 
-    private async Task<Result<WmsOrderCreatedDto>> ExistingAsync(WmsOrder existing, Guid clientId, CancellationToken cancellationToken)
+    private async Task<Result<WmsOrderCreatedResult>> ExistingAsync(WmsOrder existing, Guid clientId, CancellationToken cancellationToken)
     {
         if (existing.ClientId.Value != clientId)
         {
-            return Result.Fail<WmsOrderCreatedDto>(new ConflictError("Die Id der Anfrage gehört zu einem Auftrag eines anderen Lagerkunden."));
+            return Result.Fail<WmsOrderCreatedResult>(new ConflictError("Die Id der Anfrage gehört zu einem Auftrag eines anderen Lagerkunden."));
         }
 
         var first = await FirstTaskAsync(existing, cancellationToken).ConfigureAwait(false);
         var head = orderGateway.IsAvailable
             ? (await orderGateway.GetOrderHeadsAsync([existing.OrderId], cancellationToken).ConfigureAwait(false)).FirstOrDefault()
             : null;
-        return Result.Ok(new WmsOrderCreatedDto(
-            existing.Id.Value,
-            existing.OrderId,
-            first?.TaskId ?? existing.Tasks.FirstOrDefault()?.TaskId ?? Guid.Empty,
-            first?.OrderNumber ?? head?.Number ?? 0,
-            first?.TaskNumber ?? 0,
-            head?.DossierId ?? Guid.Empty,
-            false));
+        return Result.Ok(new WmsOrderCreatedResult(
+            new WmsOrderCreatedDto(
+                existing.Id.Value,
+                existing.OrderId,
+                first?.TaskId ?? existing.Tasks.FirstOrDefault()?.TaskId ?? Guid.Empty,
+                first?.OrderNumber ?? head?.Number ?? 0,
+                first?.TaskNumber ?? 0,
+                head?.DossierId ?? Guid.Empty,
+                false),
+            existing));
+    }
+
+    /// <summary>
+    /// Prüft ein gewähltes Dossier (WR-M31, Befund P4 der Prüfung OA): bekannt, nicht gelöscht und vom Kunden des
+    /// Lagerkunden. Ohne Leser (nur ältere Tests) entfällt die Prüfung.
+    /// </summary>
+    private async Task<IError?> CheckDossierAsync(Guid dossierId, Guid customerId, CancellationToken cancellationToken)
+    {
+        if (names is null)
+        {
+            return null;
+        }
+
+        if (!names.IsAvailable)
+        {
+            return IntegrationErrors.Unavailable(NamesPort);
+        }
+
+        var dossier = (await names.GetDossiersAsync([dossierId], cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(candidate => candidate.Id == dossierId);
+        if (dossier is null || dossier.IsDeleted)
+        {
+            return WmsErrors.NotFound("Dossier", dossierId);
+        }
+
+        return dossier.CustomerId == customerId
+            ? null
+            : WmsErrors.Rule(WmsOrderRuleNames.DossierNotOfCustomer, "Das Dossier gehört nicht zum Kunden des Lagerkunden.");
     }
 
     private async Task<WmsTaskInfo?> FirstTaskAsync(WmsOrder order, CancellationToken cancellationToken)

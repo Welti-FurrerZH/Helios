@@ -87,6 +87,28 @@ const paths = {
   numberedList: ['M10 6.5h10', 'M10 12h10', 'M10 17.5h10', 'M4 5l1.5-1v5', 'M3.75 9h3.5', 'M3.75 14.5a1.6 1.6 0 0 1 3 .6c0 1.1-3 2.2-3 3.9h3.25'],
   /** Formatierung entfernen. */
   clearFormat: ['M5 7V4.5h14V7', 'M12 4.5l-3.5 15', 'M6 19.5h5', 'M15 14.5l5 5', 'M20 14.5l-5 5'],
+
+  // Scanner-App des WMS (`features/warehouse/wms/scanner/app`)
+  /** Menü. */
+  menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
+  /** Tastatur: Code von Hand eingeben. */
+  keyboard: [
+    'M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z',
+    'M7 10h.01',
+    'M10.5 10h.01',
+    'M14 10h.01',
+    'M17 10h.01',
+    'M8 14h8',
+  ],
+  /** Kamera: Code mit der Kamera lesen. */
+  camera: [
+    'M5 7.5h2.5L9 5h6l1.5 2.5H19a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z',
+    'M12 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5z',
+  ],
+  /** Bild (Platzhalter ohne Bild). */
+  image: ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M3.5 16l5-5 4 4 2.5-2.5 5.5 5', 'M15.5 8.5h.01'],
+  /** Strichcode. */
+  barcode: ['M4 6v12', 'M7.5 6v12', 'M10 6v12', 'M13.5 6v12', 'M16 6v12', 'M20 6v12'],
 } as const satisfies Record<string, readonly string[]>
 
 /** Namen der vorhandenen Sinnbilder. */

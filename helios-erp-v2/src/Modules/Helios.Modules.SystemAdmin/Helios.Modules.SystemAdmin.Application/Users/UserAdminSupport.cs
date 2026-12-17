@@ -14,14 +14,19 @@ public static class UserRules
     public const string EmailMessage = "Die E-Mail-Adresse ist ungültig.";
     public const string AbacusNumberMessage = "Die Mitarbeiter-Nummer darf nicht negativ sein.";
     public const string LanguageMessage = "Diese Sprache wird nicht unterstützt.";
-    public const string ReservedUserNameMessage = "Benutzernamen, die mit «system:» beginnen, sind für Hintergrunddienste reserviert.";
+    public const string ReservedUserNameMessage = "Benutzernamen, die mit «system:» oder «portal:» beginnen, sind für Hintergrunddienste und das Kundenportal reserviert.";
 
     /// <summary>Vorsilbe der Systembenutzer der Hintergrunddienste (<c>system:&lt;job&gt;</c>); kein echter Benutzer darf so heissen.</summary>
     public const string ReservedUserNamePrefix = "system:";
 
-    /// <summary>Ob ein Benutzername der Vorsilbe der Systembenutzer entspricht (Gross-/Kleinschreibung egal).</summary>
+    /// <summary>Vorsilbe des Portal-Systembenutzers (<c>portal:&lt;Lagerkunden-Nr.&gt;</c>, WMS-Kundenportal V-P2).</summary>
+    public const string ReservedPortalUserNamePrefix = "portal:";
+
+    /// <summary>Ob ein Benutzername einer der Vorsilben der Systembenutzer entspricht (Gross-/Kleinschreibung egal).</summary>
     public static bool IsReservedUserName(string? userName) =>
-        userName is not null && userName.TrimStart().StartsWith(ReservedUserNamePrefix, StringComparison.OrdinalIgnoreCase);
+        userName is not null
+        && (userName.TrimStart().StartsWith(ReservedUserNamePrefix, StringComparison.OrdinalIgnoreCase)
+            || userName.TrimStart().StartsWith(ReservedPortalUserNamePrefix, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Lehnt Benutzernamen ab, die den Systembenutzern vorbehalten sind.</summary>
     public static IRuleBuilderOptions<T, string?> NotReservedUserName<T>(this IRuleBuilder<T, string?> rule) =>

@@ -73,7 +73,7 @@ public static class DispositionListFormat
         }
 
         string Slice(int start, int end) => start >= text.Length ? string.Empty : text[start..Math.Min(end, text.Length)];
-        return $"{Slice(0, 3)}.{Slice(3, 5)}.{Slice(5, 7)}.{Slice(7, text.Length)}";
+        return string.Join('.', new[] { Slice(0, 3), Slice(3, 5), Slice(5, 7), Slice(7, text.Length) }.Where(part => part.Length > 0));
     }
 
     /// <summary>Menge ohne überflüssige Nullen: «2», «1.5».</summary>

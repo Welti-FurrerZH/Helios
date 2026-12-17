@@ -98,13 +98,26 @@ public sealed class DossierNumberTests
     [InlineData(2_090_100_012L, "209.01.00.012")]
     [InlineData(12345L, "12345")]
     [InlineData(7L, "7")]
-    [InlineData(123456L, "123.45.6.")]
-    [InlineData(1234567L, "123.45.67.")]
+    [InlineData(123456L, "123.45.6")]
+    [InlineData(1234567L, "123.45.67")]
+    [InlineData(2026303L, "202.63.03")]
+    [InlineData(12345678L, "123.45.67.8")]
+    [InlineData(30020261878L, "300.20.26.1878")]
     [InlineData(0L, "")]
     [InlineData(-3L, "")]
     public void Darstellung_wie_udf_PROJ_FormatProjectNo(long number, string expected)
     {
         DossierNumber.Format(number).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(123456L)]
+    [InlineData(1234567L)]
+    public void Kuerzere_Nummern_enden_ohne_Punkt_wie_formatDossierNumber_A137(long number)
+    {
+        // Das Original (udf_PROJ_FormatProjectNo) hängt den Punkt vor dem leeren Rest an («123.45.67.»);
+        // Helios lässt leere Teile weg, wie die Oberfläche.
+        DossierNumber.Format(number).Should().NotEndWith(".");
     }
 
     [Fact]

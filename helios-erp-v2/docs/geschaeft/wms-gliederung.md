@@ -1,6 +1,6 @@
 # Gliederung «WMS» (XS:Lager): Erhebung und Zuschnitt der Baupläne
 
-Stand: 26.11.2026. Erhebung für den Bereich `Wms` des Moduls `Helios.Modules.Warehouse`
+Stand: 26.11.2026 (Erhebung; zuletzt nachgeführt 17.12.2026, § 7.7). Erhebung für den Bereich `Wms` des Moduls `Helios.Modules.Warehouse`
 (`docs/geschaeft/warehouse-gesamtplan.md` 1.2, Zeilen 81-84). Nur gelesen: Datenbank-Exporte, Masken-Exporte,
 dekompilierter Code, Analysen und Helios-Code; keine Datenbank, kein Netzwerk, keine Netzlaufwerke. Am selben Tag
 gegengeprüft gegen die fünf Teilentwürfe und `GP` (§ 7 Bauwellen, § 8 Fragen, § 9 Änderungen an den Entwürfen).
@@ -677,7 +677,9 @@ Wellen nach 7.6 (Stand 08.12.2026; am 26.11. «vor W4», «nach W4», «nach W5�
   `appsettings.json` `Helios:Warehouse:Wms` (WK) und `Helios:Auth` (S2); Masken-Katalog, Menü und `screens.tsx` für
   `SignInDevices` (S2).
 - **Nach W6:** Migration `WarehouseWmsDevicesPortal` (S1: `wms_scan_drafts`, `wms_scan_draft_lines`, `wms_barcode_rules`;
-  WP1: zehn Tabellen); Registrierungen von OD, OL, S1, S3 bis S5, WP1 bis WP4 (die `AddWarehouseWms…Integration()`-Zeilen in
+  WP1: zehn Tabellen; erzeugt am 17.12.2026 als `20261217121858_WarehouseWmsDevicesPortal` mit 14 Tabellen – drei von
+  S1, zehn von WP1 und `wms_order_portal_data` aus dem Nachzug WAP – und dem Index `(tenant_id, order_line_id)` auf
+  `serial_number_journal` für L12; keine neue Migration des Auftrags); Registrierungen von OD, OL, S1, S3 bis S5, WP1 bis WP4 (die `AddWarehouseWms…Integration()`-Zeilen in
   `I/Warehouse/Wms/WmsIntegrationRegistration.cs`); `Program.cs` (WP2: Anmeldeschema, Portal-Zone); `HostCurrentUser` (V-P2);
   `vite.config.ts` (`scanner.html`); Masken-Katalog, Menü und `screens.tsx` nach OW (Teil 2), Teil 3 (`WmsScanner`,
   `WmsScannerSetup`) und Teil 4 (`ContextAccessWeb`); Einsatzstellen von OA in Auftrag und Lager, darunter neu die Hülle
@@ -706,7 +708,7 @@ läuft nur `serial-numbers`. Jeder Befehl zuerst mit `--dry-run --report`. Vorsc
 | 6.2 | `wms-items` → `wms-pictures` | 1 | 6.1; `items` |
 | 6.3 | `wms-locations` → `wms-stock` | 1 | 6.2; `GP` Schritt 2 (`warehouse-locations`) |
 | 6.4 | `serial-numbers --from-year 2020` (ERP) → `wms-serials` | 1 | 6.3; `GP` Schritt 1 (`rent-accounts`), Schritt 0 (`order-positions`) |
-| 6.5 | `wms-orders [--create-missing]` → `wms-pricing` → `wms-history` | 1 | 6.4; `orders`, `order-tasks`, `order-positions` |
+| 6.5 | `wms-orders [--create-missing]` (mit den Portaldaten aus `WMS_tblOrderAddress.json`, Nachzug W6b, A-163) → `wms-pricing` → `wms-history` | 1 | 6.4; `orders`, `order-tasks`, `order-positions`; Migration `WarehouseWmsDevicesPortal` |
 | 6.6 | `portal-access` → `portal-accounts` → `portal-addresses` → `portal-settings` | 4 | 6.1 |
 | 6.7 | `wms-barcode-rules`; Berichte `wms-scanner-users`, `wms-scan-drafts-check` | 3 | 6.1 |
 | 6.8 | `wms-tracking` (Typ 1675 und Journal) | 5 | 6.4, 6.5 (Seriennummern, Etappen, Zeilen von Teil 1) |
@@ -719,9 +721,11 @@ Bereinigte Doppel (§ 9): Tracking-Journal nur `wms-tracking` (nicht mehr auch `
 Am Stichtag (C-079, keine Brücke): XS:Lager, Scanner-App und `wmsapi` anhalten; offene Zwischenstände abschliessen
 (`wms-scan-drafts-check` zeigt 0); Exporte neu ziehen; 6.1 bis 6.9 erneut (nur neue Zeilen); Abweichungen zwischen
 Bestand und Seriennummern – sie stammen vor allem aus den Handbuchungen am Desktop von XS:Lager, die keine Seriennummer
-ändern (Kern F-WK-31) – in dieser Reihenfolge (Kern WR-97, Frage Q-WK-8): Liste aus `wms-check` mit dem Fachbereich
-klären, dann `AlignSerialStock` (gleicht nur den Bestand an die Seriennummern an), danach Seriennummern, die nicht mehr
-im Lager sind, mit der Handbuchung der Maske «Lager» ausbuchen; danach Einladungen der Portalkonten (Teil 4 W-P2); Download-Ordner der App löschen und
+ändern (Kern F-WK-31) – in dieser Reihenfolge (Kern WR-97, 7.4; Frage Q-WK-8, entschieden 15.12.2026, C-097): Liste aus
+`wms-check` mit dem Fachbereich klären und falsche Bestände mit der Handbuchung berichtigen, dann `wms-align --dry-run
+--report` (Vorschau mit Vorschlag) und `wms-align --selection` bzw. `AlignSerialStock`: die Angleichung richtet die
+Seriennummern nach dem **Bestand** (fehlende entstehen neu, ihre Etiketten werden danach gedruckt; überzählige werden
+nach Vorschau und Auswahl ausgebucht) und ändert keinen Bestand (Nachzug WN, A-148); danach Einladungen der Portalkonten (Teil 4 W-P2); Download-Ordner der App löschen und
 Datenbankkonto der App sperren (Teil 3 5.12; Zugangsdaten vorhanden).
 
 ### 7.5 Bewusste Abweichungen vom Gesamtplan
@@ -779,10 +783,33 @@ Verbindlich für die Aufträge der Wellen ist diese Tabelle; 7.6 bleibt als Herl
 | Welle | WMS-Pakete | Änderung gegen 7.6 |
 |---|---|---|
 | **W5** (fertig 15.12.2026) | WK, WS, WL, WB, WA, WH, WU · TRK · OX · S2 | beim Zusammenführen `Helios:Warehouse:Wms:JournalPalletsRelocationAtBothBins` = `true` (Q-WK-7 (c)); Stand im Bauauftrag «Stand nach WMS-Welle W5» |
-| **W6** | Teil 2: **OD, OL, OM, OA, OW** · Teil 3: **S1, S3, S4, S5, S6** · Teil 4: **WP1, WP2, WP3, WP4, WP6** · Nachzug Teil 1: **WN** | OW: eigener Menüpunkt «WMS» auf oberster Ebene (F-WM-7; der Test der Oberpunkte zählt dann einen mehr), Masken im gewohnten Aussehen von XS:Lager; OM ohne Maske für Hersteller (F-WM-9, die Entität bleibt, das Portal pflegt sie); **WN** (neu): der Abgleich des Administrators richtet den Rest nach dem **Bestand** (Q-WK-8, Kern WR-97), nur in den Ordnern von WK |
-| **W7** | Teil 4: **WP5** | TRE, TRA, TRO, TRU entfallen hier |
+| **W6** (fertig 17.12.2026) | Teil 2: **OD, OL, OM, OA, OW** · Teil 3: **S1, S3, S4, S5, S6** · Teil 4: **WP1, WP2, WP3, WP4, WP6** · Nachzug Teil 1: **WN** · Übernahme: **WU2** | OW: eigener Menüpunkt «WMS» auf oberster Ebene (F-WM-7; der Test der Oberpunkte zählt dann einen mehr), Masken im gewohnten Aussehen von XS:Lager; OM ohne Maske für Hersteller (F-WM-9, die Entität bleibt, das Portal pflegt sie); **WN** (neu): der Abgleich des Administrators richtet den Rest nach dem **Bestand** (Q-WK-8, Kern WR-97), nur in den Ordnern von WK |
+| Nachzug 1 zu W6 (17.12.2026) | **WAP, WAZ, OWN** | Portalaufträge im Kern mit eigenen Portaldaten (A-156); Auftragszeile mit Dauer und «Verfügbar», Etappenlisten, Gruppen der Handbuchung, das Artikelnummer-Etikett entfällt (A-157); Dossierauswahl der Schnellerfassung nach Kunde und Sparte, lange Exporte, Sinnbilder der Scanner-App (A-158) |
+| Nachzug W6b (17.12.2026) | **FW, BRV, WPT, WAK, KLN, WUP** | Fachwahl am Gerät für Mengenartikel (A-159); Barcode-Regeln mit Versionsmarke, zu grosse Portalanfragen 413, Controller-Tests des Portals (A-160); Kontakt, Kostenstelle und Abschlussdatum über den Auftrags-Port, Kopfänderungen in die Portaldaten (A-161); Dossiernummer, Frist des Excel-Exports, «Verfügbar» ohne Reparaturlager (A-162); Portaldaten der übernommenen Aufträge (A-163) |
+| **W7** | Teil 4: **WP5** | TRE, TRA, TRO, TRU entfallen hier; dazu aus den Nachzügen zu W6: Etappe 1 aus der Maske «Auftrag» in die Portaldaten, Leseseite der Dokumente im Portal, «Verfügbar» ohne Reparaturlager in Portal-Katalog und Artikelauswahl (A-161, A-162) |
 | nach dem Stichtag | Teil 5: **TRE, TRA, TRO, TRU** | Erfassung und Anzeige der Sendungsverfolgung (F-6); TRK aus W5 hält die Tabelle und die Übernahme |
 | unabhängig, vor dem Stichtag | TRB | unverändert |
+
+**Stand 17.12.2026: W6 fertig, mit Nachzug 1 und Nachzug W6b** (Register A-148 bis A-163; Kern-Entwurf Kopf
+«Nachführung 17.12.2026»). Gebaut sind:
+- **Kern (WN, A-148):** Angleichung der Seriennummern an den Bestand (C-097, Q-WK-8) mit Vorschau, Auswahl und Werkzeug
+  `wms-align`; Übernahme-Nachzug zu W5 (WU2, A-155).
+- **Masken und Auswertungen (Teil 2):** Druck WMS – Seriennummer-Etikett, Infoblatt, Lagerplatz-Etikette, Lieferschein
+  (OD, A-149); Lager-Auswertungen L01 bis L16, Menü «WMS» und Rechte (OL, OW, A-150); Masken Lagerkunde, Kundenartikel,
+  Gruppe, Kategorie, Artikel-Preismodell (OM, A-151); Auftrag mit Reiter «Möbel» und Lieferschein WMS, Schnellerfassung,
+  Handbuchung in der Maske «Lager» (OA, A-152).
+- **Scanner (Teil 3):** Scanlisten, Aufträge, freie Funktionen, Lagerinformation, Verwaltung und Oberfläche (S1, S3 bis
+  S6, A-153).
+- **Kundenportal (Teil 4):** Anmeldung, Konten, Rechte, Stammdaten, Aufträge, Benachrichtigungen und Übernahme (WP1 bis
+  WP4, WP6, A-154); die Oberfläche WP5 folgt in W7.
+- **Nachzüge:** die zwei Zeilen der Tabelle oben (A-156 bis A-163).
+- **Migration:** `20261217121858_WarehouseWmsDevicesPortal` (17.12.2026; § 7.3 «Nach W6»): Tabellen von Teil 3 und
+  Teil 4, `wms_order_portal_data` und der Index für L12; im Auftrag keine neue Migration.
+
+Noch offen aus den Abgleichen (folgen mit W7, Register A-161, A-162; Zeile W7 oben): Nachführen der Etappe 1
+(Adressen, Ausführungsdatum und -zeit) aus der Maske «Auftrag» in die Portaldaten, Dokumente der Etappe im Portal (bis
+`IWmsDocumentArchive` eine Leseseite hat), «Verfügbar» ohne Reparaturlager auch im Portal-Katalog und in der
+Artikelauswahl. Betrieb (keine Welle): Frist von IIS mindestens 10 min für den Excel-Export.
 
 **Grundsatz für jeden Auftrag ab W6 (Auftraggeber 15.12.2026):** XS:Lager ist eine Kopie von XS:Dispo und trägt viele
 Tabellen und Funktionen, die es nicht nutzt. Gebaut wird nur, was XS:Lager nachweislich nutzt (Fundstelle in den
@@ -807,8 +834,8 @@ Annahme» und sind nicht geändert. Aus den zwei anders entschiedenen Fragen fol
 **Stand 15.12.2026 (Register C-097).** Alle Fragen der Gruppen B und C sind beantwortet, alle wie die Annahme ausser:
 Q-WK-7 (c) ein umgelagertes Stück zählt in «Paletten (Lagerjournal)» nur am neuen Fach (`JournalPalletsRelocationAtBothBins`
 = `true` ab dem Stichtag; (a) bleibt beim Fachbereich, Helios zeigt beide Zahlen); Q-WK-8 im Zweifel gilt der **Bestand**
-(der Abgleich des Administrators richtet den Rest nach dem Bestand statt nach den Seriennummern; Nachzug des Kerns in W6,
-bis dahin gilt WR-97 wie beschrieben); F-6 die Erfassung der Sendungsverfolgung ist am Stichtag nicht nötig (TRE, TRA,
+(der Abgleich des Administrators richtet den Rest nach dem Bestand statt nach den Seriennummern; umgesetzt mit dem Nachzug
+WN in W6, 17.12.2026, Register A-148, Kern WR-97 und 7.4); F-6 die Erfassung der Sendungsverfolgung ist am Stichtag nicht nötig (TRE, TRA,
 TRO, TRU nach dem Stichtag; TRK bleibt in W5); F-WM-7 eigenes Menü «WMS» mit dem gewohnten Aussehen von XS:Lager (OW,
 W6), im Code weiter Bereich `Wms` des Moduls Lager; F-WM-9 keine Maske für Hersteller (wie im Original pflegt sie das
 Kundenportal; OM baut sie nicht). Grundsatz des Auftraggebers: nur Funktionen und Tabellen bauen, die XS:Lager wirklich
@@ -828,7 +855,7 @@ nutzt. Die Spalte «Vorläufige Annahme» der Tabelle gilt damit als Antwort, wo
 | Q-WK-2 | A | **Kennzahl «Paletten»:** Darf Helios in Nachtlauf und Listen einheitlich Paare Kundenartikel × Fach mit Bestand zählen (die Zahl steigt gegenüber der Historie), und wird sie für die Lagergebühren benutzt? | **Entschieden 08.12.2026:** **anders als die Annahme:** wie bisher zählen. Helios baut die Zählweisen von XS:Lager je Stelle nach. **Nachgeführt 08.12.2026:** XS:Lager zählt auf zwei Arten; Helios führt beide mit eigenem Namen – «Paletten (Seriennummern)» für Nachtlauf, Historie, L03 und L04, «Paletten (Lagerjournal)» für L05 (Teil 1 2.9, WR-80 bis WR-83 mit Beispiel; Teil 2 WR-M82 bis WR-M85); Folgefrage Q-WK-7. Vorher: ja; die Listen zeigen zusätzlich «belegte Fächer»; der Prüflauf zeigt den Unterschied je Lagerkunde | 1, 2 | zu F-8 |
 | Q-WK-4 | A | **Bereich und Sparte** der sechs WMS-Lagerhäuser und der Monatsdossiers ohne Lagerdossier? | **Entschieden 08.12.2026:** wie Annahme. Bereich 301, Sparte 3; je Lagerkunde änderbar | 1 | – |
 | Q-WK-7 | B | **Zwei Palettenzahlen (neu 08.12.2026, folgt aus Q-WK-2):** XS:Lager zählt «Paletten» auf zwei Arten, die für denselben Lagerkunden und Tag verschieden ausfallen (Beispiel Teil 1 4.8: 4 gegen 5). Welche Zahl ist Grundlage der Lagergebühren – die aus den Seriennummern (Nachtlauf, «Paletten heute») oder die aus dem Lagerjournal («Anzahl Paletten am Tag»)? Ist gewollt, dass die erste Zahl Stücke im Zustand «an Lager über Auftrag» auslässt und einen Mengenartikel höchstens als eine Palette zählt? | beide Zahlen getrennt mit eigenem Namen; Helios zeigt beide, bis entschieden ist; Lücken wie bisher; Mengenartikel zählt als eine Palette, solange er Bestand hat; Umlagerungen des Desktops rechnet das Lagerjournal **bis zur Antwort wie heute nur am Ziel** (das alte Fach zählt weiter, bis das Stück dort abgeht) – die Berichtigung ist vorbereitet und abgeschaltet, der Bau wartet nicht (Nachbesserung 08.12.2026; Teil 1 WR-81) | 1, 2 | zu F-8 |
-| Q-WK-8 | B | **Abweichungen aus den bisherigen Handbuchungen (neu 08.12.2026, folgt aus F-14):** Die Desktop-Maske von XS:Lager ändert den Bestand, ohne Seriennummern zu ändern. Nach der Übernahme stimmen Bestand und Seriennummern dort nicht überein, wo am Desktop gebucht wurde. Wer klärt die Abweichungsliste vor dem Stichtag, und gilt im Zweifel der Bestand oder die Seriennummer? | der Probelauf `wms-check` liefert die Liste; der Fachbereich klärt sie vor dem Stichtag in XS:Lager oder danach mit der Handbuchung; den Rest gleicht der Administrator am Stichtag an die Seriennummern an (`AlignSerialStock`) | 1 | – |
+| Q-WK-8 | B | **Abweichungen aus den bisherigen Handbuchungen (neu 08.12.2026, folgt aus F-14):** Die Desktop-Maske von XS:Lager ändert den Bestand, ohne Seriennummern zu ändern. Nach der Übernahme stimmen Bestand und Seriennummern dort nicht überein, wo am Desktop gebucht wurde. Wer klärt die Abweichungsliste vor dem Stichtag, und gilt im Zweifel der Bestand oder die Seriennummer? | der Probelauf `wms-check` liefert die Liste; der Fachbereich klärt sie vor dem Stichtag in XS:Lager oder danach mit der Handbuchung; ~~den Rest gleicht der Administrator am Stichtag an die Seriennummern an~~ **Entschieden 15.12.2026 (C-097): anders als die Annahme**, im Zweifel gilt der Bestand: den Rest richtet der Administrator am Stichtag mit `AlignSerialStock` bzw. `wms-align` nach dem Bestand – fehlende Seriennummern neu, überzählige nach Vorschau und Auswahl ausgebucht, kein Bestand gebucht (umgesetzt WN, 17.12.2026, A-148; Kern WR-97, 7.4) | 1 | – |
 | F-10 | B | **Portalkonten:** Ist es zumutbar, dass alle 126 Portalbenutzer am Stichtag per Mail-Link ein neues Passwort setzen, und wer informiert die Lagerkunden? | ja; der Auftraggeber informiert; Master-Konten werden deaktiviert übernommen | 4 | – |
 | P-F1 | B | **Zweiter Faktor** für die Portal-Anmeldung? | nein; vorbereitet | 4 | – |
 | P-F2 | B | **Mailadressen:** Adresse der Disposition, Absender; sollen Löschmeldungen auch an die Disposition gehen? | der Auftraggeber trägt Adressen ein; Löschmeldungen auch an die Disposition | 4 | – |
@@ -918,7 +945,7 @@ nur Verweise) und § 7 bis § 9 dieser Gliederung.
 | Inventur (LN, Lager-Welle W4) könnte den Bestand von Kundenartikeln mit Seriennummern ohne Seriennummer ändern | fehlende Regel ausserhalb der WMS-Entwürfe | Vorarbeit VW-5 (Kern 8.0, § 7.3), festgelegt in der Nachbesserung 08.12.2026: Regel `warehouse.inventory.wms_serial_item`, Schritt `BookInventoryWmsItemGuard` von WH, erwartetes Testergebnis in Kern 8.9; bis dahin gilt Kern WR-23 für die Inventur nicht (dort vermerkt); Kern A-WK-20 |
 | Für die Handbuchung der Kundenartikel fehlte ein eigenes Recht | fehlendes Recht | Nachbesserung 08.12.2026: eigene Maske der Rechte `WmsDeskBooking` «Lager: Kundenartikel buchen», Präfix `warehouse.wms.deskbookings`, ohne Menüeintrag (Kern 4.9, WR-99, VW-6, A-WK-19; Masken 3.5, 8.6, 8.8, P-01, A-WM-19; § 7.5). Das zuerst vorgesehene Zusatzrecht `warehouse.stock.wmsbook` ist gestrichen: es folgte aus «Ändern» der Maske «Lager» und trennte nichts |
 | Nachprüfung 08.12.2026: eine abgelehnte Handbuchung «aus Auftrag» hätte Sperre und Zustand 21 der Etappe gespeichert | Fehler im Entwurf | Kern 5 «Ablauf einer Handbuchung» Schritte 5a bis 5e, 6.6, 8.6, 8.9 (Pflichttests); Masken 5.8 E, P-21a |
-| Nachprüfung 08.12.2026: `AlignSerialStock` sollte mit Herkunft 9 buchen, die der Buchungsweg von LB abweist; ohne Teilung in 200 Zeilen | Widerspruch zum gebauten LB | Kern WR-97, WR-98, 3.8, 8.3 (`WmsBookingKind.AlignStock = 9`), 8.5 (Pflichttests): Herkunft 1, zwei Durchgänge, Teile von 200 Zeilen |
+| Nachprüfung 08.12.2026: `AlignSerialStock` sollte mit Herkunft 9 buchen, die der Buchungsweg von LB abweist; ohne Teilung in 200 Zeilen | Widerspruch zum gebauten LB | Kern WR-97, WR-98, 3.8, 8.3 (`WmsBookingKind.AlignStock = 9`), 8.5 (Pflichttests): Herkunft 1, zwei Durchgänge, Teile von 200 Zeilen. **Überholt 15.12.2026/17.12.2026 (C-097, A-148):** die Angleichung richtet die Seriennummern nach dem Bestand und bucht keinen Bestand mehr; Durchgänge und Teile entfallen (Kern Kopf «Nachführung 17.12.2026» (1), 3.8, 8.5) |
 | Nachprüfung 08.12.2026: «Paletten (Seriennummern)» zählte Seriennummern ohne Fach als eine Palette je Kundenartikel; das Original zählt eine Gruppe mit leerem Fachbezug nicht als Palette, wohl aber in der Menge | Abweichung vom Original | Kern 2.9, WR-80, WR-83, 4.11, 7.3, 7.6, A-WK-06 e; Masken WR-M83 |
 | Nachprüfung 08.12.2026: «Lagerkunde» stand im Entwurf über den Unterreitern; im Original steht «Mandant Filter» unter Unterreitern und Leiste. «Mietartikel Rücknahme» und «Menge (Rücknahme)» fehlten im Verzeichnis | «nichts wandert»; Verzeichnis | Masken 2.8, 2.12, 6.5, 8.6, 8.8 (Eigenschaft `filterRow` in `ItemStorageTab.tsx`, Koordinator), W-WM-13, A-WM-18 |
 | Nachprüfung 08.12.2026: Abfragen von WH ohne Grenzen; Lagerkunden der Maske «Lager» nur mit dem Recht der Maske «Lagerkunde» lesbar | fehlende Grenzen | Kern 8.9: `WmsDeskLimits`, `ListWmsDeskClients`, zehn Routen; Kern A-WK-21; Masken 6.1, 8.6 |

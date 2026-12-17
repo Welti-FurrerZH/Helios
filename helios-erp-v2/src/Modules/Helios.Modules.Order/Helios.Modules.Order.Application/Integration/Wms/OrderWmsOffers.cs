@@ -35,20 +35,36 @@ namespace Helios.Modules.Order.Application.Integration.Wms;
 /// <param name="CustomerReference">Referenz des Kunden.</param>
 /// <param name="CustomerAddressId">Kundenadresse; leer = die Adresse des Kunden.</param>
 /// <param name="CustomerContactId">Kontaktperson der Kundenadresse.</param>
-/// <param name="Notes">Interne Notizen (<c>strNotes</c>).</param>
+/// <param name="Notes">Interne Notizen (<c>strNotes</c>); <c>null</c> = beim Ändern unverändert.</param>
 /// <param name="Task">Etappe 1.</param>
 /// <param name="Addresses">Lade- und Abladeadressen der Etappe 1, in dieser Reihenfolge.</param>
 /// <param name="ServicePositions">Leistungspositionen der Etappe 1.</param>
+/// <param name="ContactPerson">
+/// Kontaktperson 1 des Kopfs (<c>Contact1</c>, alt <c>strContacPerson1</c>, <c>usp_WMS_ORDE_SaveOrder.sql:405-410, :745-749</c>);
+/// <c>null</c> = unverändert. Wie die übrigen Kontaktfelder getrimmt und auf die Länge des Auftrags gekürzt: das Portal
+/// erlaubt längere Werte und führt sie ungekürzt in seinen Portaldaten.
+/// </param>
+/// <param name="ContactPhone">Telefon 1 (<c>Phone1</c>, alt <c>strContacTel1</c>); <c>null</c> = unverändert.</param>
+/// <param name="ContactMobile">Mobile (<c>Mobile</c>, alt <c>strContactMobile</c>); <c>null</c> = unverändert.</param>
+/// <param name="ContactEmail">E-Mail (<c>Email</c>, alt <c>strContactEMail</c>); <c>null</c> = unverändert.</param>
+/// <param name="CostCenter">Interne Kostenstelle (<c>InternalCostCenter</c>, alt <c>strContactFax</c>); <c>null</c> = unverändert.</param>
+/// <param name="KeepCustomerContact">Beim Ändern bleibt <c>CustomerContactId</c> (das Portal lässt <c>intAddrDID</c> stehen).</param>
 public sealed record WarehouseOrderInput(
     string Title,
     DateOnly OrderDate,
     string CustomerReference,
     Guid? CustomerAddressId,
     Guid? CustomerContactId,
-    string Notes,
+    string? Notes,
     WarehouseTaskInput Task,
     IReadOnlyList<WarehouseAddressInput> Addresses,
-    IReadOnlyList<WarehouseServicePositionInput> ServicePositions);
+    IReadOnlyList<WarehouseServicePositionInput> ServicePositions,
+    string? ContactPerson = null,
+    string? ContactPhone = null,
+    string? ContactMobile = null,
+    string? ContactEmail = null,
+    string? CostCenter = null,
+    bool KeepCustomerContact = false);
 
 /// <summary>Angaben der Etappe 1 eines Lagerauftrags.</summary>
 public sealed record WarehouseTaskInput(
@@ -1038,16 +1054,40 @@ internal static class OrderWmsSupport
             OrderWmsRules.DateAfterClosing,
             $"Das Datum der Etappe liegt nach dem Abschlussdatum des Dossiers ({closing.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}).");
 
-    /// <summary>Der Kopf mit den Angaben der Anfrage; ohne Kundenadresse die bisherige bzw. die des Kunden.</summary>
+    /// <summary>
+    /// Der Kopf mit den Angaben der Anfrage; ohne Kundenadresse die bisherige bzw. die des Kunden. Notiz und Kontaktfelder
+    /// ohne Angabe (<c>null</c>) bleiben; mit <see cref="WarehouseOrderInput.KeepCustomerContact"/> bleibt auch die Kontaktperson
+    /// der Kundenadresse (<c>usp_WMS_ORDE_SaveOrder.sql:405-410, :745-749</c>).
+    /// </summary>
     public static OrderHeaderData Header(OrderHeaderData current, WarehouseOrderInput input, Guid? fallbackAddressId) => current with
     {
         Title = input.Title,
         OrderDate = input.OrderDate,
-        CustomerReference = input.CustomerReference,
+        // Das Portal nimmt die Referenz mit 200 Zeichen an und führt sie so in seinen Portaldaten; der Auftrag mit 100 wie
+        // tblOrder.strCustomerOrderNo1 des ERP (Abgleich N2K, wie die Kostenstelle gekürzt statt abgelehnt).
+        CustomerReference = Fit(input.CustomerReference, current.CustomerReference, OrderEntry.CustomerReferenceMaxLength) ?? string.Empty,
         CustomerAddressId = OrderSupport.NonEmpty(input.CustomerAddressId) ?? fallbackAddressId,
-        CustomerContactId = OrderSupport.NonEmpty(input.CustomerContactId),
-        InternalNotes = input.Notes,
+        CustomerContactId = input.KeepCustomerContact ? current.CustomerContactId : OrderSupport.NonEmpty(input.CustomerContactId),
+        InternalNotes = input.Notes ?? current.InternalNotes,
+        Contact1 = Fit(input.ContactPerson, current.Contact1, OrderEntry.ContactMaxLength),
+        Phone1 = Fit(input.ContactPhone, current.Phone1, OrderEntry.PhoneMaxLength),
+        Mobile = Fit(input.ContactMobile, current.Mobile, OrderEntry.PhoneMaxLength),
+        Email = Fit(input.ContactEmail, current.Email, OrderEntry.EmailMaxLength),
+        // Die interne Kostenstelle hat im Auftrag die Länge eines Telefons (OrderEntry: «cost_center_too_long»).
+        InternalCostCenter = Fit(input.CostCenter, current.InternalCostCenter, OrderEntry.PhoneMaxLength),
     };
+
+    /// <summary>Ein Kontaktfeld: <c>null</c> = bisheriger Wert; sonst getrimmt und höchstens <paramref name="maxLength"/> Zeichen.</summary>
+    internal static string? Fit(string? value, string? current, int maxLength)
+    {
+        if (value is null)
+        {
+            return current;
+        }
+
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength].TrimEnd();
+    }
 
     /// <summary>Die Etappe mit den Angaben der Anfrage; übrige Felder bleiben.</summary>
     public static OrderTaskData TaskData(OrderTaskData current, WarehouseTaskInput input) => current with

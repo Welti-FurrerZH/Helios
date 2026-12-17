@@ -1,5 +1,6 @@
 using Helios.Modules.Order.Application.Integration.Wms;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Helios.Modules.Order.Infrastructure.Persistence.Wms;
 
@@ -16,7 +17,10 @@ namespace Helios.Modules.Order.Infrastructure.Persistence.Wms;
 /// </remarks>
 public static class OrderWmsRegistration
 {
-    /// <summary>Trägt den Datenzugriff ein (<see cref="IOrderWmsStore"/>).</summary>
+    /// <summary>
+    /// Trägt den Datenzugriff ein (<see cref="IOrderWmsStore"/>) und die Ersatz-Umsetzung des Ports
+    /// <see cref="IOrderWmsHeadSync"/> (der Host ersetzt sie durch seinen Adapter, Paket WAK).
+    /// </summary>
     /// <param name="services">Die Service-Collection.</param>
     /// <returns>Die Service-Collection zur Verkettung.</returns>
     public static IServiceCollection AddOrderWms(this IServiceCollection services)
@@ -24,6 +28,7 @@ public static class OrderWmsRegistration
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddScoped<IOrderWmsStore, OrderWmsStore>();
+        services.TryAddScoped<IOrderWmsHeadSync, UnavailableOrderWmsHeadSync>();
 
         return services;
     }

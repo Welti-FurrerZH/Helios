@@ -224,9 +224,17 @@ public sealed class SerialNumber : AuditableEntity<SerialNumberId>
             OrderPositionId = position;
         }
 
-        var move = next == SerialState.Sold ? SerialMove.Outbound : MoveOf(transition.Kind);
+        var move = next == SerialState.Sold ? SerialMove.Outbound : MoveOf(transition.Kind, next);
         return Append(transition, move, next, location ?? transition.LocationId, 1m, at, byName);
     }
+
+    /// <summary>
+    /// Bewegung des Journals zu einer Buchungsart und dem neuen Zustand: die Angleichung an den Bestand
+    /// (<see cref="WmsBookingKind.AlignStock"/>, WR-97) ist Eingang, wenn die Seriennummer an Lager kommt, sonst Ausgang.
+    /// </summary>
+    private static SerialMove MoveOf(WmsBookingKind kind, SerialState next) => kind == WmsBookingKind.AlignStock
+        ? next is SerialState.InStock or SerialState.InStockReturned ? SerialMove.Inbound : SerialMove.Outbound
+        : MoveOf(kind);
 
     /// <summary>Etikett gedruckt.</summary>
     public void MarkPrinted() => IsPrinted = true;
@@ -238,7 +246,7 @@ public sealed class SerialNumber : AuditableEntity<SerialNumberId>
         WmsBookingKind.Store or WmsBookingKind.RelocateIn or WmsBookingKind.ReceiveForOrder => SerialMove.Inbound,
         WmsBookingKind.Dispose or WmsBookingKind.RelocateOut or WmsBookingKind.IssueForOrder => SerialMove.Outbound,
         WmsBookingKind.Relocate => SerialMove.Relocation,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Diese Buchungsart schreibt kein Seriennummer-Journal."),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Diese Buchungsart hat keine feste Bewegung des Seriennummer-Journals."),
     };
 
     private static Guid RequiredItem(Guid itemId) =>

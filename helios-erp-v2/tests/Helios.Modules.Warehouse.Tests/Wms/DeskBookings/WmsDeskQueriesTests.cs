@@ -19,6 +19,15 @@ namespace Helios.Modules.Warehouse.Tests.Wms.DeskBookings;
 /// <summary>Abfragen der Handbuchung: Lagerkunden, Kundenartikel, Fächer, Seriennummern, Vorprüfung, Etappen, Vorschlag.</summary>
 public sealed class WmsDeskQueriesTests
 {
+    [Theory]
+    [InlineData("226.11.04", true)]
+    [InlineData("2261104", true)]
+    [InlineData("226.11.05", false)]
+    [InlineData(".", false)]
+    public void Etappen_nach_der_Dossiernummer_mit_oder_ohne_Punkte_gesucht(string search, bool expected) =>
+        WmsDeskQuerySupport.MatchesTask(new WmsDeskTaskDto(Guid.NewGuid(), 2261104003L, 30012345, 1, new DateOnly(2026, 12, 17), "Muster AG", 1, null), search)
+            .Should().Be(expected);
+
     private static readonly Guid Client = DeskFixture.ClientId;
     private static readonly Guid Item = DeskFixture.SerialItem;
 
@@ -58,7 +67,7 @@ public sealed class WmsDeskQueriesTests
     public static TheoryData<string, string> Routes()
     {
         var data = new TheoryData<string, string>();
-        foreach (var route in new[] { "clients", "items", "item", "sources", "targets", "serials", "check", "tasks", "propose" })
+        foreach (var route in new[] { "clients", "groups", "items", "item", "sources", "targets", "serials", "check", "tasks", "propose" })
         {
             data.Add(route, WarehousePermissions.StockView);
             data.Add(route, WmsPermissions.DeskBookingsView);
@@ -78,10 +87,12 @@ public sealed class WmsDeskQueriesTests
         errors.Should().ContainSingle().Which.Should().BeOfType<ForbiddenError>();
         await Reader.DidNotReceiveWithAnyArgs().ListItemsAsync(default, default, default, default, default, default);
         await Reader.DidNotReceiveWithAnyArgs().ListClientsAsync(default, default);
+        await Reader.DidNotReceiveWithAnyArgs().ListGroupsAsync(default, default, default);
     }
 
     [Theory]
     [InlineData("clients")]
+    [InlineData("groups")]
     [InlineData("items")]
     [InlineData("item")]
     [InlineData("sources")]
@@ -108,6 +119,41 @@ public sealed class WmsDeskQueriesTests
 
         result.Value.Should().ContainSingle().Which.ClientId.Should().Be(Client);
         _user.HasPermission(WmsPermissions.ClientsView).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Gruppen_des_Lagerkunden_unter_den_Rechten_der_Handbuchung_in_der_Reihenfolge_des_Lesers()
+    {
+        var first = new WmsDeskGroupDto(Guid.NewGuid(), "20", "Vitrinen");
+        var second = new WmsDeskGroupDto(Guid.NewGuid(), "10", "Bilder");
+        Reader.ListGroupsAsync(Client, WmsDeskLimits.MaxGroups, Arg.Any<CancellationToken>()).Returns([first, second]);
+
+        var result = await new ListWmsDeskGroupsHandler(_clients, Reader, _user).Handle(new ListWmsDeskGroups(Client), CancellationToken.None);
+
+        result.Value.Should().Equal(first, second);
+        _user.HasPermission(WmsPermissions.ItemGroupsView).Should().BeFalse();
+        _user.HasPermission(WmsPermissions.ItemsView).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Gruppen_eines_nicht_sichtbaren_Lagerkunden_gelten_als_nicht_gefunden()
+    {
+        _clients.GetVisibleClientIdsAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<Guid> { DeskFixture.OtherClientId });
+
+        var result = await new ListWmsDeskGroupsHandler(_clients, Reader, _user).Handle(new ListWmsDeskGroups(Client), CancellationToken.None);
+
+        result.Errors.Should().ContainSingle().Which.Should().BeOfType<NotFoundError>();
+        await Reader.DidNotReceiveWithAnyArgs().ListGroupsAsync(default, default, default);
+    }
+
+    [Fact]
+    public void Gruppen_brauchen_den_Lagerkunden()
+    {
+        var validator = new ListWmsDeskGroupsValidator();
+
+        validator.Validate(new ListWmsDeskGroups(Guid.Empty)).Errors.Should().ContainSingle()
+            .Which.ErrorCode.Should().Be(WmsDeskRuleNames.ClientRequired);
+        validator.Validate(new ListWmsDeskGroups(Client)).IsValid.Should().BeTrue();
     }
 
     [Fact]
@@ -490,6 +536,7 @@ public sealed class WmsDeskQueriesTests
         return route switch
         {
             "clients" => (await new ListWmsDeskClientsHandler(_clients, Reader, _user).Handle(new ListWmsDeskClients(), CancellationToken.None)).Errors,
+            "groups" => (await new ListWmsDeskGroupsHandler(_clients, Reader, _user).Handle(new ListWmsDeskGroups(Client), CancellationToken.None)).Errors,
             "items" => (await new ListWmsDeskItemsHandler(_clients, Reader, _user).Handle(new ListWmsDeskItems(Client, null, null), CancellationToken.None)).Errors,
             "item" => (await new GetWmsDeskItemHandler(_clients, Reader, _user).Handle(new GetWmsDeskItem(Item), CancellationToken.None)).Errors,
             "sources" => (await new ListWmsDeskSourcesHandler(_clients, Reader, locations, _stock, _user).Handle(new ListWmsDeskSources(Item), CancellationToken.None)).Errors,

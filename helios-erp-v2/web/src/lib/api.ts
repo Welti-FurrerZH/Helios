@@ -111,24 +111,54 @@ function notifyUnauthorized(path: string) {
   }
 }
 
-/** Nach dieser Zeit ohne vollständige Antwort gilt der Aufruf als gescheitert. */
-const timeoutMs = 30_000
+/** Vorgabe: Nach dieser Zeit ohne vollständige Antwort gilt der Aufruf als gescheitert. */
+export const defaultApiTimeoutMs = 30_000
 
-function timeoutSignal(): AbortSignal | undefined {
+/**
+ * Längste Frist eines Aufrufs (eine Stunde); sie reicht für jeden langen Export. Die Grenze schützt vor dem Überlauf
+ * des Zeitgebers im Browser: Ab rund 24,8 Tagen bräche er sofort ab.
+ */
+export const maxApiTimeoutMs = 3_600_000
+
+/**
+ * Frist eines Aufrufs in Millisekunden: ohne Angabe oder bei einem unbrauchbaren Wert (keine Zahl, unendlich, 0 oder
+ * negativ) die Vorgabe {@link defaultApiTimeoutMs}, sonst die verlangte, aufgerundet und höchstens
+ * {@link maxApiTimeoutMs}.
+ */
+export function requestTimeoutMs(timeoutMs?: number): number {
+  if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return defaultApiTimeoutMs
+  }
+  return Math.min(Math.ceil(timeoutMs), maxApiTimeoutMs)
+}
+
+/** Signal, das nach der Frist (siehe {@link requestTimeoutMs}) abbricht; auch für eigene Abrufe (Dateien). */
+export function timeoutSignal(timeoutMs?: number): AbortSignal | undefined {
   // Ältere Browser kennen `AbortSignal.timeout` nicht; dort gilt die Wartezeit des Browsers.
-  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(requestTimeoutMs(timeoutMs)) : undefined
 }
 
 const isTimeout = (failure: unknown): boolean => isRecord(failure) && failure.name === 'TimeoutError'
 
 const timeoutError = () => new ApiError(0, 'helios.technical.timeout', 'Der Server antwortet nicht.', [])
 
+/** Angaben eines Aufrufs. */
+export interface ApiInit {
+  method?: string
+  body?: unknown
+  /**
+   * Frist dieses Aufrufs in Millisekunden; ohne Angabe 30 s ({@link defaultApiTimeoutMs}). Nur für Aufrufe, die
+   * nachweislich lange rechnen (z. B. die «Lager-Auswertungen» bis zur Grenze der Exportzeilen).
+   */
+  timeoutMs?: number
+}
+
 /**
  * Ruft die API auf. Wirft bei jeder Fehlerantwort einen {@link ApiError} – auch wenn der Server
  * nicht erreichbar ist, nicht rechtzeitig antwortet oder eine unlesbare Antwort liefert;
  * bei «204 No Content» ist das Ergebnis `undefined`.
  */
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   // «X-Helios-Request» ist der CSRF-Schutz der API: Fremde Seiten können diesen Kopf nicht setzen.
   const headers: Record<string, string> = { Accept: 'application/json', 'X-Helios-Request': '1' }
   if (init.body !== undefined) {
@@ -144,7 +174,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       credentials: 'same-origin',
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       // Gilt bis zum Ende der Antwort, also auch für das Lesen des Inhalts weiter unten.
-      signal: timeoutSignal(),
+      signal: timeoutSignal(init.timeoutMs),
     })
   } catch (failure) {
     throw isTimeout(failure) ? timeoutError() : new ApiError(0, 'helios.technical.unreachable', 'Der Server ist nicht erreichbar.', [])

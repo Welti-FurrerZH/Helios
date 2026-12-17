@@ -44,6 +44,22 @@ public sealed class WmsDeskReader(WarehouseDbContext context) : IWmsDeskReader
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<WmsDeskGroupDto>> ListGroupsAsync(Guid clientId, int max, CancellationToken cancellationToken)
+    {
+        if (clientId == Guid.Empty || max <= 0)
+        {
+            return [];
+        }
+
+        var rows = await GroupsQuery(context.Set<WmsItemGroup>(), clientId)
+            .Take(max)
+            .Select(group => new { group.Id, group.Number, group.Name })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return rows.Select(row => new WmsDeskGroupDto(row.Id.Value, row.Number, row.Name)).ToList();
+    }
+
+    /// <inheritdoc />
     public async Task<WmsDeskItemPage> ListItemsAsync(
         Guid clientId,
         string? search,
@@ -176,6 +192,20 @@ public sealed class WmsDeskReader(WarehouseDbContext context) : IWmsDeskReader
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         return rows.Select(row => new WmsDeskTaskRow(row.TaskId, row.OpenLineCount)).ToList();
+    }
+
+    /// <summary>
+    /// Gruppen des Lagerkunden nach Reihenfolge, Name und Id wie das Original (<c>usp_ITEM_GetItemGroup.sql:157</c>; Index
+    /// <c>(tenant_id, client_id)</c>; gelöschte blendet der Filter des Kontexts aus).
+    /// </summary>
+    internal static IQueryable<WmsItemGroup> GroupsQuery(IQueryable<WmsItemGroup> groups, Guid clientId)
+    {
+        var client = WmsClientId.From(clientId);
+        return groups.AsNoTracking()
+            .Where(group => group.ClientId == client)
+            .OrderBy(group => group.SortOrder)
+            .ThenBy(group => group.Name)
+            .ThenBy(group => group.Id);
     }
 
     /// <summary>Aktive Kundenartikel des Lagerkunden, gesucht in Nummer, Zusatznummern und Name (Index <c>(tenant_id, client_id, number)</c>).</summary>

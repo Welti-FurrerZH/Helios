@@ -2,6 +2,7 @@ using FluentResults;
 using Helios.Shared.Application.Errors;
 using Helios.Shared.Domain.Exceptions;
 using MediatR;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -164,6 +165,10 @@ public static class ApiServiceCollectionExtensions
     {
         services.AddProblemDetails();
         services.AddExceptionHandler<DomainExceptionHandler>();
+
+        // Zu grosse Anfrage beim Lesen des Körpers (BadHttpRequestException) mit ihrem Status (413) statt 500.
+        services.Configure<ExceptionHandlerOptions>(options => options.StatusCodeSelector = exception =>
+            exception is BadHttpRequestException badRequest ? badRequest.StatusCode : StatusCodes.Status500InternalServerError);
 
         // Fehler beim Lesen der Anfrage (falscher Typ, fehlendes Feld) im selben Format wie alle
         // anderen Eingabefehler, damit die Oberfläche nur eine Form kennen muss.

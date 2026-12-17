@@ -1,9 +1,12 @@
 using Helios.Api.Integration.Warehouse.Core;
 using Helios.Api.Integration.Warehouse.Wms.Core;
 using Helios.Api.Integration.Warehouse.Wms.Orders;
+using Helios.Api.Integration.Warehouse.Wms.Portal;
+using Helios.Api.Integration.Warehouse.Wms.Printing;
 using Helios.Api.Integration.Warehouse.Wms.Tracking;
 using Helios.Modules.Warehouse.Application.Common.Ports;
 using Helios.Modules.Warehouse.Application.Wms.Common;
+using Helios.Modules.Warehouse.Application.Wms.Devices.Common;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Helios.Api.Integration.Warehouse.Wms;
@@ -30,6 +33,13 @@ public static class WmsIntegrationRegistration
         // Lageraufträge (WA) und Tracking (TRK, Texte der Stufen).
         services.AddWmsOrderAdapters();
         services.AddWarehouseWmsTrackingIntegration();
+
+        // WMS-Welle W6: Druck der Masken (OD), Einstellungen des Scanners (S1), Adapter des Kundenportals (WP2, WP3).
+        services.AddWarehouseWmsDeskIntegration(configuration);
+        var scanner = configuration.GetSection(WmsScannerSettings.SectionName).Get<WmsScannerSettings>() ?? new WmsScannerSettings();
+        scanner.EnvironmentLabel = configuration["Helios:Auth:EnvironmentLabel"] ?? string.Empty;
+        services.Replace(ServiceDescriptor.Singleton(scanner));
+        services.AddWarehouseWmsPortalIntegration();
         return services;
     }
 

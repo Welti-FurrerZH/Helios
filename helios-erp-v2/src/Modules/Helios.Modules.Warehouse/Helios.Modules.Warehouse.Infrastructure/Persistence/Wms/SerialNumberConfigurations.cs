@@ -68,6 +68,9 @@ internal sealed class SerialJournalEntryConfiguration : IEntityTypeConfiguration
 {
     public const string TableName = "serial_number_journal";
 
+    /// <summary>Index der Journalzeilen je Kundenartikel-Zeile (L12; 48 Zeichen).</summary>
+    public const string OrderLineIndexName = "ix_serial_number_journal_tenant_id_order_line_id";
+
     public void Configure(EntityTypeBuilder<SerialJournalEntry> builder)
     {
         builder.ToTable(TableName);
@@ -95,6 +98,11 @@ internal sealed class SerialJournalEntryConfiguration : IEntityTypeConfiguration
 
         // Bewegungen eines Vorgangs.
         builder.HasIndex(entry => entry.BookingId).HasFilter("booking_id IS NOT NULL");
+
+        // Auslagerungen auf Kundenartikel-Zeilen: Liste L12 «Artikel – Serien-Nr Auslagerung» (Abgleich T2, Nachzug W6).
+        builder.HasIndex(entry => new { entry.TenantId, entry.OrderLineId })
+            .HasDatabaseName(OrderLineIndexName)
+            .HasFilter("order_line_id IS NOT NULL");
 
         builder.HasIndex(entry => new { entry.TenantId, entry.Origin, entry.LegacyId })
             .IsUnique()

@@ -71,6 +71,8 @@ public sealed class UserValidatorTests
     [InlineData("system:nachfassen")]
     [InlineData("System:Abgleich")]
     [InlineData("  SYSTEM:x")]
+    [InlineData("portal:1001")]
+    [InlineData(" Portal:x")]
     public void Benutzernamen_der_Systembenutzer_sind_reserviert(string userName)
     {
         var create = CreateValidator.Validate(UserSamples.Create() with { UserName = userName });

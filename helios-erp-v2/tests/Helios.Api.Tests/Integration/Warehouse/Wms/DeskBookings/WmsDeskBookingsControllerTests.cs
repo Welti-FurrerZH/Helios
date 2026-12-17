@@ -44,12 +44,13 @@ public sealed class WmsDeskBookingsControllerTests : IDisposable
         typeof(CheckWmsDeskSerialsHandler),
         typeof(ListWmsDeskTasksHandler),
         typeof(ProposeWmsDeskLinesHandler),
+        typeof(ListWmsDeskGroupsHandler),
     ];
 
     private readonly List<ServiceProvider> _providers = [];
 
     /// <summary>Lesende Routen: je ein gültiger Aufruf.</summary>
-    public static TheoryData<string> ViewRoutes => new() { "clients", "items", "item", "sources", "targets", "serials", "check", "tasks", "lines" };
+    public static TheoryData<string> ViewRoutes => new() { "clients", "items", "item", "sources", "targets", "serials", "check", "tasks", "lines", "groups" };
 
     public void Dispose()
     {
@@ -171,6 +172,7 @@ public sealed class WmsDeskBookingsControllerTests : IDisposable
             "check" => controller.CheckSerials(Check(["SN-1"]), ct),
             "tasks" => controller.Tasks(ClientId, WmsDirection.Issue, null, 1, 50, ct),
             "lines" => controller.TaskLines(TaskId, WmsDirection.Issue, ct),
+            "groups" => controller.Groups(ClientId, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(route), route, "Unbekannte Route."),
         };
     }

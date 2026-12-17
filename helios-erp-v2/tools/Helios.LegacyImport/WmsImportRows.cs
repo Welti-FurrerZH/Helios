@@ -593,6 +593,15 @@ public sealed record WmsOrderRow : WmsLegacyRow
     public int ClientId { get; init; }
     public int ClientBranchId { get; init; }
 
+    // Kontakt und Kostenstelle für die Portaldaten (usp_WEBAPI_ORDE_GetOrder.sql:226-230; Nachzug W6, WUP).
+    public string? ContactPerson { get; init; }
+    public string? ContactPhone { get; init; }
+    public string? ContactMobile { get; init; }
+    public string? ContactEmail { get; init; }
+
+    /// <summary><c>strContactFax</c>: Kostenstelle des Portals (<c>usp_WEBAPI_ORDE_GetOrder.sql:226</c>).</summary>
+    public string? CostCenter { get; init; }
+
     public static WmsOrderRow Parse(JsonElement row) => new()
     {
         Id = LegacyJson.ReadRequiredInt(row, IdColumn),
@@ -612,6 +621,65 @@ public sealed record WmsOrderRow : WmsLegacyRow
         Notes = OrderJson.Text(row, "strNotes"),
         ClientId = OrderJson.Key(row, "intCompDepID"),
         ClientBranchId = OrderJson.Key(row, "intCompDepBraID"),
+        ContactPerson = OrderJson.Text(row, "strContacPerson1"),
+        ContactPhone = OrderJson.Text(row, "strContacTel1"),
+        ContactMobile = OrderJson.Text(row, "strContactMobile"),
+        ContactEmail = OrderJson.Text(row, "strContactEMail"),
+        CostCenter = OrderJson.Text(row, "strContactFax"),
+    };
+}
+
+/// <summary>
+/// Adresse eines Auftrags aus <c>WMS_tblOrderAddress.json</c> (je Etappe, Art 1 «von», 2 «nach»; Nachzug W6, WUP).
+/// Das Portal schrieb Gebäude-Nr. → <c>strCompanyName</c>, Adresszeile 3 → <c>strFloor</c>, Gebäudecode →
+/// <c>strDistance</c> (WR-P28, <c>usp_WEBAPI_ORDE_SaveOrder.sql:543</c>, <c>:554-555</c>).
+/// </summary>
+public sealed record WmsOrderAddressRow : WmsLegacyRow
+{
+    public const string IdColumn = "intOrderAddressID";
+
+    public int OrderId { get; init; }
+    public int TaskId { get; init; }
+    public int Type { get; init; }
+    public int Sort { get; init; }
+    public string? CompanyName { get; init; }
+    public string? Name { get; init; }
+    public string? FirstName { get; init; }
+    public string? Address1 { get; init; }
+    public string? Address2 { get; init; }
+    public string? Zip { get; init; }
+    public string? City { get; init; }
+    public int CountryId { get; init; }
+    public string? Phone { get; init; }
+    public string? Mobile { get; init; }
+    public string? Floor { get; init; }
+    public string? Distance { get; init; }
+    public string? Remarks { get; init; }
+
+    public static WmsOrderAddressRow Parse(JsonElement row) => new()
+    {
+        Id = LegacyJson.ReadRequiredInt(row, IdColumn),
+        CompanyId = OrderJson.Key(row, "intCompanyID"),
+        IsDeleted = OrderJson.IsDeleted(row),
+        Stamp = OrderJson.Stamp(row),
+        SourceDb = Source(row),
+        OrderId = OrderJson.Key(row, "intOrderID"),
+        TaskId = OrderJson.Key(row, "intOrderTaskID"),
+        Type = OrderJson.Int(row, "intType"),
+        Sort = OrderJson.Int(row, "intSort"),
+        CompanyName = OrderJson.Text(row, "strCompanyName"),
+        Name = OrderJson.Text(row, "strName"),
+        FirstName = OrderJson.Text(row, "strFirstName"),
+        Address1 = OrderJson.Text(row, "strAddress1"),
+        Address2 = OrderJson.Text(row, "strAddress2"),
+        Zip = OrderJson.Text(row, "strZip"),
+        City = OrderJson.Text(row, "strCity"),
+        CountryId = OrderJson.Key(row, "intCountryID"),
+        Phone = OrderJson.Text(row, "strPhone1"),
+        Mobile = OrderJson.Text(row, "strMobile"),
+        Floor = OrderJson.Text(row, "strFloor"),
+        Distance = OrderJson.Text(row, "strDistance"),
+        Remarks = OrderJson.Text(row, "strRemarks"),
     };
 }
 
@@ -636,6 +704,18 @@ public sealed record WmsTaskRow : WmsLegacyRow
     public string? Remarks { get; init; }
     public int ClientId { get; init; }
 
+    // Für die Anlage fehlender ERP-Aufträge (wms-orders --create-missing): Felder der Etappe 1 von CreateWarehouseOrder.
+    public DateTime? TimeFrom { get; init; }
+    public DateTime? TimeTo { get; init; }
+    public DateTime? GrossTimeFrom { get; init; }
+    public DateTime? GrossTimeTo { get; init; }
+    public string? DateTimeText { get; init; }
+    public string? Volume { get; init; }
+    public string? Instructions { get; init; }
+    public string? AuxiliaryMaterial { get; init; }
+    public string? Packing { get; init; }
+    public bool ShowInScheduling { get; init; }
+
     public static WmsTaskRow Parse(JsonElement row) => new()
     {
         Id = LegacyJson.ReadRequiredInt(row, IdColumn),
@@ -652,6 +732,16 @@ public sealed record WmsTaskRow : WmsLegacyRow
         DateTo = OrderJson.Moment(row, "dtmDateTo"),
         Remarks = OrderJson.Text(row, "strRemarks"),
         ClientId = OrderJson.Key(row, "intCompDepID"),
+        TimeFrom = OrderJson.Moment(row, "dtmTimeFrom"),
+        TimeTo = OrderJson.Moment(row, "dtmTimeTo"),
+        GrossTimeFrom = OrderJson.Moment(row, "dtmGrossTimeFrom"),
+        GrossTimeTo = OrderJson.Moment(row, "dtmGrossTimeTo"),
+        DateTimeText = OrderJson.Text(row, "strDateTimeDesc"),
+        Volume = OrderJson.Text(row, "strVolume"),
+        Instructions = OrderJson.Text(row, "strInstruction"),
+        AuxiliaryMaterial = OrderJson.Text(row, "strAuxMaterial"),
+        Packing = OrderJson.Text(row, "strPacking"),
+        ShowInScheduling = OrderJson.Flag(row, "IsShowInScheduling"),
     };
 }
 

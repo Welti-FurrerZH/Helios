@@ -37,7 +37,7 @@ public interface IWmsScanLookup
     /// </summary>
     Task<WmsBinContentDto?> GetBinContentAsync(Guid locationId, string language, CancellationToken cancellationToken);
 
-    /// <summary>Fachhinweise: die Orte mit Bestand des Kundenartikels, jüngster Bestand zuerst (höchstens 200).</summary>
+    /// <summary>Fachhinweise und Fachwahl am Gerät: die Fächer (Art Fach, nicht gelöscht, in einem Lagerhaus) mit Bestand des Kundenartikels, jüngster Bestand zuerst (höchstens 200).</summary>
     Task<IReadOnlyList<WmsItemLocationDto>> GetItemLocationsAsync(Guid itemId, CancellationToken cancellationToken);
 }
 

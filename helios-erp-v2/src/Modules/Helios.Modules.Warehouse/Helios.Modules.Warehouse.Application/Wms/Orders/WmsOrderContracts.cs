@@ -130,6 +130,14 @@ public sealed record WmsTaskView(
     WmsDirection? LockedDirection);
 
 /// <summary>Kundenartikel-Zeile einer Etappe mit Artikel und Fachhinweisen.</summary>
+/// <param name="Duration">
+/// Dauer (<c>decHRPeriod</c>, vom Portal gesetzt); <c>null</c> ohne. Die Maske schickt sie beim Ändern der Zeile unverändert
+/// zurück, sonst löscht <c>WmsOrderLine.Apply</c> sie (Nachzug W6).
+/// </param>
+/// <param name="Available">
+/// «Verfügbar» (WR-M42): Bestand des Kundenartikels minus Reservierung der anderen Zeilen (WR-62); nur
+/// <c>GetWmsTask</c> füllt ihn, sonst <c>null</c>.
+/// </param>
 public sealed record WmsTaskLineView(
     Guid LineId,
     Guid TaskId,
@@ -145,7 +153,9 @@ public sealed record WmsTaskLineView(
     string Room,
     WmsProcessingState State,
     bool IsAdditional,
-    IReadOnlyList<WmsLocationHint> Hints);
+    IReadOnlyList<WmsLocationHint> Hints,
+    decimal? Duration = null,
+    decimal? Available = null);
 
 /// <summary>WMS-Teil eines Auftrags (<c>wms_orders</c>, 3.9).</summary>
 public sealed record WmsOrderPartView(
@@ -175,7 +185,11 @@ public interface IWmsTaskDirectory
     /// <summary>Etappen mit Lagerauftrag, auch gelöschte (mit <c>IsDeleted</c>); andere fehlen.</summary>
     Task<IReadOnlyList<WmsTaskView>> GetTasksAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken);
 
-    /// <summary>Nicht gelöschte Etappen der Lageraufträge des Lagerkunden mit «Datum von» im Zeitraum.</summary>
+    /// <summary>
+    /// Nicht gelöschte Etappen der Lageraufträge des Lagerkunden mit «Datum von» im Zeitraum, nach «Datum von»; höchstens
+    /// <see cref="WmsOrderLimits.MaxTasksPerPeriod"/>, bei mehr Treffern die aus den neuesten Lageraufträgen (die Aufrufer
+    /// melden dann «Bitte Filter einschränken»).
+    /// </summary>
     Task<IReadOnlyList<WmsTaskView>> ListTasksAsync(Guid clientId, DateOnly from, DateOnly to, bool shownInSchedulingOnly, CancellationToken cancellationToken);
 
     /// <summary>WMS-Teil eines Auftrags; <c>null</c> ohne.</summary>

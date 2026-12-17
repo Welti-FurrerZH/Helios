@@ -91,6 +91,9 @@ public enum WmsMasterDataKind
 /// <param name="Availability">Filter nach Verfügbarkeit (WR-62, Teil 4 WR-P30).</param>
 /// <param name="Sort">Sortierung.</param>
 /// <param name="Descending">Absteigend.</param>
+/// <param name="OnlySerialItems">
+/// Nur Kundenartikel mit Seriennummern (Gerät «Hinzufügen», Teil 3 S4; vor der Grenze der Treffer, Abgleich T3).
+/// </param>
 public sealed record WmsItemQuery(
     Guid ClientId,
     Guid? ItemId,
@@ -103,7 +106,8 @@ public sealed record WmsItemQuery(
     bool OnlyActive,
     WmsAvailabilityFilter Availability,
     WmsItemSort Sort,
-    bool Descending);
+    bool Descending,
+    bool OnlySerialItems = false);
 
 /// <summary>Filter nach Verfügbarkeit.</summary>
 public enum WmsAvailabilityFilter

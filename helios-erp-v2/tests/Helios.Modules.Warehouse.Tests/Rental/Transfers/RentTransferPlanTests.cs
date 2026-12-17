@@ -387,7 +387,10 @@ public sealed class RentTransferPlanTests
     [InlineData(0L, "")]
     [InlineData(12345L, "12345")]
     [InlineData(2_026_010_001L, "202.60.10.001")]
-    [InlineData(123456L, "123.45.6.")]
+    [InlineData(123456L, "123.45.6")]
+    [InlineData(2_026_303L, "202.63.03")]
+    [InlineData(2_261_104_003L, "226.11.04.003")]
+    [InlineData(20_263_031_234L, "202.63.03.1234")]
     public void Dossiernummer_wie_in_der_Oberflaeche(long? number, string expected)
     {
         RentTransferRules.DossierNumber(number).Should().Be(expected);

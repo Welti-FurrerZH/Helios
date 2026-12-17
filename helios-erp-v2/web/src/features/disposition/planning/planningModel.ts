@@ -1,5 +1,6 @@
 import { formatDate } from '../../../lib/format'
 import { formatOrderNumber } from '../../../lib/orderNumber'
+import { formatDossierNumber } from '../../project/dossiers/dossierApi'
 import { type PlanningRun, type PlanningTask, planningScheduledStatus } from '../api/planningApi'
 import { type MinuteWindow, type TimeScale, datesFrom, diffDays, formatDayShort, minutesPerDay, parseTime, shortTime, weekdayOf } from '../timeline'
 
@@ -120,7 +121,7 @@ export function taskTooltip(task: PlanningTask, functionName: (id: string | null
     lines.push(title)
   }
   if (task.dossierNumber !== null) {
-    lines.push(`Dossier-Nr.: ${task.dossierNumber}`)
+    lines.push(`Dossier-Nr.: ${formatDossierNumber(task.dossierNumber)}`)
   }
   if (task.customerReference !== '') {
     lines.push(`Referenz-Nr.: ${task.customerReference}`)

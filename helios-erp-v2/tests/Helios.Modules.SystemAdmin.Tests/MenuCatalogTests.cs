@@ -37,9 +37,9 @@ public sealed class MenuCatalogTests
     }
 
     [Fact]
-    public void Katalog_enthaelt_69_Masken()
+    public void Katalog_enthaelt_80_Masken()
     {
-        Catalog.Screens.Should().HaveCount(69, "67 Masken des Originals, die Maske der Rechte «Lager: Kundenartikel buchen» (VW-6) und «Handgeräte» (S2)");
+        Catalog.Screens.Should().HaveCount(80, "67 Masken des Originals, «Lager: Kundenartikel buchen» (VW-6), «Handgeräte» (S2), acht Masken des WMS mit Menüpunkt (W6), «Zugriffsberechtigung Web» (Teil 4) und die Masken der Rechte WmsScanner und WmsTracking");
     }
 
     [Fact]
@@ -53,12 +53,61 @@ public sealed class MenuCatalogTests
     }
 
     [Fact]
-    public void Hauptmenue_besteht_aus_den_vier_Menues_des_Originals()
+    public void Hauptmenue_besteht_aus_den_Menues_des_Originals_und_dem_Bereich_WMS()
     {
-        Catalog.Menu.Select(node => node.Title).Should().Equal("Stammdaten", "Geschäft", "Extra", "Hilfe");
+        Catalog.Menu.Select(node => node.Title).Should().Equal("Stammdaten", "Geschäft", "WMS", "Extra", "Hilfe");
         Catalog.Menu.Should().OnlyContain(
             node => !node.IsSeparator && node.ScreenKey == null && node.Children.Count > 0,
             "die oberste Ebene besteht nur aus Untermenüs");
+    }
+
+    [Fact]
+    public void Bereich_WMS_folgt_dem_Menue_von_XS_Lager()
+    {
+        var wms = Catalog.Menu.Single(node => node.Title == "WMS");
+
+        Flatten(wms.Children).Where(node => node.ScreenKey is not null).Select(node => node.ScreenKey).Should().Equal(
+            "WmsClient", "WmsItem", "WmsItemGroup", "WmsItemCategory", "ItemPriceModel", "OrderAdd", "WmsReports", "ContextAccessWeb", "WmsScannerSetup");
+        wms.Children.Single(node => node.Title == "Artikel").Children.Select(node => node.ScreenKey).Should().Equal(
+            "WmsItem", "WmsItemGroup", "WmsItemCategory", "ItemPriceModel");
+        Catalog.Find("WmsManufacturer").Should().BeNull("keine Maske für Hersteller (F-WM-9)");
+    }
+
+    [Theory]
+    [InlineData("WmsClient", "warehouse.wms.clients")]
+    [InlineData("WmsItem", "warehouse.wms.items")]
+    [InlineData("WmsItemGroup", "warehouse.wms.itemgroups")]
+    [InlineData("WmsItemCategory", "warehouse.wms.itemcategories")]
+    [InlineData("ItemPriceModel", "warehouse.wms.pricemodels")]
+    [InlineData("OrderAdd", "warehouse.wms.quickorders")]
+    [InlineData("WmsReports", "warehouse.wms.reports")]
+    [InlineData("WmsScannerSetup", "warehouse.wms.scannersetup")]
+    [InlineData("ContextAccessWeb", "warehouse.wms.portalaccess")]
+    public void Masken_des_WMS_haben_ihren_Praefix(string screenKey, string expectedPrefix)
+    {
+        Catalog.Find(screenKey)!.PermissionPrefix.Should().Be(expectedPrefix);
+    }
+
+    [Theory]
+    [InlineData("WmsScanner", "warehouse.wms.scanner")]
+    [InlineData("WmsTracking", "warehouse.wms.tracking")]
+    public void Masken_der_Rechte_fuer_Geraete_und_Tracking_haben_keinen_Menuepunkt(string screenKey, string expectedPrefix)
+    {
+        Catalog.Find(screenKey)!.PermissionPrefix.Should().Be(expectedPrefix);
+        Flatten(Catalog.Menu).Should().NotContain(node => node.ScreenKey == screenKey, "die Rechte werden nur in der Zugriffsberechtigung vergeben");
+    }
+
+    [Fact]
+    public void Lager_ergibt_die_Zusatzrechte_des_WMS_aus_Aendern_und_Loeschen()
+    {
+        var full = Catalog.PermissionsFor(RoleWith("Warehouse", AccessRights.Full), isAdministrator: false);
+        var noDelete = Catalog.PermissionsFor(
+            RoleWith("Warehouse", new AccessRights(IsEnabled: true, IsVisible: true, IsReadOnly: false, CanDelete: false)),
+            isAdministrator: false);
+
+        full.Should().Contain(new[] { "warehouse.stock.wmsbins", "warehouse.stock.wmsbinsdelete", "warehouse.stock.wmsclosetask" });
+        noDelete.Should().Contain(new[] { "warehouse.stock.wmsbins", "warehouse.stock.wmsclosetask" }).And.NotContain("warehouse.stock.wmsbinsdelete");
+        Catalog.PermissionsFor(RoleWith("Warehouse", ReadOnly), isAdministrator: false).Should().BeEquivalentTo(new[] { "warehouse.stock.view" });
     }
 
     [Fact]

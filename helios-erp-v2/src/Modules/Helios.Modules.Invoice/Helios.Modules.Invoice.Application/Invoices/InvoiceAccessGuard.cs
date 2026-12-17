@@ -2,6 +2,7 @@ using System.Globalization;
 using FluentResults;
 using Helios.Modules.Invoice.Application.Common;
 using Helios.Modules.Invoice.Application.Common.Ports;
+using Helios.Modules.Invoice.Application.Printing;
 using Helios.Modules.Invoice.Domain.Calculation;
 using Helios.Modules.Invoice.Domain.Invoices;
 using Helios.Shared.Domain.Abstractions;
@@ -105,7 +106,7 @@ internal static class InvoiceLocks
             return null;
         }
 
-        var number = dossier.Number is { } value ? " " + value.ToString(CultureInfo.InvariantCulture) : string.Empty;
+        var number = InvoicePrintFormat.DossierNumber(dossier.Number) is { Length: > 0 } text ? " " + text : string.Empty;
         var closed = dossier.ClosingDate is { } date
             ? $" (Dossier{number} abgeschlossen am {date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)})"
             : $" (Dossier{number} ist nicht aktiv oder abgeschlossen)";

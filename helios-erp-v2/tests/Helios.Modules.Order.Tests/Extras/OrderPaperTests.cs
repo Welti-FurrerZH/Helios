@@ -544,6 +544,7 @@ public sealed class OrderPaperTests : OrderHandlerTestBase
 
     [Theory]
     [InlineData(30020261878L, "300.20.26.1878")]
+    [InlineData(2026303L, "202.63.03")]
     [InlineData(4711L, "4711")]
     [InlineData(0L, "")]
     public void Dossiernummern_stehen_wie_in_der_Oberflaeche(long number, string expected) =>

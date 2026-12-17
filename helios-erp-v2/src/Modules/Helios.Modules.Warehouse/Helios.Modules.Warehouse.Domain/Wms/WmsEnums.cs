@@ -91,7 +91,10 @@ public enum WmsBookingKind
     /// <summary>Umlagern in einem Schritt (nur Handbuchung, WR-93).</summary>
     Relocate = 8,
 
-    /// <summary>Angleichung des Bestands an die Seriennummern (nur <c>AlignSerialStock</c>, WR-97); ändert keine Seriennummer.</summary>
+    /// <summary>
+    /// Angleichung der Seriennummern an den Bestand (nur <c>AlignSerialStock</c>, WR-97, C-097): fehlende Seriennummern
+    /// neu an Lager (0 → 1), überzählige ausgebucht (1, 2 → 4); bucht keinen Bestand.
+    /// </summary>
     AlignStock = 9,
 }
 

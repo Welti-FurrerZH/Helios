@@ -195,7 +195,13 @@ internal sealed class WmsOrderGatewayAdapter(ISender sender) : IWmsOrderGateway
                 position.Quantity,
                 position.Duration,
                 position.OrderTypeNumber,
-                position.Room)).ToList());
+                position.Room)).ToList(),
+            draft.ContactPerson,
+            draft.ContactPhone,
+            draft.ContactMobile,
+            draft.ContactEmail,
+            draft.CostCenter,
+            draft.KeepCustomerContact);
 
     private async Task<Result<T>> SendAsync<T>(string command, IRequest<Result<T>> request, CancellationToken cancellationToken)
     {

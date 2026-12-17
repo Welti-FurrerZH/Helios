@@ -1,5 +1,6 @@
 import { formatDate } from '../../../lib/format'
 import { formatOrderNumber } from '../../../lib/orderNumber'
+import { formatDossierNumber } from '../../project/dossiers/dossierApi'
 import {
   type Board,
   type BoardAbsence,
@@ -251,7 +252,7 @@ export function taskTipOf(view: ViewTask): string {
     depot !== null ? `Depot ${formatWindow(depot)}` : '',
     customer !== null ? `Kunde ${formatWindow(customer)}` : '',
     task.recipientName !== '' ? `Empfänger: ${task.recipientName}` : '',
-    task.dossierNumber !== null ? `Dossier ${task.dossierNumber}` : '',
+    task.dossierNumber !== null ? `Dossier ${formatDossierNumber(task.dossierNumber)}` : '',
     task.customerReference !== '' ? `Referenz ${task.customerReference}` : '',
     task.copiedFromLabel !== '' ? `Kopie von ${task.copiedFromLabel}` : '',
     `${draft.resources.length} Zuteilung${draft.resources.length === 1 ? '' : 'en'}${view.missing > 0 ? `, ${view.missing} fehlt` : ''}`,

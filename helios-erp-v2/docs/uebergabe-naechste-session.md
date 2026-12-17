@@ -1,11 +1,65 @@
-# Übergabe für die nächste Session (Stand 15.12.2026, nach WMS-Welle W5)
+# Übergabe für die nächste Session (Stand 17.12.2026, nach WMS-Welle W6)
 
 Kurzfassung für den Neustart. Die Einzelheiten stehen im Bauauftrag (`docs/geschaeft/_auftrag-bau.md`,
-Abschnitte «Stand nach Lager-Welle W1» bis «Stand nach WMS-Welle W5»), im Register
-(`docs/abweichungen-vom-original.md`, A-109 bis A-147, C-078 bis C-097), in der WMS-Gliederung
+Abschnitte «Stand nach Lager-Welle W1» bis «Stand nach WMS-Welle W6»), im Register
+(`docs/abweichungen-vom-original.md`, A-109 bis A-163, C-078 bis C-097), in der WMS-Gliederung
 (`docs/geschaeft/wms-gliederung.md`, besonders 7.3, 7.6 und **7.7**) und in den Entwürfen.
 
-## Stand 15.12.2026, nach WMS-Welle W5 (gilt vor allem Folgenden)
+## Stand 17.12.2026, nach WMS-Welle W6 (gilt vor allem Folgenden)
+
+- **WMS-Welle W6** fertig mit zwei Nachzügen (Lückenwelle WAP, WAZ, OWN; W6b FW, BRV, WPT, WAK, KLN, WUP): Masken,
+  Druck, Lager-Auswertungen, Menü «WMS», Scanner-App, Kundenportal (ohne WP5), Portaldaten der übernommenen Aufträge.
+  Migration `WarehouseWmsDevicesPortal` (in der Entwicklungsdatenbank). 12'914 Tests grün, PostgreSQL-Tests grün,
+  Oberfläche grün, im Browser geprüft. Register A-148 bis A-163, D-035. Einzelheiten: Bauauftrag «Stand nach
+  WMS-Welle W6».
+
+### Für den Fachbereich (vor dem Go-live)
+
+1. **Verkäufer je Lagerkunde:** Die 675 Lageraufträge, die nur im WMS stehen, legt `wms-orders --create-missing` erst
+   an, wenn jeder der 11 Lagerkunden im Lagerkunden-Stamm einen auswählbaren Verkäufer hat (Benutzer einer Firma,
+   nicht gesperrt). Der Verkäufer des Originals ist in Helios keiner Firma zugeordnet. Danach `wms-orders
+   --create-missing` laufen lassen (Probelauf zuerst); Kontakt, Kostenstelle und Portaldaten kommen mit.
+2. **Scanner-Benutzer:** 140 ohne Personal-Nr., 10 mehrdeutig (`wms-scanner-users`, Bericht unter `output/import/`).
+3. **Offene Scanliste** im alten WMS vor dem Stichtag abschliessen (`wms-scan-drafts-check`: eine offen).
+4. **Rechte XS:Lager:** 8 Benutzer ohne Helios-Konto (`xslager-desk-rights`).
+5. **Portal:** 111 Konten übernommen, ohne Passwort; die Einladungen gehen erst beim Go-live hinaus (Versand heute
+   ausgeschaltet). Nicht übernommen: 7 Identity-Konten ohne WMS-Benutzer, 8 Konten ohne Fachrolle, 2 Anmeldenamen ohne
+   gültige E-Mail, Rechte einer Rolle ohne Portal-Kennzeichen (9 Zeilen) und ein Konto dieser Art; 381
+   Adressnummern neu vergeben (fehlend oder doppelt).
+
+### Betrieb
+
+- Frist des Webservers (IIS bzw. ASP.NET Core Module `requestTimeout`) mindestens 10 min für den Excel-Export der
+  Lager-Auswertungen (`ExportCommandTimeoutSeconds` = 600).
+- Der vorgeschaltete Server des Portals muss den Host behalten (Location nach 201 nimmt den Host der Anfrage), sonst
+  `X-Forwarded-Host` mit erlaubten Hosts freischalten (Entscheid beim Einrichten).
+
+### Generalprobe
+
+- Bestandsabweichungen aus `xslager-desk-check` (8) prüfen; alle WMS-Tabellen samt `WMS_tblOrderAddress` am selben Tag
+  exportieren und die Übernahme in fester Reihenfolge laufen lassen, danach `portal-*` und `wms-barcode-rules`.
+
+### Start der nächsten Session: WMS-Welle W7
+
+1. WP5 und die Folgepakete aus W6b: Adressen der Etappe 1 aus der Maske «Auftrag» ins Portal (Port der Etappe und
+   Befehl wie `ApplyOrderFields`), Leseseite von `IWmsDocumentArchive` für die Dokumente im Portal, «Verfügbar» ohne
+   Reparaturlager auch in Artikelauswahl (`WmsItemHandlers`) und Portal-Katalog (`PortalItemHandlers`), Maske
+   «Zugriffsberechtigung Web».
+2. Wahlweise: `ScanVerdict.SourceRequired` (heute erkennt die App die Fachwahl an Regel und Fächern),
+   `WmsOrderPortalData` in die Domäne verschieben (K9), Statusfilter des Portals über 10'000 Aufträge je Lagerkunde,
+   gemeinsame Transaktion beim Nachführen der Portaldaten (Architekturentscheid).
+3. Danach TRE, TRA, TRO, TRU nach dem Stichtag (C-097); TRB unabhängig vor dem Stichtag.
+
+### Kleinigkeiten
+
+- `WmsDeskPrintingHostTests` (viele Etiketten, 450 oder 451 Seiten) war in einem Lauf der Abgleiche einmal rot; im
+  ganzen Lauf grün. Beobachten.
+- Sprache 4 kommt in den Portaldaten nicht vor; der Nachbau nimmt sonst «de».
+- `ListOpenRelocations` trägt noch den Filter `StartedByUserId` mit einem Kommentar zu WR-S43; die Route
+  `transfers/open-count` ist entfallen. Filter und Kommentar bei Gelegenheit bereinigen.
+- Der Arbeitsbaum `wt-w1` im Notizordner der Session vom 15.12.2026 kann mit `git worktree remove --force` weg.
+
+## Stand 15.12.2026, nach WMS-Welle W5 (überholt, siehe oben)
 
 - **WMS-Welle W5** fertig: WK, WS, WL, WB, WA, WH, WU (Teil 1 Kern), TRK (Tracking-Grundlage), OX (Strichcodes, QR,
   Bilder, Excel), S2 (Anmeldung der Handgeräte, Maske «Handgeräte»). Je Paket nachgeprüft und nachgebessert,

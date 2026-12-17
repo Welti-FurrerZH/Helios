@@ -1,6 +1,9 @@
 using Helios.Modules.Warehouse.Application.Wms.Common;
 using Helios.Modules.Warehouse.Application.Wms.Orders;
+using Helios.Modules.Warehouse.Application.Wms.Orders.Portal;
 using Helios.Modules.Warehouse.Infrastructure.Wms.History;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Items;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Orders.Portal;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -11,7 +14,8 @@ namespace Helios.Modules.Warehouse.Infrastructure.Wms.Orders;
 /// Registrierung der Lageraufträge (Paket WA; Entwurf «WMS-Kern» 8.2, 8.7): Leser, Verträge für die Teile 2 bis 5 und
 /// die Handbuchung, Ablauf über die Ports, Abgleich der Nachmeldungen im Hintergrund (WR-61). Befehle und Abfragen findet
 /// MediatR in der Anwendungsschicht; die Ports mit Ersatz registriert <c>AddWmsFoundation()</c> (WK), die Adapter der Host.
-/// Mehrfacher Aufruf ändert nichts.
+/// Die Portalaufträge (Teil 4 B-4, B-5; Paket WAP) stehen mit <c>AddScoped</c>, damit der Ersatz von
+/// <c>AddWmsPortalOrders()</c> (TryAdd) nicht greift; mehrfacher Aufruf ersetzt sie, statt sie doppelt einzutragen.
 /// </summary>
 public static class WmsOrdersRegistration
 {
@@ -26,9 +30,13 @@ public static class WmsOrdersRegistration
         services.TryAddScoped<IWmsDeviceOrders>(provider => provider.GetRequiredService<WmsDeviceOrders>());
         services.TryAddScoped<WmsOrderService>();
         services.TryAddScoped<IWmsDeliveryNoteData, WmsDeliveryNoteSource>();
+        services.TryAddScoped<IWmsAvailableStock, WmsAvailableStock>();
         services.TryAddScoped<IWmsTaskDocumentStore, WmsTaskDocumentStore>();
         services.TryAddScoped<IWmsTaskReleaseHook, NoWmsTaskReleaseHook>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWmsIntervalJob, WmsTaskStatusSyncJob>());
+        services.TryAddScoped<IWmsOrderPortalDataStore, WmsOrderPortalDataStore>();
+        services.Replace(ServiceDescriptor.Scoped<IWmsPortalOrderIntake, WmsPortalOrderIntake>());
+        services.Replace(ServiceDescriptor.Scoped<IWmsPortalOrderDirectory, WmsPortalOrderDirectory>());
         return services;
     }
 }

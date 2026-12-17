@@ -56,8 +56,12 @@ public sealed record DossierListItemDto(
 
 /// <summary>
 /// Auswahlzeile für andere Masken (Auftrag, Rechnung, Serienrechnung, Mietkonto, Zieldossier beim
-/// Transfer), mit der eigenen Kundenkopie (Vertrag K-3).
+/// Transfer, Schnellerfassung des WMS), mit der eigenen Kundenkopie (Vertrag K-3).
 /// </summary>
+/// <param name="CustomerId">
+/// Kunde des Dossiers (Modul Kunden); zuletzt angefügt, damit bestehende Aufrufer gleich bleiben. Die Schnellerfassung
+/// des WMS vergleicht ihn statt des Namens (WR-M31).
+/// </param>
 public sealed record DossierOptionDto(
     Guid Id,
     long? Number,
@@ -69,7 +73,8 @@ public sealed record DossierOptionDto(
     DateOnly? ClosingDate,
     bool IsActive,
     bool IsDeleted,
-    int? LegacyId);
+    int? LegacyId,
+    Guid? CustomerId = null);
 
 internal static class DossierMapping
 {
@@ -130,5 +135,6 @@ internal static class DossierMapping
             dossier.ClosingDate,
             dossier.IsActive,
             dossier.IsDeleted,
-            dossier.LegacyId);
+            dossier.LegacyId,
+            dossier.CustomerId);
 }

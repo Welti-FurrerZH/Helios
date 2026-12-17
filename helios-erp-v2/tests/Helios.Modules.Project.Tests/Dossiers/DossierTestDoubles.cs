@@ -110,7 +110,9 @@ internal sealed class InMemoryDossierRepository : IDossierRepository
         var found = _items.Where(dossier => !dossier.IsDeleted)
             .Where(dossier => criteria.Ids is null || criteria.Ids.Contains(dossier.Id))
             .Where(dossier => criteria.DepartmentId is null || dossier.DepartmentId == criteria.DepartmentId)
-            .Where(dossier => criteria.BranchId is null || dossier.BranchId == criteria.BranchId)
+            .Where(dossier => criteria.BranchId is null
+                || dossier.BranchId == criteria.BranchId
+                || (criteria.IncludeWithoutBranch && dossier.BranchId is null))
             .Where(dossier => criteria.NumberFrom is null || dossier.Number >= criteria.NumberFrom)
             .Where(dossier => criteria.NumberTo is null || dossier.Number <= criteria.NumberTo)
             .Where(dossier => string.IsNullOrWhiteSpace(criteria.Name)

@@ -67,7 +67,10 @@ public static class RentTransferRules
         return RentLineRules.IsTransferCandidate(line) && line.PositionId is { } position && position != Guid.Empty;
     }
 
-    /// <summary>Dossiernummer wie in der Oberfläche: bis fünf Stellen unverändert, sonst «ddd.jj.mm.nnn».</summary>
+    /// <summary>
+    /// Dossiernummer wie <c>formatDossierNumber</c> der Oberfläche: bis fünf Stellen unverändert, sonst «ddd.jj.mm.nnn»;
+    /// leere Teile fallen weg, kürzere Nummern enden ohne Punkt («202.63.03», Nachzug W6).
+    /// </summary>
     public static string DossierNumber(long? number)
     {
         if (number is not { } value || value <= 0)
@@ -82,7 +85,7 @@ public static class RentTransferRules
         }
 
         string Slice(int start, int end) => start >= text.Length ? string.Empty : text[start..Math.Min(end, text.Length)];
-        return $"{Slice(0, 3)}.{Slice(3, 5)}.{Slice(5, 7)}.{Slice(7, text.Length)}";
+        return string.Join('.', new[] { Slice(0, 3), Slice(3, 5), Slice(5, 7), Slice(7, text.Length) }.Where(part => part.Length > 0));
     }
 
     /// <summary>Auftragsnummer wie in der Oberfläche: 30000001 → «300-00001»; leer ohne Nummer.</summary>

@@ -307,7 +307,7 @@ internal sealed class WmsOrderTestKit
             });
         Clock.UtcNow.Returns(new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero));
         Reader = new MemoryWmsOrderReader(Orders, id => id == ClientId ? "Museum Muster" : "Andere", Items);
-        Directory = new WmsTaskDirectory(Reader, Orders, OrderGateway, WarehouseOrders, Names, LocationCodes, Items);
+        Directory = new WmsTaskDirectory(Reader, Orders, OrderGateway, WarehouseOrders, Names, LocationCodes, Items, DirectoryLog);
         DeviceOrders = new WmsDeviceOrders(
             Reader,
             Orders,
@@ -359,6 +359,9 @@ internal sealed class WmsOrderTestKit
     public IDateTimeProvider Clock { get; } = Substitute.For<IDateTimeProvider>();
 
     public WmsTaskDirectory Directory { get; }
+
+    /// <summary>Protokoll des Verzeichnisses (Warnung bei mehr Etappen als <see cref="WmsOrderLimits.MaxTasksPerPeriod"/>).</summary>
+    public WmsTaskTestLogger<WmsTaskDirectory> DirectoryLog { get; } = new();
 
     public WmsDeviceOrders DeviceOrders { get; }
 

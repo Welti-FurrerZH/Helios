@@ -137,19 +137,31 @@ internal static class OrderLocks
             string.Create(CultureInfo.InvariantCulture, $"Der Kunde {customer.Number} ist gesperrt; seine Aufträge lassen sich nicht ändern."));
 
     private static string DossierLabel(DossierReference dossier) =>
-        dossier.Number is { } number
+        dossier.Number is { } number && number > 0
             ? "Das Dossier " + FormatDossierNumber(number)
             : "Das Dossier";
 
     /// <summary>
-    /// Dossiernummer mit Punkten wie in Listen und Druck (<c>226.11.04.003</c>; dieselbe Regel wie
-    /// im Modul Dossier, das dieses Modul nicht kennt). Nummern bis fünf Stellen bleiben ohne Punkte.
+    /// Dossiernummer mit Punkten wie in Listen und Druck (<c>226.11.04.003</c>; Original
+    /// <c>udf_PROJ_FormatProjectNo</c>, dieselbe Regel wie <c>formatDossierNumber</c> der Oberfläche und
+    /// <c>DossierNumber.Format</c> im Modul Dossier, das dieses Modul nicht kennt). Nummern bis fünf
+    /// Stellen bleiben ohne Punkte; kürzere Nummern enden ohne Punkt («202.63.03», A-137); 0 und
+    /// negative Werte ergeben einen leeren Text.
     /// </summary>
     internal static string FormatDossierNumber(long number)
     {
+        if (number <= 0)
+        {
+            return string.Empty;
+        }
+
         var digits = number.ToString(CultureInfo.InvariantCulture);
-        return number <= 0 || digits.Length <= 7
-            ? digits
-            : $"{digits[..3]}.{digits[3..5]}.{digits[5..7]}.{digits[7..]}";
+        if (digits.Length <= 5)
+        {
+            return digits;
+        }
+
+        string Part(int start, int end) => start >= digits.Length ? string.Empty : digits[start..Math.Min(end, digits.Length)];
+        return string.Join('.', new[] { Part(0, 3), Part(3, 5), Part(5, 7), Part(7, digits.Length) }.Where(part => part.Length > 0));
     }
 }

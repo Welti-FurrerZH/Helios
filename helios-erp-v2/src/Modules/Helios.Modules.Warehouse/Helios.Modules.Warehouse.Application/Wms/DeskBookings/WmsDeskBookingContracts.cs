@@ -153,6 +153,20 @@ public sealed record ListWmsDeskClients : IQuery<IReadOnlyList<WmsDeskClientDto>
 /// <summary>Ein Lagerkunde der Auswahl.</summary>
 public sealed record WmsDeskClientDto(Guid ClientId, int Number, string Abbreviation, string Name);
 
+/// <summary>
+/// Gruppen der Kundenartikel des Lagerkunden für die Auswahl «Artikelgruppe» (Teil 2 4.8 (e); Nachzug W6, Befund P6 OA):
+/// nicht gelöscht, nach Reihenfolge und Name wie das Original (<c>usp_ITEM_GetItemGroup.sql:157</c>), höchstens
+/// <see cref="WmsDeskLimits.MaxGroups"/>. Unter den Rechten der Handbuchung (WR-99), ohne Recht der Gruppen-Maske.
+/// </summary>
+/// <param name="ClientId">Lagerkunde.</param>
+public sealed record ListWmsDeskGroups(Guid ClientId) : IQuery<IReadOnlyList<WmsDeskGroupDto>>;
+
+/// <summary>Eine Gruppe der Auswahl.</summary>
+/// <param name="GroupId">Gruppe.</param>
+/// <param name="Number">Nummer.</param>
+/// <param name="Name">Bezeichnung (Deutsch).</param>
+public sealed record WmsDeskGroupDto(Guid GroupId, string Number, string Name);
+
 /// <summary>Aktive, nicht gelöschte Kundenartikel des Lagerkunden mit Bestand und reservierter Menge (WR-62).</summary>
 /// <param name="ClientId">Lagerkunde.</param>
 /// <param name="Search">Suche über Nummer, Zusatznummern und Name.</param>

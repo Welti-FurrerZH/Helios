@@ -290,6 +290,58 @@
       ]
     },
     {
+      "title": "WMS",
+      "children": [
+        {
+          "title": "Lagerkunde",
+          "screen": "WmsClient"
+        },
+        {
+          "title": "Artikel",
+          "children": [
+            {
+              "title": "Kundenartikel",
+              "screen": "WmsItem"
+            },
+            {
+              "title": "Kundenartikel-Gruppe",
+              "screen": "WmsItemGroup"
+            },
+            {
+              "title": "Kundenartikel-Kategorie",
+              "screen": "WmsItemCategory"
+            },
+            {
+              "title": "Artikel-Preismodell",
+              "screen": "ItemPriceModel"
+            }
+          ]
+        },
+        {
+          "separator": true
+        },
+        {
+          "title": "Auftrag Schnellerfassung",
+          "screen": "OrderAdd"
+        },
+        {
+          "title": "Lager-Auswertungen",
+          "screen": "WmsReports"
+        },
+        {
+          "separator": true
+        },
+        {
+          "title": "Zugriffsberechtigung Web",
+          "screen": "ContextAccessWeb"
+        },
+        {
+          "title": "Handscanner",
+          "screen": "WmsScannerSetup"
+        }
+      ]
+    },
+    {
       "title": "Extra",
       "children": [
         {
@@ -827,6 +879,83 @@
       "legacyContextId": "0a8bb74a-8fe3-4a8b-9551-972963a33312",
       "legacyMenuItem": "mnuHelpEditor",
       "legacyAction": "ShowHelpEditor"
+    },
+    {
+      "key": "WmsClient",
+      "title": "Lagerkunde",
+      "legacyContextId": "a18a50b1-911b-4939-885a-49528de70a95",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "WmsItem",
+      "title": "Kundenartikel",
+      "legacyContextId": "2cb2ce45-6524-48d8-b6f7-4c47028038f6",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "WmsItemGroup",
+      "title": "Kundenartikel-Gruppe",
+      "legacyContextId": "4cf06d29-9ca1-4f24-972d-29ab1b7d23ee",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "WmsItemCategory",
+      "title": "Kundenartikel-Kategorie",
+      "legacyContextId": "e393b1dd-18d7-4003-8ab8-1f2dc74880ea",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ItemPriceModel",
+      "title": "Artikel-Preismodell",
+      "legacyContextId": "d8781172-5413-48c1-bf45-b5a907555470",
+      "legacyMenuItem": "mnuItemPriceModel",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "OrderAdd",
+      "title": "Auftrag Schnellerfassung",
+      "legacyContextId": "6654c00a-6acb-4e35-89a6-0efe0989cdaa",
+      "legacyMenuItem": "mnuOrderAdd",
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "WmsReports",
+      "title": "Lager-Auswertungen",
+      "legacyContextId": "87124a41-5fc7-47d4-a3d1-f040a940e673",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "WmsScanner",
+      "title": "Scanner",
+      "legacyContextId": "eb15205b-b2aa-4188-a376-539a08797682",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "WmsScannerSetup",
+      "title": "Handscanner",
+      "legacyContextId": "be1b4cfd-cd42-4ba3-9bf9-36fd41892a9b",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "WmsTracking",
+      "title": "Tracking",
+      "legacyContextId": "8343d49a-3548-4d40-bacf-a36cf188be30",
+      "legacyMenuItem": null,
+      "legacyAction": "ShowContext"
+    },
+    {
+      "key": "ContextAccessWeb",
+      "title": "Zugriffsberechtigung Web",
+      "legacyContextId": "4ae5b225-d235-4f4d-9dd2-7e1246ae2966",
+      "legacyMenuItem": "mnuContextAccessWeb",
+      "legacyAction": "ShowContext"
     }
   ]
 }

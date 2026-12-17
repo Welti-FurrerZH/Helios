@@ -188,13 +188,18 @@ internal sealed class OrderWmsStore(OrderDbContext context) : IOrderWmsStore
             .Where(order => order.TenantId == tenantId && wanted.Contains(order.Id));
     }
 
-    /// <summary>Nicht gelöschte Etappen der Aufträge im Zeitraum, nach Auftrag und Nummer.</summary>
+    /// <summary>
+    /// Nicht gelöschte Etappen nicht gelöschter Aufträge im Zeitraum, nach Auftrag und Nummer. Der Auftrag wird über seinen
+    /// Primärschlüssel geprüft (Filter des Modells: Mandant, nicht gelöscht): Etappen eines gelöschten Auftrags gehören
+    /// nicht mehr in Stapel und Tracking, auch wenn die Etappe selbst nicht als gelöscht markiert ist.
+    /// </summary>
     internal IQueryable<OrderTaskId> TaskIdsQuery(IReadOnlyCollection<Guid> orderIds, DateOnly from, DateOnly to, bool shownInSchedulingOnly)
     {
         var wanted = orderIds.Distinct().Select(OrderEntryId.From).ToList();
         var tasks = context.Set<OrderTask>()
             .AsNoTracking()
-            .Where(task => wanted.Contains(task.OrderId) && task.DateFrom >= from && task.DateFrom <= to);
+            .Where(task => wanted.Contains(task.OrderId) && task.DateFrom >= from && task.DateFrom <= to
+                && context.Set<OrderEntry>().Any(order => order.Id == task.OrderId));
         if (shownInSchedulingOnly)
         {
             tasks = tasks.Where(task => task.ShowInScheduling);

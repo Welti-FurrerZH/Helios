@@ -17,6 +17,12 @@ public interface IWmsDeskReader
     Task<IReadOnlyList<WmsDeskClientDto>> ListClientsAsync(IReadOnlySet<Guid>? visibleClientIds, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Nicht gelöschte Gruppen der Kundenartikel des Lagerkunden nach Reihenfolge, Name und Id, höchstens
+    /// <paramref name="max"/> (Index <c>wms_item_groups (tenant_id, client_id)</c>).
+    /// </summary>
+    Task<IReadOnlyList<WmsDeskGroupDto>> ListGroupsAsync(Guid clientId, int max, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Aktive, nicht gelöschte Kundenartikel des Lagerkunden nach Nummer, gesucht in Nummer, Zusatznummern und Name, mit
     /// Bestand über alle Orte; eine Seite und die Gesamtzahl.
     /// </summary>

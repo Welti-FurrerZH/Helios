@@ -18,6 +18,7 @@ using Helios.Modules.Warehouse.Domain.Stock;
 using Helios.Modules.Warehouse.Domain.Wms;
 using Helios.Modules.Warehouse.Tests.Structure;
 using Helios.Modules.Warehouse.Tests.Wms.Bookings;
+using Helios.Modules.Warehouse.Tests.Wms.Serials;
 using Helios.Shared.Domain.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -368,11 +369,12 @@ public sealed class WmsDeskBookingFlowTests
     }
 
     /// <summary>
-    /// WR-97: Nach der Handbuchung gleicht <c>AlignSerialStock</c> eine übernommene Abweichung an; die Liste ist danach leer,
-    /// und keine Seriennummer (Zustand, Fach, Journal) ist geändert.
+    /// WR-97, C-097: Nach der Handbuchung gleicht <c>AlignSerialStock</c> eine übernommene Abweichung an den Bestand an:
+    /// die fehlenden Seriennummern entstehen neu im Fach, die Liste ist danach leer, der Bestand bleibt, und keine
+    /// bestehende Seriennummer (Zustand, Fach, Journal) ist geändert.
     /// </summary>
     [Fact]
-    public async Task AlignSerialStock_danach_leert_die_Liste_und_aendert_keine_Seriennummer()
+    public async Task AlignSerialStock_danach_leert_die_Liste_und_laesst_den_Bestand()
     {
         var item = _fixture.Item("Vitrine", serials: true);
         _fixture.Put(_binA, item, 5m);
@@ -382,22 +384,26 @@ public sealed class WmsDeskBookingFlowTests
         (await BookAsync(BookingMode.Move, false, Line(1, item, ["SN-1"], _binA, _binB, "b"))).ShouldApply();
         (await DeviationsAsync()).Should().ContainSingle().Which.Difference.Should().Be(-3m);
         var serialsBefore = SerialSnapshot();
+        var movementsBefore = _fixture.Stock.Movements.Count;
+        _clients.GetManyAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(call =>
+            (IReadOnlyList<WmsClientInfo>)call.Arg<IReadOnlyCollection<Guid>>().Select(id => DeskFixture.Client(id, "Museum Muster")).ToList());
+        var reader = new FakeSerialAlignReader(
+            () => _fixture.Items.Items.Values.Select(entry => new SerialItemFact(entry.ItemId, entry.ClientId, entry.Number, entry.Name, entry.HasSerialNumbers)),
+            () => _fixture.Stock.Balances.Select(balance => new StockFact(balance.ItemId, balance.LocationId.Value, balance.Quantity)),
+            () => _fixture.Serials.All);
+        var preview = await new PreviewSerialStockAlignmentHandler(new DeskDeviationReader(_fixture), _codes, reader, Administrator())
+            .Handle(new PreviewSerialStockAlignment(null), CancellationToken.None);
 
-        var aligned = await new AlignSerialStockHandler(
-                new DeskDeviationReader(_fixture),
-                _codes,
-                _fixture.Bookings,
-                _fixture.Lb.Service(Administrator()),
-                _fixture.Lb.Session,
-                Administrator(),
-                _fixture.Lb.Clock)
-            .Handle(new AlignSerialStock(null, Guid.NewGuid()), CancellationToken.None);
+        var aligned = await new AlignSerialStockHandler(reader, _codes, _fixture.Serials, new FakeWmsCounter(), _clients, _fixture.Bookings, new FakeAlignGuard(), Administrator(), _fixture.Lb.Clock)
+            .Handle(new AlignSerialStock(null, Guid.NewGuid(), preview.Value.ToSelection()), CancellationToken.None);
 
-        aligned.ShouldApply();
+        aligned.IsSuccess.Should().BeTrue();
+        aligned.Value.Created.Should().HaveCount(3).And.OnlyContain(serial => serial.LocationId == _binA.Id.Value);
         (await DeviationsAsync()).Should().BeEmpty();
-        SerialSnapshot().Should().Equal(serialsBefore);
-        _fixture.QuantityAt(_binA, item).Should().Be(2m);
+        SerialSnapshot().Where(entry => entry.Number.StartsWith("SN-", StringComparison.Ordinal)).Should().Equal(serialsBefore);
+        _fixture.QuantityAt(_binA, item).Should().Be(5m);
         _fixture.QuantityAt(_binB, item).Should().Be(1m);
+        _fixture.Stock.Movements.Should().HaveCount(movementsBefore, "die Angleichung bucht keinen Bestand");
     }
 
     /// <summary>

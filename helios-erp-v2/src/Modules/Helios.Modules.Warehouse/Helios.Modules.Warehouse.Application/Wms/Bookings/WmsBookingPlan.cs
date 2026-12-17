@@ -56,7 +56,7 @@ public static class WmsBookingTexts
         WmsBookingKind.IssueForOrder => $"Auslagerung auf Auftrag {BookingFormat.OrderTask(orderNumber, taskNumber)}".TrimEnd(),
         WmsBookingKind.ReceiveForOrder => $"Einlagerung auf Auftrag {BookingFormat.OrderTask(orderNumber, taskNumber)}".TrimEnd(),
         WmsBookingKind.Relocate => "Umlagerung",
-        WmsBookingKind.AlignStock => "Angleichung an Seriennummern",
+        WmsBookingKind.AlignStock => "Angleichung an Bestand",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unbekannte Art der WMS-Buchung."),
     };
 
@@ -232,7 +232,7 @@ public sealed record WmsBookingRecord(
 
     /// <summary>
     /// Liest das Ergebnis; <c>null</c>, wenn die Spalte leer ist oder ein anderes Format trägt (z. B. die Angleichung
-    /// von WL, Art 9). Fehlende Listen werden leer.
+    /// der Seriennummern an den Bestand, Art 9, WR-97). Fehlende Listen werden leer.
     /// </summary>
     public static WmsBookingRecord? TryParse(string? json)
     {

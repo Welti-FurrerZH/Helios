@@ -1,6 +1,7 @@
 using System.Globalization;
 using Helios.Modules.Warehouse.Application.Rental.Accounts;
 using Helios.Modules.Warehouse.Application.Rental.Common.Ports;
+using Helios.Modules.Warehouse.Application.Rental.Transfers;
 using Helios.Modules.Warehouse.Domain.Rental;
 using Helios.Modules.Warehouse.Domain.Rental.Rules;
 using Helios.Shared.Application.Printing;
@@ -200,7 +201,7 @@ public static class RentAccountPrintComposer
                 OrderNumber(first.Line.OrderNumber),
                 Date(first.Line.OrderDate),
                 string.Empty,
-                dossier is { } number ? $"Dossier {number.ToString(CultureInfo.InvariantCulture)} · {article}" : article,
+                dossier is { } number ? $"Dossier {RentTransferRules.DossierNumber(number)} · {article}" : article,
                 string.Empty,
                 string.Empty,
                 string.Empty,

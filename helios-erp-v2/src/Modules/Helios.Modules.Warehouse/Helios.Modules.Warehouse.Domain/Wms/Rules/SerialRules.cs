@@ -19,7 +19,8 @@ public static class SerialStateRules
     /// Der Zustand nach einer Buchung (WR-21). <c>Next = null</c> heisst abgelehnt mit <c>Rule</c>; <c>Warn = true</c>
     /// heisst zulässig mit Warnung <c>Rule</c> («war entsorgt»). Aus Zustand 7 schliesst eine freie Einlagerung die
     /// Umlagerung ab (der Aufrufer erkennt es am bisherigen Zustand). Den Verkauf (3 → 6, nur ERP) bildet keine
-    /// Buchungsart ab: <see cref="SerialNumber.Apply"/> prüft ihn selbst.
+    /// Buchungsart ab: <see cref="SerialNumber.Apply"/> prüft ihn selbst. Die Angleichung an den Bestand
+    /// (<see cref="WmsBookingKind.AlignStock"/>) kennt nur 0 → 1 (neu erfasst) und 1, 2 → 4 (überzählig).
     /// </summary>
     /// <param name="current">Bisheriger Zustand.</param>
     /// <param name="kind">Art der Buchung.</param>
@@ -45,6 +46,14 @@ public static class SerialStateRules
         {
             SerialState.Captured or SerialState.Issued => (SerialState.InStockReturned, null, false),
             SerialState.Disposed => (SerialState.InStockReturned, WmsRuleNames.SerialWasDisposed, true),
+            _ => Refused(),
+        },
+
+        // Angleichung an den Bestand (WR-97, C-097): neu erfasste Seriennummern an Lager, überzählige ausgebucht.
+        WmsBookingKind.AlignStock => current switch
+        {
+            SerialState.Captured => (SerialState.InStock, null, false),
+            SerialState.InStock or SerialState.InStockReturned => (SerialState.Disposed, null, false),
             _ => Refused(),
         },
         _ => Refused(),

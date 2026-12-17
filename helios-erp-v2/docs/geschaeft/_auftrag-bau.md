@@ -520,7 +520,7 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
   (`system_admin.sign_in_devices`, PIN-Spalten an `users`, Gerät an `sessions`, Index der Personal-Nr.). In die
   Entwicklungsdatenbank eingespielt.
 - Tests: 11'552 grün, 10 übersprungen (ganze Lösung), ohne Warnungen; Typprüfung der Oberfläche grün;
-  `scripts/test-postgres.ps1` siehe unten.
+  `scripts/test-postgres.ps1` grün (Lager 9, darunter 5 des WMS; Rechnung 1).
 - Browser (15.12.2026): «Handgeräte» (Gerät anlegen, Einmalcode mit Ablaufzeit, Zustand «Code offen»), «Benutzer»
   (Schaltflächen «PIN setzen», «PIN löschen»). Gefunden und behoben: Die Namen der WMS-Läufe trugen «system:» und
   scheiterten an der Prüfung des Hintergrunddiensts (Nachtlauf der Historie und Abgleich der Etappen; mit Test).
@@ -536,6 +536,51 @@ gemeinsamen Dateien nach Gesamtplan 1.2 und 4.7 führt der Koordinator zusammen.
 - Noch nicht gelaufen: Export der WMS-Tabellen (die Historie hat zwei neue Spalten) und die Übernahme WU gegen echte
   Daten; gehört zur Generalprobe. In der Entwicklung den Nachtlauf mit `Helios:Warehouse:Wms:HistoryEnabled` = `false`
   ausschalten, solange keine WMS-Daten übernommen sind.
+
+### Stand nach WMS-Welle W6 (17.12.2026)
+
+- Gebaut, je Paket nachgeprüft und nachgebessert, je Teil abgeglichen und zusammengeführt (`wms-gliederung.md` 7.7):
+  Teil 2 Masken: OD Druck (Seriennummer-Etikett, Infoblatt, Lagerplatz-Etikette, Lieferschein WMS), OL
+  Lager-Auswertungen L01 bis L16 mit Excel-Export, OM Masken Lagerkunde, Kundenartikel, Gruppe, Kategorie,
+  Artikel-Preismodell, OA Auftrag (Reiter «Möbel», Lieferschein WMS), Schnellerfassung, Maske «Lager», OW Menü «WMS»
+  auf oberster Ebene mit Rechten (C-097 F-WM-7); Teil 3 Scanner-App: S1 Scanlisten, S3 Aufträge, S4 freie
+  Funktionen, S5 Verwaltung (Maske «Handscanner», Barcode-Regeln), S6 Lagerinformation; Teil 4 Kundenportal: WP1 bis
+  WP4 und WP6 (Anmeldung, Konten, Rechte, Stammdaten, Aufträge, Benachrichtigungen, Übernahme); Nachzug Teil 1 WN
+  (Angleichung der Seriennummern am Stichtag) und WU2 (`--create-missing`, Hersteller anderer Lagerkunden).
+  Register A-148 bis A-155, D-035.
+- Nachzug 1 (Lückenwelle): WAP Portalaufträge im Kern (`wms_order_portal_data`, Intake und Verzeichnis über den
+  Auftrags-Port), WAZ Auftragszeile mit «Verfügbar» und Dauer vom Server, Etappenlisten, Gruppen der Handbuchung,
+  OWN Schnellerfassung (Dossiers nach Kunde und Sparte), lange Exporte, Sinnbilder der Scanner-App. Register A-156 bis
+  A-158.
+- Nachzug W6b: FW Fachwahl am Gerät für Mengenartikel in mehreren Fächern, BRV Versionsmarke der Barcode-Regeln, WPT
+  HTTP-Tests des Portals, WAK Kontakt, Kostenstelle, Referenz, Notiz und Stand «erledigt» über den Auftrags-Port samt
+  Nachführen der Portaldaten bei Kopfänderungen (`IOrderWmsHeadSync`), KLN Dossiernummer in einem Format,
+  Exportfrist 600 s, «Verfügbar» ohne Reparaturlager, WUP Portaldaten der übernommenen Aufträge. Register A-159 bis
+  A-163.
+- Vom Koordinator eingetragen (Auszug): Registrierungen in `DependencyInjection.cs`, `Program.cs` (Portal-Zone,
+  Portal-Systembenutzer V-P2 in `HostCurrentUser`), Menü und Katalog («WMS»), `screens.tsx`, `appsettings.json`
+  (`Helios:Warehouse:Wms:Portal`, `Desk:Reports:ExportCommandTimeoutSeconds` = 600), neue Übernahmebefehle
+  `portal-*`, `wms-barcode-rules`, `wms-scanner-users`, `wms-scan-drafts-check`, `xslager-desk-*`; Abfrage
+  `exports/wms-orders.WMS_tblOrderAddress.sql`; `IWmsAvailableStock` in `AddWmsOrders`; zu grosse Anfragen auf allen
+  Routen 413 statt 500 (`AddHeliosApi`); Suche der Handbuchung nach Dossiernummer mit oder ohne Punkte; Kontakt und
+  Kostenstelle für `--create-missing`; Skript `test:scanner-admin`.
+- Migration `WarehouseWmsDevicesPortal` (14 Tabellen: Scanlisten mit Quellfach, Barcode-Regeln, zehn Tabellen des
+  Portals, `wms_order_portal_data`; Index des Seriennummern-Journals für L12). In die Entwicklungsdatenbank
+  eingespielt.
+- Übernahme in der Entwicklung gelaufen: `portal-access` (426), `portal-accounts` (111, ohne Passwörter),
+  `portal-addresses` (803), `portal-settings` (11), `wms-barcode-rules` (4), `wms-orders` mit 5'321 Portaldaten
+  (wiederholbar: ein zweiter Lauf meldet alle unverändert; dabei behoben: Adressen aus `jsonb` werden nach Inhalt
+  verglichen, nicht als Text).
+- Tests: 12'914 grün, 10 übersprungen (ganze Lösung), ohne Warnungen; `scripts/test-postgres.ps1` grün (Lager 9,
+  Rechnung 1); Oberfläche: Typprüfung, `test:wms` 58, `test:scanner` 51, `test:scanner-admin` 5, `test:ko` 33,
+  Vite-Build.
+- Browser (17.12.2026): Menü «WMS», Maske «Handscanner» mit den übernommenen Regeln (veraltete Versionsmarke gibt beim
+  Ändern und Löschen 409, nichts geändert), Etappe mit «Verfügbar» und Dauer, Portalverwaltung (Konten, Rollen,
+  Rechte, Einstellungen; Portalroute ohne Anmeldung 401 mit Portal-Code), Schnellerfassung (Kunde und Sparte aus dem
+  Lagerkunden, Dossiers nach Kunde und Sparte, Seite zu 50).
+- Offen: siehe Übergabe «Stand 17.12.2026». Für W7: WP5, Adressen der Etappe 1 aus der Maske ins Portal, Leseseite
+  des Dokumentarchivs für das Portal, «Verfügbar» ohne Reparaturlager auch in Artikelauswahl und Portal-Katalog,
+  Maske «Zugriffsberechtigung Web» (im Menü «folgt»), wahlweise `ScanVerdict.SourceRequired`.
 
 ## Muster für Ports, Ersatz-Umsetzung und Adapter (gebaut, verbindlich)
 

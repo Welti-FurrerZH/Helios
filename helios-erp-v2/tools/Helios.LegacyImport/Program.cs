@@ -57,7 +57,10 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
     Console.WriteLine("  invoices zusätzlich: [--from-year <jahr, Vorgabe 2020>] [--rebuild] [--advance-accounts <konto,konto>] [--orphan-details <datei.csv>] (je Periode ohne Position: Ergebnis, Zeile, Grund)");
     Console.WriteLine("  rent-period-check zusätzlich: [--details <datei.csv>] (je Periode und je Position, nur Schlüssel, Daten und Mengen)");
     Console.WriteLine("  warehouse-movements zusätzlich: [--from-year <jahr, Vorgabe 2020>]");
-    Console.WriteLine("  Helios.LegacyImport wms-clients|wms-items|wms-pictures|wms-locations|wms-stock|serial-numbers|wms-serials|wms-orders|wms-pricing|wms-history|wms-check --dir <ordner> --tenant <guid> [--department-number <nr, 301>] [--branch-number <nr, 3>] [--from-year <jahr, 2020>] [--create-missing] [--with-lines] [--settings <json>] [--report [<json>]] [--dry-run]");
+    Console.WriteLine("  Helios.LegacyImport wms-clients|wms-items|wms-pictures|wms-locations|wms-stock|serial-numbers|wms-serials|wms-orders|wms-pricing|wms-history|wms-check|wms-scanner-users|wms-barcode-rules|wms-scan-drafts-check|xslager-desk-check --dir <ordner> --tenant <guid> [--department-number <nr, 301>] [--branch-number <nr, 3>] [--from-year <jahr, 2020>] [--create-missing] [--with-lines] [--settings <json>] [--report [<json>]] [--dry-run]");
+    Console.WriteLine("  Helios.LegacyImport wms-align --dir <ordner> --tenant <guid> [--client <guid>] [--selection <json>] [--accept-proposal] [--report [<json>]] [--dry-run]");
+    Console.WriteLine("  Helios.LegacyImport xslager-desk-rights --dir <ordner> --tenant <guid> [--settings <json>] [--report [<json>]] (nur Bericht, schreibt nie)");
+    Console.WriteLine("  Helios.LegacyImport portal-access|portal-accounts|portal-addresses|portal-settings --dir <ordner> --tenant <guid> [--report [<json>]] [--dry-run] (nach countries und wms-clients, in dieser Reihenfolge; ohne Passwörter, sendet keine Mails)");
     return 1;
 }
 
@@ -141,6 +144,18 @@ var tableImports = new Dictionary<string, (string ReportFile, Func<IServiceProvi
     [WmsPricingImport.Command] = ("wms-pricing-report.json", WmsPricingImport.RunAsync),
     [WmsHistoryImport.Command] = ("wms-history-report.json", (sp, dir, tenant, dry, rep, ct) => WmsHistoryImport.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
     [WmsCheck.Command] = ("wms-check-report.json", WmsCheck.RunAsync),
+    // WMS-Welle W6: Abgleich nach dem Bestand (WN, C-097), Prüfläufe der Masken (OL, OW), Scanner (S5), Kundenportal (WP6).
+    [WmsAlign.Command] = ("wms-align-report.json", (sp, dir, tenant, dry, rep, ct) => WmsAlign.RunAsync(sp, dir, tenant, dry, rep, args, ct)),
+    [XsLagerDeskCheck.Command] = ("xslager-desk-check-report.json", XsLagerDeskCheck.RunAsync),
+    [XsLagerDeskRights.Command] = ("xslager-desk-rights-report.json", XsLagerDeskRights.RunAsync),
+    [WmsScannerUserCheck.Command] = ("wms-scanner-users-report.json", WmsScannerUserCheck.RunAsync),
+    [WmsBarcodeRuleImport.Command] = ("wms-barcode-rules-report.json", WmsBarcodeRuleImport.RunAsync),
+    [WmsScanDraftCheck.Command] = ("wms-scan-drafts-check-report.json", WmsScanDraftCheck.RunAsync),
+    // Übernahme des Kundenportals, nach countries und wms-clients in dieser Reihenfolge (Entwurf «Kundenportal» 7.4).
+    [PortalAccessImport.Command] = ("portal-access-report.json", PortalAccessImport.RunAsync),
+    [PortalAccountImport.Command] = ("portal-accounts-report.json", PortalAccountImport.RunAsync),
+    [PortalAddressImport.Command] = ("portal-addresses-report.json", PortalAddressImport.RunAsync),
+    [PortalSettingsImport.Command] = ("portal-settings-report.json", PortalSettingsImport.RunAsync),
 };
 
 var command = args[0];
@@ -186,6 +201,10 @@ services.AddDocumentInfrastructure(connectionString);
 services.AddCustomerInfrastructure(connectionString);
 services.AddScoped<CurrencyImporter>();
 services.AddScoped<IdentityImporter>();
+
+// wms-orders --create-missing liest Helios:Warehouse:Wms:MonthDossierName (Name1 des Monatsdossiers, WR-55) wie der Host.
+services.AddSingleton<IConfiguration>(configuration.Build());
+services.UseHostWmsSettings(configuration.Build()); // xslager-desk-check: L05 wie der Host (C-097)
 
 await using var provider = services.BuildServiceProvider();
 await using var scope = provider.CreateAsyncScope();

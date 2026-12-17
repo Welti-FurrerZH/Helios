@@ -5,6 +5,17 @@ namespace Helios.Modules.Warehouse.Application.Wms.DeskBookings;
 
 // Grenzen der Abfragen der Handbuchung (Entwurf «WMS-Kern» 8.9, Nachbesserung 08.12.2026): ein Verstoss antwortet mit 400.
 
+/// <summary>Form von <see cref="ListWmsDeskGroups"/>.</summary>
+public sealed class ListWmsDeskGroupsValidator : AbstractValidator<ListWmsDeskGroups>
+{
+    /// <summary>Regeln.</summary>
+    public ListWmsDeskGroupsValidator() =>
+        RuleFor(query => query.ClientId)
+            .NotEmpty()
+            .WithErrorCode(WmsDeskRuleNames.ClientRequired)
+            .WithMessage("Wählen Sie den Lagerkunden.");
+}
+
 /// <summary>Form von <see cref="ListWmsDeskItems"/>.</summary>
 public sealed class ListWmsDeskItemsValidator : AbstractValidator<ListWmsDeskItems>
 {

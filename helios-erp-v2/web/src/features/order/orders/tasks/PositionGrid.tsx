@@ -24,6 +24,7 @@ import { useAuth } from '../../../auth/authContext'
 import { currencyApi, currencyOptionsQueryKey } from '../../../finance/currencies/currencyApi'
 import { toApiError } from '../../../quotation/offers/offerDrafts'
 import { formatAmount, parseNumber } from '../../../quotation/offers/positions/offerPositionApi'
+import { type PositionTabExtension, positionTabs as positionTabExtensions } from '../extensions'
 import { orderApi, orderLimits, orderTotalsQueryKey } from '../orderApi'
 import { ItemPicker } from './ItemPicker'
 import { feeGroupType, isInTab, type OrderPosition, orderPositionsQueryKey, orderTaskApi, type PositionInput, type PositionTab, positionTabs } from './orderTaskApi'
@@ -60,6 +61,22 @@ interface RowDraft {
 }
 
 const noPositions: OrderPosition[] = []
+
+const noExtensions: PositionTabExtension[] = []
+
+/** Unterreiter anderer Pakete, die bei dieser Etappe erscheinen (z. B. «Möbel» des WMS); ein Fehler gilt als «nein». */
+async function shownExtensions(orderId: string, taskId: string): Promise<PositionTabExtension[]> {
+  const checked = await Promise.all(
+    positionTabExtensions.map(async (entry) => {
+      try {
+        return (await entry.appliesTo(orderId, taskId)) ? entry : null
+      } catch {
+        return null
+      }
+    }),
+  )
+  return checked.filter((entry): entry is PositionTabExtension => entry !== null)
+}
 
 const draftOf = (position: OrderPosition): RowDraft => ({
   version: position.version,
@@ -102,6 +119,16 @@ export function PositionGrid({ orderId, taskId, language, currencyId, headerDisc
   // Ob Artikel und Preise angeschlossen sind, sagt die Summenabfrage (dieselbe wie im Kopf).
   const totalsQuery = useQuery({ queryKey: orderTotalsQueryKey(orderId), queryFn: () => orderApi.totals(orderId) })
   const catalogMissing = totalsQuery.data?.isItemCatalogAvailable === false
+
+  // Unterreiter anderer Pakete stehen nach «Dienstleistung» (extensions.ts, `positionTabs`).
+  const extensionQuery = useQuery({
+    queryKey: ['order', 'positionTabExtensions', orderId, taskId],
+    queryFn: () => shownExtensions(orderId, taskId),
+    enabled: positionTabExtensions.length > 0,
+    staleTime: 5 * 60_000,
+  })
+  const extensionTabs = extensionQuery.data ?? noExtensions
+  const extension = extensionTabs.find((entry) => entry.key === tabKey) ?? null
 
   const positions = positionsQuery.data ?? noPositions
   const countOf = (tab: PositionTab) => positions.filter((position) => isInTab(position, tab)).length
@@ -368,15 +395,37 @@ export function PositionGrid({ orderId, taskId, language, currencyId, headerDisc
 
   const shownError = error ?? (positionsQuery.error as Error | null)
 
-  return (
-    <section aria-label="Positionen" className="min-w-0">
-      <TabBar>
-        {tabs.map((entry) => (
-          <TabButton key={entry.key} tab={entry.key} current={tab.key} onSelect={setTabKey}>
+  const currentTab = extension?.key ?? tab.key
+  const tabBar = (
+    <TabBar>
+      {tabs.map((entry) => (
+        <Fragment key={entry.key}>
+          <TabButton tab={entry.key} current={currentTab} onSelect={setTabKey}>
             {`${entry.label} (${countOf(entry)})`}
           </TabButton>
-        ))}
-      </TabBar>
+          {entry.key === 'service' &&
+            extensionTabs.map((added) => (
+              <TabButton key={added.key} tab={added.key} current={currentTab} onSelect={setTabKey}>
+                {added.title}
+              </TabButton>
+            ))}
+        </Fragment>
+      ))}
+    </TabBar>
+  )
+
+  if (extension !== null) {
+    return (
+      <section aria-label="Positionen" className="min-w-0">
+        {tabBar}
+        {extension.component({ orderId, taskId, readOnly, onChanged })}
+      </section>
+    )
+  }
+
+  return (
+    <section aria-label="Positionen" className="min-w-0">
+      {tabBar}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
         <Button

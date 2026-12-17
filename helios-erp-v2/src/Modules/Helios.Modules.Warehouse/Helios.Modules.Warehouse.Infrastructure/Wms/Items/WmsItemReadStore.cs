@@ -295,6 +295,11 @@ internal sealed class WmsItemReadStore(WarehouseDbContext context) : IWmsItemRea
             result = result.Where(item => item.IsActive);
         }
 
+        if (query.OnlySerialItems)
+        {
+            result = result.Where(item => item.HasSerialNumbers);
+        }
+
         var prefix = (query.NumberPrefix ?? string.Empty).Trim();
         if (prefix.Length > 0)
         {

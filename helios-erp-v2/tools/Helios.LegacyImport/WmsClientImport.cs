@@ -1,4 +1,5 @@
 using Helios.Modules.Customer.Infrastructure.Persistence;
+using Helios.Modules.Project.Domain.Dossiers;
 using Helios.Modules.Project.Infrastructure.Persistence;
 using Helios.Modules.SystemAdmin.Infrastructure.Persistence;
 using Helios.Modules.Warehouse.Domain.Wms;
@@ -76,6 +77,7 @@ public static class WmsClientImport
 
         var warehouse = services.GetRequiredService<WarehouseDbContext>();
         var customers = await OrderImportLookups.CustomersAsync(services.GetRequiredService<CustomerDbContext>(), tenantId, cancellationToken);
+        var candidates = await WmsImportLookups.ResponsibleCandidatesAsync(systemAdmin, tenantId, cancellationToken);
         var userKeys = new WmsKeyBook(WmsLegacyEntities.User, await WmsImportLookups.LegacyKeysAsync(warehouse, tenantId, WmsLegacyEntities.User, cancellationToken));
         var flow = new WmsClientImportFlow
         {
@@ -85,6 +87,8 @@ public static class WmsClientImport
             Dossiers = await WmsImportLookups.WarehouseDossiersAsync(services.GetRequiredService<ProjectDbContext>(), tenantId, [.. customers.Values], cancellationToken),
             Departments = await WmsImportLookups.DepartmentsAsync(systemAdmin, tenantId, cancellationToken),
             Users = new WmsUserMatcher(await WmsImportLookups.UsersAsync(systemAdmin, cancellationToken)),
+            Candidates = candidates,
+            DefaultResponsibles = candidates.Defaults(),
             UserKeys = userKeys,
             Clients = await WmsImportLookups.TrackedByLegacyIdAsync(
                 warehouse.Set<WmsClient>().IgnoreQueryFilters().Include(nameof(WmsClient.Branches)).Where(client => client.TenantId == tenantId),
@@ -128,6 +132,10 @@ internal sealed class WmsClientImportFlow
 
     public const string FromDefault = "Lagerkunden: Bereich und Sparte aus der Vorgabe (kein Lager-Dossier)";
 
+    public const string ResponsiblesFromOriginal = "Lagerkunden: Zuständige aus der Vorgabe des Originals (Benutzer 669, 220, 221; F-WK-20)";
+
+    public const string ResponsiblesNotUsable = "Zuständige des Lagerkunden fehlen oder sind für das Monatsdossier nicht wählbar (WR-55, R-03); im Lagerkunden-Stamm nachtragen, dann wms-orders --create-missing erneut";
+
     public const string ClientMissing = "Lagerkunde (intCompDepID) nicht übernommen; Sparte nicht übernommen";
 
     public const string UserMissing = "kein Helios-Benutzer (Personal-Nr. bzw. Benutzername); Administrator legt das Konto von Hand an (Q-WK-6)";
@@ -147,6 +155,12 @@ internal sealed class WmsClientImportFlow
     public required IReadOnlyList<WmsDepartmentChoice> Departments { get; init; }
 
     public required WmsUserMatcher Users { get; init; }
+
+    /// <summary>Benutzer mit den Kennzeichen für R-03; ohne Angabe prüft der Ablauf die Zuständigen nicht.</summary>
+    public WmsResponsibleCandidates? Candidates { get; init; }
+
+    /// <summary>Feste Zuständige des Originals, wo das Lager-Dossier keine liefert (F-WK-20; Monatsdossier WR-55).</summary>
+    public WmsDefaultResponsibles DefaultResponsibles { get; init; } = WmsDefaultResponsibles.None;
 
     public required WmsKeyBook UserKeys { get; init; }
 
@@ -255,9 +269,9 @@ internal sealed class WmsClientImportFlow
                 customerId,
                 responsibility.DepartmentId,
                 responsibility.BranchId,
-                responsibility.Dossier?.ResponsibleUserId,
-                responsibility.Dossier?.ConsultantUserId,
-                responsibility.Dossier?.SalesUserId,
+                responsibility.Dossier?.ResponsibleUserId ?? DefaultResponsibles.ResponsibleUserId,
+                responsibility.Dossier?.ConsultantUserId ?? DefaultResponsibles.ConsultantUserId,
+                responsibility.Dossier?.SalesUserId ?? DefaultResponsibles.SalesUserId,
                 responsibility.Dossier?.ChecklistId,
                 row.Email ?? string.Empty,
                 ClientTexts(texts, row.TextKeys),
@@ -290,6 +304,12 @@ internal sealed class WmsClientImportFlow
                 }
 
                 Report.Count(responsibility.Dossier is null ? FromDefault : FromDossier);
+                if (UsesDefaultResponsibles(responsibility.Dossier))
+                {
+                    Report.Count(ResponsiblesFromOriginal);
+                }
+
+                CheckResponsibles(data, row.Id);
             }
             catch (BusinessRuleViolationException exception)
             {
@@ -298,6 +318,46 @@ internal sealed class WmsClientImportFlow
             }
         }
     }
+
+    /// <summary>Meldet Lagerkunden, deren Monatsdossier das Dossier-Modul ablehnen würde (alle drei Zuständigen Pflicht).</summary>
+    private void CheckResponsibles(WmsClientData data, int legacyId)
+    {
+        if (Candidates is null)
+        {
+            return;
+        }
+
+        var usable = true;
+        foreach (var (role, userId) in new[]
+        {
+            (DossierResponsibleRole.Responsible, data.ResponsibleUserId),
+            (DossierResponsibleRole.Consultant, data.ConsultantUserId),
+            (DossierResponsibleRole.Sales, data.SalesUserId),
+        })
+        {
+            var label = DossierResponsibilityRules.Label(role);
+            if (userId is not { } id)
+            {
+                Report.Count($"Lagerkunden: {label} fehlt");
+                usable = false;
+            }
+            else if (Candidates.Problem(role, id) is not null)
+            {
+                Report.Count($"Lagerkunden: {label} nicht wählbar (gesperrt, gelöscht, nicht in der Firma oder Rolle nicht erlaubt)");
+                usable = false;
+            }
+        }
+
+        if (!usable)
+        {
+            Run.Findings.Add(ResponsiblesNotUsable, WmsClientRow.IdColumn, legacyId);
+        }
+    }
+
+    private bool UsesDefaultResponsibles(WmsDossierChoice? dossier) =>
+        (dossier?.ResponsibleUserId is null && DefaultResponsibles.ResponsibleUserId is not null)
+        || (dossier?.ConsultantUserId is null && DefaultResponsibles.ConsultantUserId is not null)
+        || (dossier?.SalesUserId is null && DefaultResponsibles.SalesUserId is not null);
 
     private (Guid DepartmentId, Guid BranchId, WmsDossierChoice? Dossier)? Responsibility(Guid customerId)
     {

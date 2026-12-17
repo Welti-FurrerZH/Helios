@@ -149,24 +149,36 @@ internal sealed class WmsScanLookup(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Nur Fächer eines Lagerhauses (nicht gelöscht), wie der Buchungsweg sie als Quelle annimmt
+    /// (<c>WmsBookingPlanner.IsBin</c>); Bestand an anderen Orten (Lagerhaus, Geschoss, Regal, Container ausserhalb) kann
+    /// das Gerät nicht buchen. Vorher zählte jeder Ort, und «Auftrag Auslagern», «Entsorgen» und «Umlagern Ausgang» wiesen
+    /// einen Mengenartikel mit einem Fach und Bestand an einem weiteren Ort ab (Abgleich T3, W6b).
+    /// </remarks>
     public async Task<IReadOnlyList<WmsItemLocationDto>> GetItemLocationsAsync(Guid itemId, CancellationToken cancellationToken)
     {
-        // Jüngster Bestand zuerst, höchstens 200 (Vertrag; Fachhinweise am Gerät, Teil 3).
         var balances = (await stock.ListOfItemAsync(itemId, cancellationToken).ConfigureAwait(false))
             .Where(balance => balance.Quantity != 0m)
+            .ToList();
+        var locations = await WmsSerialSupport.CodesAsync(codes, balances.Select(balance => balance.LocationId.Value), cancellationToken).ConfigureAwait(false);
+
+        // Jüngster Bestand zuerst, höchstens 200 Fächer (Vertrag; Fachhinweise und Fachwahl am Gerät, Teil 3).
+        return balances
+            .Where(balance => locations.TryGetValue(balance.LocationId.Value, out var info) && IsBin(info))
             .OrderByDescending(balance => balance.StoredSince)
             .ThenBy(balance => balance.LocationId.Value)
             .Take(MaxItemLocations)
-            .ToList();
-        var locations = await WmsSerialSupport.CodesAsync(codes, balances.Select(balance => balance.LocationId.Value), cancellationToken).ConfigureAwait(false);
-        return balances
             .Select(balance => new WmsItemLocationDto(
                 balance.LocationId.Value,
-                locations.TryGetValue(balance.LocationId.Value, out var info) ? info.Display : string.Empty,
+                locations[balance.LocationId.Value].Display,
                 balance.Quantity,
                 balance.StoredSince))
             .ToList();
     }
+
+    /// <summary>Ein Fach in einem Lagerhaus, nicht gelöscht (Quelle einer Buchung, Kern WR-43).</summary>
+    internal static bool IsBin(WmsLocationCodeInfo info) =>
+        info.Kind == StorageLocationKind.Bin && !info.IsDeleted && info.WarehouseId is not null;
 
     /// <summary>
     /// Die Zeilen des Inhalts eines Orts: je Kundenartikel Bestand (Summe), Seriennummern an Lager (nach Nummer) und

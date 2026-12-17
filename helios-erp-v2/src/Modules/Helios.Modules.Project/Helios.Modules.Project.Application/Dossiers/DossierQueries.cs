@@ -218,7 +218,22 @@ public sealed class SearchDossiersHandler(
 /// </param>
 /// <param name="DepartmentId">Nur Dossiers dieses Bereichs; ohne Angabe alle.</param>
 /// <param name="OnlyOpen">Nur offene Dossiers (Abschlussdatum leer oder nicht vor heute).</param>
-public sealed record SearchDossierOptions(string? Search, Guid? DepartmentId, bool OnlyOpen, int Page, int PageSize)
+/// <param name="CustomerId">
+/// Nur Dossiers dieses Kunden (Schnellerfassung des WMS, WR-M31: Dossiers des Kunden des Lagerkunden); ohne Angabe
+/// alle. Läuft über den Index <c>(tenant_id, customer_id)</c>.
+/// </param>
+/// <param name="BranchId">
+/// Nur Dossiers dieser Sparte und Dossiers ohne Sparte (Schnellerfassung des WMS, WR-M31: ein Dossier ohne Sparte
+/// bleibt wählbar); ohne Angabe alle. Grenzt vor der Seite ein, damit Dossiers anderer Sparten keine Plätze belegen.
+/// </param>
+public sealed record SearchDossierOptions(
+    string? Search,
+    Guid? DepartmentId,
+    bool OnlyOpen,
+    int Page,
+    int PageSize,
+    Guid? CustomerId = null,
+    Guid? BranchId = null)
     : IQuery<PagedResult<DossierOptionDto>>;
 
 public sealed class SearchDossierOptionsHandler(
@@ -242,6 +257,9 @@ public sealed class SearchDossierOptionsHandler(
             Text = query.Search,
             DepartmentId = query.DepartmentId,
             OpenOn = query.OnlyOpen ? today : null,
+            CustomerIds = query.CustomerId is { } customerId ? [customerId] : null,
+            BranchId = query.BranchId,
+            IncludeWithoutBranch = query.BranchId is not null,
         };
 
         var (items, totalCount) = await repository.SearchAsync(criteria, (page - 1) * pageSize, pageSize, cancellationToken);

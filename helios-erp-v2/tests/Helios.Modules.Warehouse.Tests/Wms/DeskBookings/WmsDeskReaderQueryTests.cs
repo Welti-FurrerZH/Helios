@@ -38,6 +38,21 @@ public sealed class WmsDeskReaderQueryTests
     }
 
     [Fact]
+    public void Gruppen_des_Lagerkunden_ohne_geloeschte_nach_Reihenfolge_und_Name_begrenzt()
+    {
+        using var context = WarehouseStockModelTests.CreateContext(WarehouseStockModelTests.Tenant);
+
+        var sql = WmsDeskReader.GroupsQuery(context.Set<WmsItemGroup>(), Guid.NewGuid()).Take(2_000).ToQueryString();
+
+        sql.Should().Contain("FROM warehouse.wms_item_groups");
+        Where(sql).Should().Contain("client_id = @");
+        Where(sql).Should().Contain("tenant_id = @");
+        Where(sql).Should().Contain("is_deleted");
+        sql.Should().MatchRegex(@"ORDER BY \w+\.sort_order, \w+\.name, \w+\.id");
+        sql.Should().Contain("LIMIT @");
+    }
+
+    [Fact]
     public void Kundenartikel_ohne_Suche_ohne_Textvergleich()
     {
         using var context = WarehouseStockModelTests.CreateContext(WarehouseStockModelTests.Tenant);

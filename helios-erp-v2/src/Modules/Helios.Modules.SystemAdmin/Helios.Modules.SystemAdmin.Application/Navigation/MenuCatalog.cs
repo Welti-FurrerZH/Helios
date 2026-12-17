@@ -79,6 +79,17 @@ public sealed class MenuCatalog
         ["ItemPrice"] = "item.prices",
         ["Warehouse"] = "warehouse.stock",
         ["WmsDeskBooking"] = "warehouse.wms.deskbookings",
+        ["WmsClient"] = "warehouse.wms.clients",
+        ["WmsItem"] = "warehouse.wms.items",
+        ["WmsItemGroup"] = "warehouse.wms.itemgroups",
+        ["WmsItemCategory"] = "warehouse.wms.itemcategories",
+        ["ItemPriceModel"] = "warehouse.wms.pricemodels",
+        ["OrderAdd"] = "warehouse.wms.quickorders",
+        ["WmsReports"] = "warehouse.wms.reports",
+        ["WmsScanner"] = "warehouse.wms.scanner",
+        ["WmsScannerSetup"] = "warehouse.wms.scannersetup",
+        ["WmsTracking"] = "warehouse.wms.tracking",
+        ["ContextAccessWeb"] = "warehouse.wms.portalaccess",
         ["RentAccount"] = "warehouse.rentaccounts",
         ["ProjectTransferRentItem"] = "warehouse.renttransfer",
         ["WarehouseInventory"] = "warehouse.inventory",
@@ -109,6 +120,8 @@ public sealed class MenuCatalog
             ["ExportMaster"] = [(".send", rights => rights.MayEdit), (".admin", rights => rights.MayDelete)],
             // Mietkonto (Lager-Welle W2, ME 8.8): buchen, schliessen, öffnen und verkaufen mit «Löschen».
             ["RentAccount"] = [(".manage", rights => rights.MayDelete)],
+            // WMS (Masken 3.5): WMS-Angaben und Fächer generieren, Lagerauftrag abschliessen mit «Ändern», Fächer löschen mit «Löschen».
+            ["Warehouse"] = [(".wmsbins", rights => rights.MayEdit), (".wmsbinsdelete", rights => rights.MayDelete), (".wmsclosetask", rights => rights.MayEdit)],
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private static readonly Lazy<MenuCatalog> LazyDefault = new(Load);

@@ -63,9 +63,17 @@ internal sealed class SystemUser : ICurrentUser
     /// <inheritdoc />
     public bool HasPermission(string permission) => permission is not null && _permissions.Contains(permission);
 
-    /// <summary><c>true</c>, wenn <paramref name="userName"/> mit der Vorsilbe der Systembenutzer beginnt (ohne Rücksicht auf Gross- und Kleinschreibung).</summary>
+    /// <summary>Vorsilbe der Namen des Portal-Systembenutzers (V-P2); ebenfalls für echte Benutzer gesperrt.</summary>
+    public const string PortalUserNamePrefix = "portal:";
+
+    /// <summary>
+    /// <c>true</c>, wenn <paramref name="userName"/> mit der Vorsilbe der Systembenutzer oder des Portal-Systembenutzers beginnt
+    /// (ohne Rücksicht auf Gross- und Kleinschreibung).
+    /// </summary>
     public static bool IsReservedName(string? userName) =>
-        userName is not null && userName.StartsWith(UserNamePrefix, StringComparison.OrdinalIgnoreCase);
+        userName is not null
+        && (userName.StartsWith(UserNamePrefix, StringComparison.OrdinalIgnoreCase)
+            || userName.StartsWith(PortalUserNamePrefix, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>

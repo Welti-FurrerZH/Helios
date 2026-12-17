@@ -1,9 +1,11 @@
+using Helios.Modules.Address.Infrastructure.Persistence;
 using Helios.Modules.Order.Infrastructure.Persistence;
 using Helios.Modules.SystemAdmin.Infrastructure.Persistence;
 using Helios.Modules.Warehouse.Domain.Wms;
 using Helios.Modules.Warehouse.Infrastructure.Persistence;
 using Helios.Shared.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Helios.LegacyImport;
@@ -16,7 +18,11 @@ namespace Helios.LegacyImport;
 /// Mengen, Sperre; Stichtag, Entwurf 7.4). Danach verknüpft der Befehl Seriennummern und Seriennummer-Journal des WMS
 /// mit ihrer Kundenartikel-Zeile bzw. über <c>intReferenceOrderDID</c> mit der ERP-Position (<c>WMS_tblItemSerialNo.json</c>,
 /// <c>WMS_tblItemSerialNoJournal.json</c>, falls vorhanden). Vorher: <c>orders</c>, <c>order-tasks</c>,
-/// <c>order-positions</c>, <c>wms-clients</c>, <c>wms-items</c>, <c>wms-serials</c>.
+/// <c>order-positions</c>, <c>wms-clients</c>, <c>wms-items</c>, <c>wms-serials</c>. Mit <c>--create-missing</c> entstehen
+/// WMS-Aufträge ohne ERP-Gegenstück (<c>intReferenceOrderID = 0</c>) über <c>CreateWarehouseOrder</c> im Monatsdossier des
+/// Lagerkunden (<see cref="WmsOrderCreateSteps"/>; RequestId = UUID v5 aus «wms-order» und <c>intOrderID</c>). Je
+/// übernommenem Lagerauftrag entstehen die Portaldaten aus Kopf, Etappe 1 und <c>WMS_tblOrderAddress.json</c>; unberührte
+/// werden nachgeführt (<see cref="WmsOrderPortalStep"/>; Nachzug W6, K1).
 /// </summary>
 public static class WmsOrderImport
 {
@@ -27,6 +33,8 @@ public static class WmsOrderImport
     public const string TaskFile = "WMS_tblOrderTask.json";
 
     public const string DetailFile = "WMS_tblOrderDetail.json";
+
+    public const string AddressFile = WmsOrderPortalStep.AddressFile;
 
     public static Task<int> RunAsync(
         IServiceProvider services,
@@ -57,11 +65,12 @@ public static class WmsOrderImport
         var orderPath = OrderImportRunner.RequireFile(exportDirectory, OrderFile);
         var taskPath = OrderImportRunner.RequireFile(exportDirectory, TaskFile);
         var detailPath = OrderImportRunner.RequireFile(exportDirectory, DetailFile);
+        var addressPath = OrderImportRunner.RequireFile(exportDirectory, AddressFile);
         var serialPath = Path.Combine(Path.GetFullPath(exportDirectory), WmsSerialImport.SerialFile);
         var journalPath = Path.Combine(Path.GetFullPath(exportDirectory), WmsSerialImport.JournalFile);
         var systemAdmin = services.GetRequiredService<SystemAdminDbContext>();
         var (legacyCompanyId, _) = await OrderLegacyCompany.FindAsync(systemAdmin, tenantId, cancellationToken);
-        var report = new OrderImportReport { Command = Command, Tables = "tblOrder, tblOrderTask, tblOrderDetail des WMS", DryRun = dryRun, LegacyCompanyId = legacyCompanyId };
+        var report = new OrderImportReport { Command = Command, Tables = "tblOrder, tblOrderTask, tblOrderDetail, tblOrderAddress des WMS", DryRun = dryRun, LegacyCompanyId = legacyCompanyId };
         var warehouse = services.GetRequiredService<WarehouseDbContext>();
         var orderContext = services.GetRequiredService<OrderDbContext>();
         var keys = new Dictionary<string, WmsKeyBook>(StringComparer.Ordinal);
@@ -94,6 +103,13 @@ public static class WmsOrderImport
         var usedTasks = await warehouse.Set<WmsTask>().IgnoreQueryFilters().AsNoTracking()
             .Where(task => task.TenantId == tenantId).OrderBy(task => task.TaskId).Take(WmsImportLookups.MaxKeys)
             .Select(task => task.TaskId).ToListAsync(cancellationToken);
+
+        // --create-missing: Name1 des Monatsdossiers wie der Host (Helios:Warehouse:Wms:MonthDossierName, WR-55); angelegt
+        // wird nur ohne --dry-run (Monatsdossier, CreateWarehouseOrder, Verknüpfung; je Auftrag sofort gespeichert).
+        var template = options.CreateMissing
+            ? WmsOrderCreatePlanner.Template(services.GetService<IConfiguration>()?[WmsOrderCreatePlanner.TemplateKey])
+            : WmsOrderCreatePlanner.Template(null);
+        var steps = options.CreateMissing && !dryRun ? new WmsOrderCreateSteps(services) : null;
         var flow = new WmsOrderImportFlow
         {
             Run = new OrderImportRun(tenantId, dryRun, legacyCompanyId, report),
@@ -127,10 +143,19 @@ public static class WmsOrderImport
                 }
             },
             LinkAsync = (link, targetId, legacyIds, token) => WmsOrderLinkStore.LinkAsync(warehouse, tenantId, link, targetId, legacyIds, token),
+            MonthDossierTemplate = template,
+            CreateMissingAsync = steps is null ? null : steps.CreateAsync,
 
-            // Die Anlage fehlender Aufträge (CreateWarehouseOrder im Monatsdossier) braucht die Anwendungsschicht der
-            // Module Auftrag und Dossier; das Werkzeug registriert nur die Infrastruktur (offener Punkt im Bericht).
-            CreateMissingAsync = null,
+            // Portaldaten (K1): Länder wie die übrigen WMS-Befehle; Portaldaten über (tenant_id, order_id), Aufträge und
+            // Etappen über den Primärschlüssel, je 2'000 Schlüssel.
+            Portal = new WmsOrderPortalStep
+            {
+                AddressPath = addressPath,
+                Countries = await OrderImportLookups.CountriesAsync(services.GetRequiredService<AddressDbContext>(), tenantId, cancellationToken),
+                ExistingAsync = (orderIds, token) => WmsOrderPortalStore.ExistingAsync(warehouse, tenantId, orderIds, token),
+                OrderNumbersAsync = (orderIds, token) => WmsOrderPortalStore.OrderNumbersAsync(orderContext, tenantId, orderIds, token),
+                TasksAsync = (taskIds, token) => WmsOrderPortalStore.TasksAsync(orderContext, tenantId, taskIds, token),
+            },
         };
 
         await flow.RunAsync(orderPath, taskPath, detailPath, File.Exists(serialPath) ? serialPath : null, File.Exists(journalPath) ? journalPath : null, cancellationToken);
@@ -189,7 +214,20 @@ internal sealed class WmsOrderImportFlow
 {
     public const string OrderMissing = "WMS-Auftrag ohne übernommenen ERP-Auftrag (intReferenceOrderID); nicht übernommen";
 
+    /// <summary>Ohne ERP-Gegenstück (<c>intReferenceOrderID = 0</c>): entsteht nur mit <c>--create-missing</c> (Entwurf 7.3).</summary>
+    public const string WithoutCounterpart = "WMS-Auftrag ohne ERP-Gegenstück (intReferenceOrderID = 0); nur mit --create-missing übernommen";
+
     public const string CreateUnavailable = "--create-missing: die Anlage über CreateWarehouseOrder ist in diesem Werkzeug nicht verfügbar; nicht übernommen";
+
+    public const string CreatedCount = "ERP-Aufträge angelegt (--create-missing)";
+
+    public const string CreatedEarlierCount = "ERP-Aufträge schon früher angelegt (--create-missing, gleiche RequestId)";
+
+    public const string WouldCreateCount = "ERP-Aufträge würden angelegt (--create-missing, Probelauf)";
+
+    public const string DossierCreatedCount = "Monatsdossiers angelegt (--create-missing)";
+
+    public const string DossierMonthsCount = "Monate der Monatsdossiers je Kunde (--create-missing; ein offenes Monatsdossier wird verwendet)";
 
     public const string ClientMissing = "Lagerkunde nicht übernommen; WMS-Auftrag nicht übernommen";
 
@@ -245,10 +283,24 @@ internal sealed class WmsOrderImportFlow
     /// <summary>Setzt einen Verweis bei den genannten alten Schlüsseln; liefert die Zahl der geänderten Zeilen.</summary>
     public required Func<WmsOrderLink, Guid, IReadOnlyList<int>, CancellationToken, Task<int>> LinkAsync { get; init; }
 
-    /// <summary>Legt einen fehlenden Auftrag an (Auftrag, Etappe); <c>null</c> = nicht verfügbar.</summary>
-    public Func<WmsOrderRow, WmsClient, Guid, CancellationToken, Task<(Guid OrderId, Guid TaskId)?>>? CreateMissingAsync { get; init; }
+    /// <summary>
+    /// Legt einen fehlenden ERP-Auftrag an (Monatsdossier, Auftrag mit Etappe 1, Verknüpfung; <see cref="WmsOrderCreateSteps"/>);
+    /// <c>null</c> = nicht verfügbar. Im Probelauf nie aufgerufen.
+    /// </summary>
+    public Func<WmsOrderCreatePlan, CancellationToken, Task<WmsOrderCreateOutcome>>? CreateMissingAsync { get; init; }
+
+    /// <summary>Vorlage für Name1 des Monatsdossiers (<c>{0}</c> Monat, <c>{1}</c> Jahr; WR-55).</summary>
+    public string MonthDossierTemplate { get; init; } = WmsOrderCreatePlanner.Template(null);
+
+    /// <summary>Portaldaten der übernommenen Lageraufträge (K1); <c>null</c> = ohne Portaldaten.</summary>
+    public WmsOrderPortalStep? Portal { get; init; }
 
     public List<WmsOrder> Created { get; } = [];
+
+    /// <summary>Was <c>--create-missing</c> geplant hat (auch im Probelauf), nach <c>intOrderID</c>.</summary>
+    public Dictionary<int, WmsOrderCreatePlan> Planned { get; } = [];
+
+    private readonly HashSet<(Guid Customer, int Year, int Month)> _months = [];
 
     private OrderImportReport Report => Run.Report;
 
@@ -257,6 +309,10 @@ internal sealed class WmsOrderImportFlow
         var orders = await WmsImportSource.ReadAllAsync(orderPath, WmsOrderRow.Parse, WmsImportSource.WmsDatabase, false, cancellationToken);
         var taskRows = await WmsImportSource.ReadAllAsync(taskPath, WmsTaskRow.Parse, WmsImportSource.WmsDatabase, true, cancellationToken);
         var details = await WmsImportSource.ReadAllAsync(detailPath, WmsOrderDetailRow.Parse, WmsImportSource.WmsDatabase, true, cancellationToken);
+        if (Portal is not null)
+        {
+            await Portal.LoadAsync(Run, cancellationToken);
+        }
 
         // Nur die im Export genannten ERP-Schlüssel nachschlagen, je Block über (tenant_id, legacy_id).
         var orderTargets = await OrdersAsync([.. orders.Select(row => row.ReferenceOrderId).Where(id => id > 0).Distinct()], cancellationToken);
@@ -270,6 +326,11 @@ internal sealed class WmsOrderImportFlow
         foreach (var row in orders)
         {
             await ImportOrderAsync(row, [.. tasks[row.Id]], byTask, orderTargets, taskTargets, added, cancellationToken);
+        }
+
+        if (Portal is not null)
+        {
+            await Portal.RunAsync(Run, added, cancellationToken);
         }
 
         // Zeilen aller Lageraufträge mit altem Schlüssel (auch früherer Läufe), für die Verknüpfung.
@@ -322,6 +383,7 @@ internal sealed class WmsOrderImportFlow
         if (Existing.TryGetValue(row.Id, out var present))
         {
             Resync(row, present, tasks, details, taskTargets);
+            Portal?.Note(row, present, tasks);
             return;
         }
 
@@ -334,19 +396,24 @@ internal sealed class WmsOrderImportFlow
 
         Guid orderId;
         Guid? createdTask = null;
+        Guid? requestId = null;
         if (orderTargets.TryGetValue(row.ReferenceOrderId, out var order))
         {
             orderId = order.Id;
         }
-        else if (Options.CreateMissing && CreateMissingAsync is not null
-            && await CreateMissingAsync(row, client, WmsImportIds.OrderRequest(Run.TenantId, row.Id), cancellationToken) is { } created)
+        else if (row.ReferenceOrderId > 0 || !Options.CreateMissing)
         {
-            (orderId, createdTask) = (created.OrderId, created.TaskId);
-            Report.Count("ERP-Aufträge angelegt (--create-missing)");
+            // Mit ERP-Verweis entsteht der Auftrag über «orders», nie ein zweites Mal hier.
+            Run.Findings.Add(row.ReferenceOrderId > 0 ? OrderMissing : WithoutCounterpart, WmsOrderRow.IdColumn, row.Id);
+            Report.NotImported++;
+            return;
+        }
+        else if (await CreateMissingOrderAsync(row, tasks, client, cancellationToken) is { } created)
+        {
+            (orderId, createdTask, requestId) = created;
         }
         else
         {
-            Run.Findings.Add(Options.CreateMissing ? CreateUnavailable : OrderMissing, WmsOrderRow.IdColumn, row.Id);
             Report.NotImported++;
             return;
         }
@@ -362,7 +429,7 @@ internal sealed class WmsOrderImportFlow
         try
         {
             var branch = client.Branches.FirstOrDefault(entry => entry.LegacyId == row.ClientBranchId)?.Id;
-            wmsOrder = WmsOrder.Create(WmsOrderId.New(), orderId, client.Id, branch, WmsOrderSource.Migration, null, null, row.OrderUserId > 0 ? row.OrderUserId : null, row.Id);
+            wmsOrder = WmsOrder.Create(WmsOrderId.New(), orderId, client.Id, branch, WmsOrderSource.Migration, requestId, null, row.OrderUserId > 0 ? row.OrderUserId : null, row.Id);
             Run.Stamp(wmsOrder, row.Stamp);
         }
         catch (BusinessRuleViolationException exception)
@@ -378,7 +445,61 @@ internal sealed class WmsOrderImportFlow
         Keys[WmsLegacyEntities.Order].Set(row.Id, orderId);
         Created.Add(wmsOrder);
         added.Add(wmsOrder);
+        Portal?.Note(row, wmsOrder, tasks, provisional: Run.DryRun && requestId is not null);
         Report.Imported++;
+    }
+
+    /// <summary>
+    /// <c>--create-missing</c> (Entwurf 7.3, WR-55/56): plant den ERP-Auftrag aus der WMS-Zeile und legt ihn an (ohne
+    /// <c>--dry-run</c>). Im Probelauf stehen vorläufige Schlüssel für Auftrag und Etappe, damit Etappen und Zeilen gezählt
+    /// werden; gespeichert wird nichts.
+    /// </summary>
+    /// <returns>Auftrag, Etappe 1 und RequestId; <c>null</c>, wenn nichts entsteht (mit Befund).</returns>
+    private async Task<(Guid OrderId, Guid? TaskId, Guid? RequestId)?> CreateMissingOrderAsync(
+        WmsOrderRow row,
+        List<WmsTaskRow> tasks,
+        WmsClient client,
+        CancellationToken cancellationToken)
+    {
+        var (plan, problem) = WmsOrderCreatePlanner.Plan(row, tasks, client, MonthDossierTemplate, Run);
+        if (plan is null)
+        {
+            Run.Findings.Add(problem!, WmsOrderRow.IdColumn, row.Id);
+            return null;
+        }
+
+        Planned[row.Id] = plan;
+        if (_months.Add((plan.Dossier.CustomerId, plan.Dossier.Year, plan.Dossier.Month)))
+        {
+            Report.Count(DossierMonthsCount);
+        }
+
+        if (Run.DryRun)
+        {
+            Report.Count(WouldCreateCount);
+            return (plan.RequestId, Guid.CreateVersion7(), plan.RequestId);
+        }
+
+        if (CreateMissingAsync is null)
+        {
+            Run.Findings.Add(CreateUnavailable, WmsOrderRow.IdColumn, row.Id);
+            return null;
+        }
+
+        var outcome = await CreateMissingAsync(plan, cancellationToken);
+        if (outcome.Problem is { } rejected)
+        {
+            Run.Findings.Add(rejected, WmsOrderRow.IdColumn, row.Id);
+            return null;
+        }
+
+        Report.Count(outcome.OrderCreated ? CreatedCount : CreatedEarlierCount);
+        if (outcome.DossierCreated)
+        {
+            Report.Count(DossierCreatedCount);
+        }
+
+        return (outcome.OrderId, outcome.TaskId, plan.RequestId);
     }
 
     /// <summary>

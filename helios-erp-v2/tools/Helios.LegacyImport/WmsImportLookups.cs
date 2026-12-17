@@ -33,6 +33,46 @@ internal sealed record WmsDossierChoice(
     Guid? SalesUserId,
     Guid? ChecklistId);
 
+/// <summary>
+/// Feste Zuständige der Monatsdossiers im Original (F-WK-20): ersetzt in Helios die Felder des Lagerkunden, wo kein
+/// Lager-Dossier sie liefert (<c>wms-clients</c>). Ein Feld bleibt leer, wenn das Dossier-Modul den Benutzer für die
+/// Rolle ablehnen würde (R-03).
+/// </summary>
+internal sealed record WmsDefaultResponsibles(Guid? ResponsibleUserId, Guid? ConsultantUserId, Guid? SalesUserId)
+{
+    /// <summary>Sachbearbeiter der Monatsdossiers aus dem Portal (<c>usp_WMS_ORDE_SaveOrder.sql:194</c>).</summary>
+    public const int ResponsibleLegacyId = 669;
+
+    /// <summary>Berater (<c>intExternalUserID</c>) aller Monatsdossiers.</summary>
+    public const int ConsultantLegacyId = 220;
+
+    /// <summary>Verkauf (<c>intAccountManagerUserID</c>) aller Monatsdossiers.</summary>
+    public const int SalesLegacyId = 221;
+
+    public static WmsDefaultResponsibles None { get; } = new(null, null, null);
+}
+
+/// <summary>Benutzer nach Helios-Id mit den Kennzeichen für R-03 und die Helios-Id nach altem Schlüssel.</summary>
+internal sealed record WmsResponsibleCandidates(
+    IReadOnlyDictionary<Guid, DossierResponsibleCandidate> ById,
+    IReadOnlyDictionary<int, Guid> ByLegacyId)
+{
+    /// <summary>Der Verstoss gegen R-03 für diesen Benutzer in dieser Rolle; <c>null</c>, wenn er passt.</summary>
+    public DossierResponsibilityProblem? Problem(DossierResponsibleRole role, Guid userId) =>
+        DossierResponsibilityRules.CheckRole(role, ById.GetValueOrDefault(userId));
+
+    /// <summary>Die festen Zuständigen des Originals, soweit das Dossier-Modul sie in der Rolle annimmt.</summary>
+    public WmsDefaultResponsibles Defaults()
+    {
+        Guid? Take(DossierResponsibleRole role, int legacyId) =>
+            ByLegacyId.TryGetValue(legacyId, out var id) && Problem(role, id) is null ? id : null;
+        return new(
+            Take(DossierResponsibleRole.Responsible, WmsDefaultResponsibles.ResponsibleLegacyId),
+            Take(DossierResponsibleRole.Consultant, WmsDefaultResponsibles.ConsultantLegacyId),
+            Take(DossierResponsibleRole.Sales, WmsDefaultResponsibles.SalesLegacyId));
+    }
+}
+
 /// <summary>Ein Artikel des Helios-Artikelstamms mit Nummer (Zuordnung «erp-item»).</summary>
 internal sealed record WmsErpItem(Guid Id, string Number);
 
@@ -91,6 +131,40 @@ internal static class WmsImportLookups
             MaxMasterRows,
             "Benutzer");
         return [.. users.Select(user => (user.Id.Value, user.AbacusNumber, user.UserName))];
+    }
+
+    /// <summary>
+    /// Die Benutzer mit den Kennzeichen, die das Dossier-Modul bei den Zuständigen prüft (R-03): wählbar ist, wer der
+    /// Firma zugeordnet, nicht gesperrt und nicht gelöscht ist (wie <c>DossierUserReader</c>).
+    /// </summary>
+    public static async Task<WmsResponsibleCandidates> ResponsibleCandidatesAsync(SystemAdminDbContext context, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var members = (await context.Memberships
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(membership => membership.TenantId == tenantId && !membership.IsDeleted)
+                .Select(membership => membership.UserId)
+                .Take(MaxMasterRows)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+        var users = Limit(
+            await context.Users
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .OrderBy(user => user.Id)
+                .Take(MaxMasterRows + 1)
+                .Select(user => new { user.Id, user.LegacyId, user.IsFieldStaff, user.IsMiddleman, user.IsLocked, user.IsDeleted })
+                .ToListAsync(cancellationToken),
+            MaxMasterRows,
+            "Benutzer");
+        var candidates = users.ToDictionary(
+            user => user.Id.Value,
+            user => new DossierResponsibleCandidate(user.Id.Value, user.IsFieldStaff, user.IsMiddleman, members.Contains(user.Id) && !user.IsLocked && !user.IsDeleted));
+        var byLegacyId = users
+            .Where(user => user.LegacyId is not null && !user.IsDeleted)
+            .GroupBy(user => user.LegacyId!.Value)
+            .ToDictionary(group => group.Key, group => group.First().Id.Value);
+        return new WmsResponsibleCandidates(candidates, byLegacyId);
     }
 
     public static async Task<List<WmsDepartmentChoice>> DepartmentsAsync(SystemAdminDbContext context, Guid tenantId, CancellationToken cancellationToken)

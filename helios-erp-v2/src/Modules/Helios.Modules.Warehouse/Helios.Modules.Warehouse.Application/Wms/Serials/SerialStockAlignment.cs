@@ -1,42 +1,62 @@
+using System.Globalization;
 using FluentResults;
 using FluentValidation;
-using Helios.Modules.Warehouse.Application.Bookings;
 using Helios.Modules.Warehouse.Application.Common;
-using Helios.Modules.Warehouse.Application.Common.Bookings;
-using Helios.Modules.Warehouse.Application.Wms.Bookings;
 using Helios.Modules.Warehouse.Application.Wms.Locations;
 using Helios.Modules.Warehouse.Domain.Locations;
-using Helios.Modules.Warehouse.Domain.Rules;
-using Helios.Modules.Warehouse.Domain.Stock;
-using Helios.Modules.Warehouse.Domain.Wms;
 using Helios.Shared.Application.Errors;
 using Helios.Shared.Application.Messaging;
 using Helios.Shared.Domain.Abstractions;
-using Helios.Shared.Domain.Exceptions;
 
 namespace Helios.Modules.Warehouse.Application.Wms.Serials;
 
-// Abweichungen zwischen Bestand und Seriennummern und ihre Angleichung (Entwurf «WMS-Kern» WR-23, WR-97, 8.5;
-// Nachbesserung 08.12.2026). Nur Administrator.
+// Abweichungen zwischen Bestand und Seriennummern und ihre Angleichung (Entwurf «WMS-Kern» WR-23, WR-97, 8.5).
+// Entscheid C-097 (15.12.2026, Q-WK-8): Im Zweifel gilt der Bestand – die Angleichung richtet die Seriennummern nach
+// dem Bestand, nicht mehr den Bestand nach den Seriennummern. Vorlage im Original: das Werkzeug ohne Aufrufer
+// usp_ITEM_SyncItemQtyWithSerialNo (WSQL/procedures/usp_ITEM_SyncItemQtyWithSerialNo.sql:3-15), umgekehrte Richtung.
+// Nur Administrator.
 
 /// <summary>Regelnamen der Angleichung, die der Kern (<c>WmsRuleNames</c>) nicht führt.</summary>
 public static class WmsAlignRuleNames
 {
-    /// <summary>Der Buchungsweg hat einen Teil abgelehnt; nichts ist gebucht (Meldung 8.10).</summary>
-    public const string Refused = "wms.align.refused";
+    /// <summary>Bestand oder Seriennummern einer Zelle haben sich seit der Vorschau geändert; nichts ist gebucht.</summary>
+    public const string Changed = "wms.align.changed";
+
+    /// <summary>Die Auswahl passt nicht zur Vorschau (Zelle, Zahl oder Seriennummern); nichts ist gebucht.</summary>
+    public const string Selection = "wms.align.selection";
+
+    /// <summary>Hinweis: negativer Bestand zählt als 0 (Bestand selbst bitte mit der Handbuchung klären).</summary>
+    public const string NegativeStock = "wms.align.negative_stock";
+
+    /// <summary>Hinweis: der Bestand ist keine ganze Zahl; die Zelle wird nicht angeglichen.</summary>
+    public const string Fraction = "wms.align.fraction";
+
+    /// <summary>Hinweis: fehlende Seriennummern entstehen nur in einem bestehenden Fach.</summary>
+    public const string NoBin = "wms.align.no_bin";
+
+    /// <summary>Hinweis: die Zelle braucht mehr Seriennummern, als ein Aufruf anlegt oder ausbucht.</summary>
+    public const string TooLarge = "wms.align.too_large";
 }
 
 /// <summary>Text und Grenzen der Angleichung.</summary>
 public static class WmsAlignLimits
 {
-    /// <summary>Text der Bewegungen und des Vorgangs.</summary>
-    public const string Text = "Angleichung an Seriennummern";
+    /// <summary>Bemerkung im Seriennummer-Journal und Text der Zeilen des Vorgangs.</summary>
+    public const string Text = "Angleichung an Bestand";
 
-    /// <summary>Höchstens so viele Abweichungen gleicht ein Aufruf an.</summary>
+    /// <summary>Höchstens so viele Abweichungen (Zellen) gleicht ein Aufruf an.</summary>
     public const int MaxDeviationsPerCall = 2_000;
 
     /// <summary>Höchstens so viele Abweichungen liest die Liste.</summary>
     public const int MaxRows = 10_000;
+
+    /// <summary>
+    /// Höchstens so viele Seriennummern berührt ein Aufruf: neu angelegte plus die Seriennummern der Zellen, aus denen
+    /// ausgebucht wird (die Vorschau listet sie alle zur Auswahl). Vorschau und Ausführung zählen gleich
+    /// (<c>SerialAlignSupport.Units</c>); die schon vorhandenen Seriennummern einer Zelle, in der angelegt wird, zählen
+    /// nicht (die Ausführung liest von ihr nur die Zahl).
+    /// </summary>
+    public const int MaxSerialsPerCall = 10_000;
 }
 
 /// <summary>Ein Kundenartikel mit Seriennummern für die Abweichungsliste.</summary>
@@ -58,7 +78,7 @@ public sealed record SerialStockDeviationRow(
     decimal StockQuantity,
     int SerialCount)
 {
-    /// <summary>Zahl der Seriennummern − Bestand: positiv = einlagern, negativ = auslagern.</summary>
+    /// <summary>Zahl der Seriennummern − Bestand: positiv = Seriennummern überzählig, negativ = Seriennummern fehlen.</summary>
     public decimal Difference => SerialCount - StockQuantity;
 }
 
@@ -71,7 +91,10 @@ public sealed record SerialStockDeviationRow(
 /// <param name="LocationCode">Platzcode bzw. Pfad, wenn das Fach keinen vollständigen Platzcode hat.</param>
 /// <param name="StockQuantity">Bestand.</param>
 /// <param name="SerialCount">Seriennummern an Lager.</param>
-/// <param name="Difference">Seriennummern − Bestand (das bucht die Angleichung).</param>
+/// <param name="Difference">
+/// Seriennummern − Bestand: positiv = so viele Seriennummern bucht die Angleichung aus, negativ = so viele legt sie neu an
+/// (negativer Bestand zählt dabei als 0).
+/// </param>
 public sealed record SerialStockDeviationDto(
     Guid ClientId,
     Guid ItemId,
@@ -93,6 +116,64 @@ public interface IWmsSerialDeviationReader
     /// als <paramref name="maxRows"/> Zeilen). Die Zeilen selbst sind ungeordnet.
     /// </summary>
     Task<IReadOnlyList<SerialStockDeviationRow>> ListAsync(Guid? clientId, int maxRows, CancellationToken cancellationToken);
+}
+
+/// <summary>Eine Zelle der Angleichung: Kundenartikel und Fach.</summary>
+public readonly record struct SerialAlignCell(Guid ItemId, Guid LocationId);
+
+/// <summary>Eine Seriennummer an Lager in einer Zelle, mit dem Zeitpunkt ihrer letzten Bewegung (Journal).</summary>
+/// <param name="SerialNumberId">Seriennummer.</param>
+/// <param name="Number">Nummer.</param>
+/// <param name="ItemId">Kundenartikel.</param>
+/// <param name="LocationId">Fach.</param>
+/// <param name="LastMovementAt">Jüngste Zeile ihres Journals; leer ohne Journal.</param>
+public sealed record SerialAlignCandidate(Guid SerialNumberId, string Number, Guid ItemId, Guid LocationId, DateTimeOffset? LastMovementAt);
+
+/// <summary>
+/// Leser der Angleichung (Infrastruktur; ohne Verfolgung, über Indizes). Jeder Aufruf nimmt höchstens
+/// <see cref="WmsSerialLimits.ChunkSize"/> Ids bzw. Zellen.
+/// </summary>
+public interface IWmsSerialAlignReader
+{
+    /// <summary>Die nicht gelöschten Kundenartikel unter den Ids.</summary>
+    Task<IReadOnlyList<SerialItemFact>> GetItemsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken);
+
+    /// <summary>Bestand genau dieser Zellen (Summe je Artikel und Ort; Zellen ohne Bestand fehlen).</summary>
+    Task<IReadOnlyList<StockFact>> ListStockAsync(IReadOnlyCollection<SerialAlignCell> cells, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Zahl der Seriennummern an Lager (Herkunft WMS, Art Seriennummer, Zustand 1 oder 2) genau dieser Zellen, gezählt
+    /// in der Datenbank (höchstens eine Zeile je Zelle; Zellen ohne Seriennummer fehlen).
+    /// </summary>
+    Task<IReadOnlyList<SerialCountFact>> CountInStockAsync(IReadOnlyCollection<SerialAlignCell> cells, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Seriennummern an Lager genau dieser Zellen (Herkunft WMS, Art Seriennummer, Zustand 1 oder 2), mit der letzten
+    /// Bewegung; die Zellen filtert schon die Abfrage, erst danach wird begrenzt: höchstens <paramref name="maxRows"/> + 1
+    /// Zeilen (mehr heisst: gekürzt).
+    /// </summary>
+    Task<IReadOnlyList<SerialAlignCandidate>> ListInStockAsync(IReadOnlyCollection<SerialAlignCell> cells, int maxRows, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Klammer der Ausführung von <c>AlignSerialStock</c> (Nachprüfung WN, offen 3): eine Transaktion mit einer Sperre je
+/// Mandant. Zwei Ausführungen mit verschiedener <c>BookingId</c> für dasselbe Fach (Route und Werkzeug zugleich, zwei
+/// Vorschauen) laufen so nacheinander; die zweite liest den gespeicherten Stand der ersten und lehnt mit
+/// <c>wms.align.changed</c> ab, statt die fehlenden Seriennummern ein zweites Mal anzulegen.
+/// </summary>
+/// <remarks>
+/// Umsetzung in <c>Helios.Modules.Warehouse.Infrastructure</c> (PostgreSQL <c>pg_advisory_xact_lock</c>). Das Speichern
+/// geschieht in der Klammer, weil die Sperre nur bis zum Ende der Transaktion gilt; das Speichern des Befehls danach
+/// findet nichts mehr vor.
+/// </remarks>
+public interface IWmsSerialAlignGuard
+{
+    /// <summary>
+    /// Öffnet eine Transaktion (oder arbeitet in der laufenden mit), sperrt die Angleichung des Mandanten bis zu ihrem
+    /// Ende, führt <paramref name="work"/> aus und speichert nur bei Erfolg. Liefert <paramref name="work"/> einen Fehler
+    /// oder wirft es, wird alles zurückgenommen und die nicht gespeicherten Änderungen werden verworfen.
+    /// </summary>
+    Task<Result<T>> ExecuteAsync<T>(Func<CancellationToken, Task<Result<T>>> work, CancellationToken cancellationToken);
 }
 
 /// <summary>Die reine Regel der Abweichung (WR-23): Bestand je Artikel und Fach = Zahl der Seriennummern an Lager.</summary>
@@ -137,6 +218,93 @@ public static class SerialStockDeviationRules
     }
 }
 
+/// <summary>Was die Angleichung in einer Zelle tut.</summary>
+public enum SerialAlignAction
+{
+    /// <summary>Nichts (Gleichstand oder Hinweis, z. B. Bestand keine ganze Zahl).</summary>
+    None = 0,
+
+    /// <summary>Fehlende Seriennummern neu anlegen, an Lager in diesem Fach.</summary>
+    Create = 1,
+
+    /// <summary>Überzählige Seriennummern ausbuchen (Zustand 4).</summary>
+    Remove = 2,
+}
+
+/// <summary>Plan einer Zelle: Handlung, Zahl der Seriennummern und gegebenenfalls ein Hinweis mit Regelname.</summary>
+public sealed record SerialAlignPlan(SerialAlignAction Action, int Count, string? Rule, string? Note);
+
+/// <summary>Die reine Regel der Angleichung an den Bestand (WR-97, C-097).</summary>
+public static class SerialAlignRules
+{
+    /// <summary>
+    /// Plan einer Zelle: Ziel ist der Bestand, negativer Bestand zählt als 0 (mit Hinweis). Fehlen Seriennummern, legt
+    /// die Angleichung sie neu an (nur in einem bestehenden Fach); sind es zu viele, bucht sie die überzähligen aus. Ein
+    /// Bestand, der keine ganze Zahl ist, und Zellen über <see cref="WmsAlignLimits.MaxSerialsPerCall"/> bleiben mit
+    /// Hinweis stehen.
+    /// </summary>
+    /// <param name="stock">Bestand der Zelle.</param>
+    /// <param name="serialCount">Seriennummern an Lager in der Zelle.</param>
+    /// <param name="location">Der Ort; leer, wenn unbekannt.</param>
+    public static SerialAlignPlan Plan(decimal stock, int serialCount, WmsLocationCodeInfo? location)
+    {
+        var target = Math.Max(stock, 0m);
+        if (target != decimal.Truncate(target))
+        {
+            return new SerialAlignPlan(
+                SerialAlignAction.None,
+                0,
+                WmsAlignRuleNames.Fraction,
+                $"Der Bestand {Format(stock)} ist keine ganze Zahl; bitte mit der Handbuchung berichtigen.");
+        }
+
+        if (serialCount > WmsAlignLimits.MaxSerialsPerCall || target - serialCount > WmsAlignLimits.MaxSerialsPerCall)
+        {
+            return new SerialAlignPlan(
+                SerialAlignAction.None,
+                0,
+                WmsAlignRuleNames.TooLarge,
+                $"Mehr als {WmsAlignLimits.MaxSerialsPerCall} Seriennummern in einer Zelle; bitte mit dem Fachbereich klären.");
+        }
+
+        var missing = (int)target - serialCount;
+        var (rule, note) = stock < 0m
+            ? (WmsAlignRuleNames.NegativeStock, $"Negativer Bestand {Format(stock)} zählt als 0; den Bestand bitte mit der Handbuchung berichtigen.")
+            : ((string?)null, (string?)null);
+        if (missing > 0)
+        {
+            return location is { Kind: StorageLocationKind.Bin, IsDeleted: false }
+                ? new SerialAlignPlan(SerialAlignAction.Create, missing, null, null)
+                : new SerialAlignPlan(
+                    SerialAlignAction.None,
+                    0,
+                    WmsAlignRuleNames.NoBin,
+                    "Neue Seriennummern entstehen nur in einem bestehenden Fach; dieser Ort ist keines.");
+        }
+
+        return missing < 0
+            ? new SerialAlignPlan(SerialAlignAction.Remove, -missing, rule, note)
+            : new SerialAlignPlan(SerialAlignAction.None, 0, rule, note);
+    }
+
+    /// <summary>
+    /// Reihenfolge des Vorschlags beim Ausbuchen: älteste letzte Bewegung zuerst (ohne Journal ganz vorn), dann Nummer,
+    /// dann Id.
+    /// </summary>
+    public static IReadOnlyList<SerialAlignCandidate> ProposalOrder(IEnumerable<SerialAlignCandidate> candidates) =>
+        candidates
+            .OrderBy(candidate => candidate.LastMovementAt ?? DateTimeOffset.MinValue)
+            .ThenBy(candidate => candidate.Number, StringComparer.Ordinal)
+            .ThenBy(candidate => candidate.SerialNumberId)
+            .ToList();
+
+    /// <summary>Menge ohne überflüssige Nullen.</summary>
+    internal static string Format(decimal quantity) => quantity.ToString("0.######", CultureInfo.InvariantCulture);
+}
+
+/// <summary>Eine Abweichung mit Platzcode und dem Ort, wie ihn die Lagerorte kennen.</summary>
+internal sealed record SerialDeviationEntry(SerialStockDeviationDto Row, WmsLocationCodeInfo? Location);
+
 /// <summary>Liest, ergänzt und ordnet die Abweichungen.</summary>
 internal static class SerialDeviationSupport
 {
@@ -151,36 +319,64 @@ internal static class SerialDeviationSupport
         Guid? clientId,
         CancellationToken cancellationToken)
     {
+        var (entries, truncated) = await LoadEntriesAsync(reader, codes, clientId, cancellationToken).ConfigureAwait(false);
+        return (entries.Select(entry => entry.Row).ToList(), truncated);
+    }
+
+    /// <summary>Wie <see cref="LoadAsync"/>, mit dem Ort jeder Zeile (Art, gelöscht).</summary>
+    public static async Task<(IReadOnlyList<SerialDeviationEntry> Entries, bool Truncated)> LoadEntriesAsync(
+        IWmsSerialDeviationReader reader,
+        IWmsLocationCodes codes,
+        Guid? clientId,
+        CancellationToken cancellationToken)
+    {
         var rows = await reader.ListAsync(clientId, WmsAlignLimits.MaxRows, cancellationToken).ConfigureAwait(false);
         var truncated = rows.Count > WmsAlignLimits.MaxRows;
         var kept = truncated ? FirstItems(rows, WmsAlignLimits.MaxRows) : rows;
-        var locationCodes = new Dictionary<Guid, WmsLocationCodeInfo>();
-        foreach (var chunk in kept.Select(row => row.LocationId).Distinct().Chunk(WmsSerialLimits.ChunkSize))
-        {
-            foreach (var (id, info) in await codes.GetAsync(chunk, cancellationToken).ConfigureAwait(false))
-            {
-                locationCodes[id] = info;
-            }
-        }
+        var locations = await LocationsAsync(codes, kept.Select(row => row.LocationId), cancellationToken).ConfigureAwait(false);
 
-        IReadOnlyList<SerialStockDeviationDto> result = kept
-            .Select(row => new SerialStockDeviationDto(
-                row.ClientId,
-                row.ItemId,
-                row.ItemNumber,
-                row.ItemName,
-                row.LocationId,
-                locationCodes.TryGetValue(row.LocationId, out var info) ? info.Display : row.LocationId.ToString(),
-                row.StockQuantity,
-                row.SerialCount,
-                row.Difference))
-            .OrderBy(row => row.ItemNumber, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(row => row.ItemId)
-            .ThenBy(row => row.LocationCode, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(row => row.LocationId)
+        IReadOnlyList<SerialDeviationEntry> result = kept
+            .Select(row =>
+            {
+                var location = locations.GetValueOrDefault(row.LocationId);
+                return new SerialDeviationEntry(
+                    new SerialStockDeviationDto(
+                        row.ClientId,
+                        row.ItemId,
+                        row.ItemNumber,
+                        row.ItemName,
+                        row.LocationId,
+                        location?.Display ?? row.LocationId.ToString(),
+                        row.StockQuantity,
+                        row.SerialCount,
+                        row.Difference),
+                    location);
+            })
+            .OrderBy(entry => entry.Row.ItemNumber, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Row.ItemId)
+            .ThenBy(entry => entry.Row.LocationCode, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Row.LocationId)
             .Take(WmsAlignLimits.MaxRows)
             .ToList();
         return (result, truncated);
+    }
+
+    /// <summary>Die Orte unter den Ids, in Blöcken.</summary>
+    public static async Task<Dictionary<Guid, WmsLocationCodeInfo>> LocationsAsync(
+        IWmsLocationCodes codes,
+        IEnumerable<Guid> locationIds,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, WmsLocationCodeInfo>();
+        foreach (var chunk in locationIds.Distinct().Chunk(WmsSerialLimits.ChunkSize))
+        {
+            foreach (var (id, info) in await codes.GetAsync(chunk, cancellationToken).ConfigureAwait(false))
+            {
+                result[id] = info;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -241,192 +437,4 @@ public sealed class ListSerialStockDeviationsHandler(IWmsSerialDeviationReader r
             ? Result.Fail(WarehouseErrors.ListTooManyRows(WmsAlignLimits.MaxRows))
             : Result.Ok(rows);
     }
-}
-
-// ---------------------------------------------------------------------------
-// Angleichung
-// ---------------------------------------------------------------------------
-
-/// <summary>
-/// Gleicht den Bestand an die Seriennummern an (WR-97): bucht die Differenz je Kundenartikel und Fach über
-/// <see cref="IStockBookingService"/> mit der Herkunft «Maske» (1, nie 9), zuerst alle Abgänge, dann alle Zugänge, in
-/// Teilen zu <see cref="BookingLimits.MaxLines"/> Zeilen; höchstens 2'000 Abweichungen je Aufruf; alles oder nichts.
-/// Ändert keine Seriennummer und kein Seriennummer-Journal. Dieselbe <paramref name="BookingId"/> noch einmal liefert
-/// das gespeicherte Ergebnis.
-/// </summary>
-/// <param name="ClientId">Lagerkunde; leer = alle.</param>
-/// <param name="BookingId">Vorgangsschlüssel des Aufrufers.</param>
-public sealed record AlignSerialStock(Guid? ClientId, Guid BookingId) : ICommand<WmsBookingResult>;
-
-/// <summary>Prüft die Form.</summary>
-public sealed class AlignSerialStockValidator : AbstractValidator<AlignSerialStock>
-{
-    /// <summary>Regeln.</summary>
-    public AlignSerialStockValidator()
-    {
-        RuleFor(command => command.BookingId).NotEmpty();
-        RuleFor(command => command.ClientId).Must(id => id is null || id != Guid.Empty).WithMessage("Der Lagerkunde ist leer.");
-    }
-}
-
-/// <summary>
-/// Bucht die Angleichung (Ablauf wie die Inventur, <c>BookInventoryCorrections</c>): Lehnt der Buchungsweg einen Teil
-/// ab, wird alles Angewendete verworfen und der Befehl scheitert mit <c>wms.align.refused</c> je Zeile (ein
-/// gescheiterter Befehl speichert nie). Sonst ein Vorgang der Art <see cref="WmsBookingKind.AlignStock"/> mit
-/// Herkunft 1 und leerer <c>StockBookingId</c> (mehrere Teile).
-/// </summary>
-public sealed class AlignSerialStockHandler(
-    IWmsSerialDeviationReader reader,
-    IWmsLocationCodes codes,
-    IWmsBookingRepository bookings,
-    IStockBookingService stockBookings,
-    IStockBookingSession session,
-    ICurrentUser currentUser,
-    IDateTimeProvider clock)
-    : ICommandHandler<AlignSerialStock, WmsBookingResult>
-{
-    private static readonly (BookingMode Mode, bool Remove)[] _passes = [(BookingMode.Remove, true), (BookingMode.Store, false)];
-
-    /// <inheritdoc />
-    public async Task<Result<WmsBookingResult>> Handle(AlignSerialStock command, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-        if (!WarehousePermissions.IsAdministrator(currentUser))
-        {
-            return Result.Fail(ForbiddenError.MissingPermission(WarehousePermissions.Administrator));
-        }
-
-        var earlier = await bookings.FindAsync(command.BookingId, cancellationToken).ConfigureAwait(false);
-        if (earlier is not null)
-        {
-            if (earlier.Kind != WmsBookingKind.AlignStock)
-            {
-                return Result.Fail(WarehouseErrors.Rule(
-                    WmsBookingRuleNames.BookingIdUsed,
-                    "Die Id des Vorgangs gehört schon zu einer anderen Buchung."));
-            }
-
-            return Result.Ok(WmsBookingRecord.TryParse(earlier.ResultJson)?.ToRepeatedResult(command.BookingId)
-                ?? new WmsBookingResult(command.BookingId, true, true, 0, 0m, [], []));
-        }
-
-        var (all, truncated) = await SerialDeviationSupport.LoadAsync(reader, codes, command.ClientId, cancellationToken).ConfigureAwait(false);
-        if (all.Count == 0)
-        {
-            return Result.Ok(new WmsBookingResult(command.BookingId, false, false, 0, 0m, [], []));
-        }
-
-        var taken = all.Take(WmsAlignLimits.MaxDeviationsPerCall).ToList();
-        var remaining = all.Count - taken.Count;
-        var userId = currentUser.Id?.Value;
-        var movementIds = new List<Guid>(taken.Count);
-        var warnings = new List<WmsBookingIssue>();
-        var lines = new List<WmsBookedLine>(taken.Count);
-
-        try
-        {
-            foreach (var (mode, remove) in _passes)
-            {
-                var part = taken.Where(row => remove ? row.Difference < 0 : row.Difference > 0).ToList();
-                foreach (var chunk in part.Chunk(BookingLimits.MaxLines))
-                {
-                    var request = new StockBookingRequest(
-                        Guid.CreateVersion7(),
-                        mode,
-                        clock.Today,
-                        IsReturn: false,
-                        chunk.Select((row, index) => Line(index + 1, row, remove)).ToList(),
-                        null,
-                        SkipScopeCheck: true);
-                    var booked = await stockBookings
-                        .BookAsync(request, StockMovementOrigin.Mask, userId, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (booked.IsFailed)
-                    {
-                        session.DiscardUnsavedChanges();
-                        return Result.Fail(booked.Errors);
-                    }
-
-                    if (booked.Value.Issues.Count > 0)
-                    {
-                        // Alles oder nichts: Auch frühere Teile werden verworfen; die Fehler nennen Artikel und Fach.
-                        session.DiscardUnsavedChanges();
-                        return Result.Fail(Refused(chunk, booked.Value.Issues));
-                    }
-
-                    if (booked.Value.MovementIds.Count != chunk.Length)
-                    {
-                        throw new InvalidOperationException("Die Angleichung ergab nicht je Zeile eine Bewegung.");
-                    }
-
-                    movementIds.AddRange(booked.Value.MovementIds);
-                    warnings.AddRange(booked.Value.Warnings.Select(text => new WmsBookingIssue(0, WmsBookingRuleNames.StockNotice, text, true)));
-                    var start = lines.Count;
-                    lines.AddRange(chunk.Select((row, index) => new WmsBookedLine(
-                        start + index + 1,
-                        null,
-                        null,
-                        row.ItemId,
-                        Math.Abs(row.Difference),
-                        remove ? row.LocationId : null,
-                        remove ? null : row.LocationId,
-                        WmsAlignLimits.Text,
-                        null)));
-                }
-            }
-        }
-        catch (DomainException exception) when (exception is not ConcurrencyConflictException)
-        {
-            session.DiscardUnsavedChanges();
-            return Result.Fail(WarehouseErrors.FromException(exception));
-        }
-
-        if (remaining > 0 || truncated)
-        {
-            var more = truncated ? $"mindestens {remaining}" : remaining.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            warnings.Add(new WmsBookingIssue(
-                0,
-                WmsRuleNames.AlignMoreRemaining,
-                $"Es bleiben {more} Abweichungen; bitte die Angleichung noch einmal ausführen.",
-                true));
-        }
-
-        var quantity = lines.Sum(line => line.Quantity);
-        var record = new WmsBookingRecord(0, quantity, warnings, movementIds, lines, null);
-        bookings.Add(WmsBooking.Record(
-            Guid.CreateVersion7(),
-            command.BookingId,
-            WmsBookingKind.AlignStock,
-            command.ClientId is { } clientId ? WmsClientId.From(clientId) : null,
-            null,
-            userId,
-            WmsBookingEngine.OriginMask,
-            clock.UtcNow,
-            lines.Count,
-            record.ToJson()));
-        return Result.Ok(new WmsBookingResult(command.BookingId, true, false, 0, quantity, warnings, movementIds));
-    }
-
-    private static StockBookingLineInput Line(int lineNumber, SerialStockDeviationDto row, bool remove) =>
-        new(
-            lineNumber,
-            row.ItemId,
-            Math.Abs(row.Difference),
-            remove ? row.LocationId : null,
-            remove ? null : row.LocationId,
-            WmsAlignLimits.Text,
-            null,
-            null,
-            null);
-
-    private static List<IError> Refused(IReadOnlyList<SerialStockDeviationDto> chunk, IReadOnlyList<BookingIssue> issues) =>
-        issues
-            .Select(issue =>
-            {
-                var row = issue.LineNumber >= 1 && issue.LineNumber <= chunk.Count ? chunk[issue.LineNumber - 1] : null;
-                var what = row is null ? "Angleichung" : $"{row.ItemNumber} {row.ItemName}".Trim();
-                var where = row?.LocationCode ?? "–";
-                return (IError)WarehouseErrors.Rule(WmsAlignRuleNames.Refused, $"Angleichung nicht gebucht: {what} in {where} – {issue.Message}");
-            })
-            .ToList();
 }

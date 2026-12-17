@@ -102,6 +102,10 @@ public sealed class WmsDeliveryNoteSource(
 /// <c>wms_task_documents</c> mit Inhalt in <see cref="IWmsFileStore"/>. Verfolgt, gespeichert wird im Befehl. Die Liste
 /// liest Inhaltsart und Grösse über <see cref="IWmsOrderReader"/>, nie den Inhalt (bis 20 MB je Datei).
 /// </summary>
+/// <remarks>
+/// Anhänge aus dem Portal (<see cref="WmsTaskDocumentKind.PortalAttachment"/>) bleiben immer in der Ersatz-Ablage: Liste
+/// und Abruf des Portals lesen nur dort, und der Port der Ablage kennt die Art nicht (Befund 11 der Nachprüfung WAP).
+/// </remarks>
 public sealed class WmsTaskDocumentStore(IWmsDocumentArchive archive, IWmsFileStore files, IWmsOrderRepository orders, IWmsOrderReader reader)
     : IWmsTaskDocumentStore
 {
@@ -125,7 +129,7 @@ public sealed class WmsTaskDocumentStore(IWmsDocumentArchive archive, IWmsFileSt
             return Result.Fail<Guid>(WmsErrors.Rule(WmsRuleNames.ValueInvalid, "Auftrag, Etappe, Dateiname und Inhalt (höchstens 20 MB) sind Pflicht."));
         }
 
-        if (archive.IsAvailable)
+        if (archive.IsAvailable && kind != WmsTaskDocumentKind.PortalAttachment)
         {
             return await archive.StoreTaskDocumentAsync(orderId, taskId, name, contentType, content, cancellationToken).ConfigureAwait(false);
         }

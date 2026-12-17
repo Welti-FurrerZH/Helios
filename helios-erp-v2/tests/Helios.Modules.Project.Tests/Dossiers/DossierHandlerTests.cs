@@ -407,6 +407,81 @@ public sealed class DossierHandlerTests
         anonymous.Errors.Should().ContainSingle().Which.Should().BeOfType<UnauthorizedError>();
     }
 
+    [Fact]
+    public async Task Auswahl_grenzt_nach_der_Kunden_Id_ein_und_liefert_sie_mit()
+    {
+        // Schnellerfassung des WMS (WR-M31): gleichnamige Kunden («Muster AG») dürfen sich nicht mischen.
+        var own = await SeedAsync(1, customer: DossierSample.Customer, name1: "Lagerung Bern");
+        await SeedAsync(2, customer: DossierSample.OtherCustomer, name1: "Lagerung Basel");
+        var handler = new SearchDossierOptionsHandler(_repository, DossierCurrentUser.WithoutPermissions(), _clock);
+
+        var byCustomer = await handler.Handle(new SearchDossierOptions("lagerung", null, true, 1, 25, DossierSample.Customer), default);
+        var customerCriteria = _repository.LastCriteria!;
+        var withoutCustomer = await handler.Handle(new SearchDossierOptions("lagerung", null, true, 1, 25), default);
+
+        byCustomer.Value.Items.Should().ContainSingle().Which.Should().Match<DossierOptionDto>(option =>
+            option.Id == own.Id.Value && option.CustomerId == DossierSample.Customer && option.CustomerName == own.CustomerName);
+        customerCriteria.CustomerIds.Should().Equal(DossierSample.Customer);
+        withoutCustomer.Value.Items.Should().HaveCount(2, "ohne Kunden-Id bleibt die Auswahl wie bisher");
+        withoutCustomer.Value.Items.Select(option => option.CustomerId).Should().BeEquivalentTo([DossierSample.Customer, DossierSample.OtherCustomer]);
+        _repository.LastCriteria!.CustomerIds.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Auswahl_des_Kunden_ohne_Suchtext_grenzt_die_Sparte_vor_der_Seite_ein()
+    {
+        // Schnellerfassung des WMS (WR-M31, Original `WCTX/OrderAdd:84-96`): mit der Wahl des Lagerkunden alle offenen
+        // Dossiers seines Kunden, ohne Suchtext. Die Sparte grenzt auf dem Server ein (wie `usp_PROJ_GetProjectList.sql:251-255`),
+        // damit Dossiers anderer Sparten keine Plätze der Seite belegen; ein Dossier ohne Sparte bleibt wählbar.
+        var inBranch = await SeedAsync(1, customer: DossierSample.Customer, name1: "Lagerung Bern");
+        var otherBranch = DossierSample.Header(customer: DossierSample.Customer, name1: "Lagerung Basel") with { BranchId = DossierSample.OtherBranch };
+        await _repository.AddAsync(Dossier.Open(DossierId.New(), DossierNumber.Compose(DossierSample.Prefix, 2), otherBranch, DossierClock.Today));
+        var withoutBranch = Dossier.Import(DossierId.New(), WithoutBranch(2_261_104_003, DossierSample.Customer));
+        await _repository.AddAsync(withoutBranch);
+        await SeedAsync(4, customer: DossierSample.OtherCustomer, name1: "Lagerung Thun");
+        var handler = new SearchDossierOptionsHandler(_repository, DossierCurrentUser.WithoutPermissions(), _clock);
+
+        var all = await handler.Handle(new SearchDossierOptions(null, null, true, 1, 50, DossierSample.Customer), default);
+        var byBranch = await handler.Handle(new SearchDossierOptions(null, null, true, 1, 1, DossierSample.Customer, DossierSample.Branch), default);
+        var branchCriteria = _repository.LastCriteria!;
+        var bareBranch = await handler.Handle(new SearchDossierOptions(null, null, true, 1, 50, BranchId: DossierSample.Branch), default);
+
+        all.Value.Items.Should().HaveCount(3, "ohne Suchtext alle offenen Dossiers des Kunden, keines des fremden");
+        byBranch.Value.TotalCount.Should().Be(2, "Sparte des Lagerkunden und ohne Sparte; die andere Sparte zählt nicht mit");
+        byBranch.Value.Items.Should().ContainSingle().Which.Id.Should().Be(withoutBranch.Id.Value, "nach Nummer absteigend");
+        branchCriteria.BranchId.Should().Be(DossierSample.Branch);
+        branchCriteria.IncludeWithoutBranch.Should().BeTrue();
+        bareBranch.Value.Items.Select(option => option.Id).Should().Contain([inBranch.Id.Value, withoutBranch.Id.Value]);
+        _repository.LastCriteria!.CustomerIds.Should().BeNull();
+        all.Value.Items.Should().NotContain(option => option.Name1 == "Lagerung Thun");
+    }
+
+    private static DossierImportData WithoutBranch(long number, Guid customer) => new(
+        Number: number,
+        IsNumberAmbiguous: false,
+        DepartmentId: DossierSample.Department,
+        BranchId: null,
+        CustomerId: customer,
+        CustomerName: "Muster AG",
+        CustomerNumber: 1042,
+        Name1: "Lagerung ohne Sparte",
+        Name2: null,
+        Name3: null,
+        CreatedOn: new DateOnly(2015, 3, 1),
+        OrderDate: null,
+        ClosingDate: null,
+        ResponsibleUserId: null,
+        ConsultantUserId: null,
+        SalesUserId: null,
+        QuotationId: null,
+        QuotationNumber: null,
+        QuotationLegacyId: null,
+        ChecklistId: null,
+        IsActive: true,
+        IsTransferred: true,
+        IsWarehouseDossier: true,
+        LegacyId: 816);
+
     // ---- Ersatz-Umsetzungen der Ports (Vertrag M-5) ----------------------------
 
     [Fact]

@@ -134,6 +134,12 @@ public sealed record DossierOptionRequest
     /// <summary>Nur offene Dossiers; ohne Angabe gesetzt.</summary>
     public bool? OnlyOpen { get; init; }
 
+    /// <summary>Nur Dossiers dieses Kunden (Schnellerfassung des WMS, WR-M31); ohne Angabe alle.</summary>
+    public Guid? CustomerId { get; init; }
+
+    /// <summary>Nur Dossiers dieser Sparte und Dossiers ohne Sparte (Schnellerfassung des WMS, WR-M31); ohne Angabe alle.</summary>
+    public Guid? BranchId { get; init; }
+
     public int? Page { get; init; }
 
     public int? PageSize { get; init; }
@@ -253,7 +259,11 @@ public sealed class DossiersController(ISender sender) : ApiController(sender)
 [Route("api/v1/project/dossiers/options")]
 public sealed class DossierOptionsController(ISender sender) : ApiController(sender)
 {
-    /// <summary>Eine Seite der Auswahl, nach Nummer absteigend; gelöschte Dossiers erscheinen nie.</summary>
+    /// <summary>
+    /// Eine Seite der Auswahl, nach Nummer absteigend; gelöschte Dossiers erscheinen nie. Mit <c>customerId</c> nur
+    /// die Dossiers dieses Kunden (Index <c>(tenant_id, customer_id)</c>), mit <c>branchId</c> nur die dieser Sparte
+    /// und die ohne Sparte.
+    /// </summary>
     [HttpGet]
     [ProducesResponseType<PagedResult<DossierOptionDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Search([FromQuery] DossierOptionRequest request, CancellationToken cancellationToken)
@@ -265,7 +275,9 @@ public sealed class DossierOptionsController(ISender sender) : ApiController(sen
                 request.DepartmentId,
                 request.OnlyOpen ?? true,
                 request.Page ?? 1,
-                request.PageSize ?? PagedQuery.DefaultPageSize),
+                request.PageSize ?? PagedQuery.DefaultPageSize,
+                request.CustomerId,
+                request.BranchId),
             cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }

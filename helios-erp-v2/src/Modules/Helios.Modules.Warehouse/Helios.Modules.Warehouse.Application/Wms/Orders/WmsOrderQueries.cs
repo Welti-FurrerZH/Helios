@@ -3,6 +3,7 @@ using FluentValidation;
 using Helios.Modules.Warehouse.Application.Common;
 using Helios.Modules.Warehouse.Application.Wms.Clients;
 using Helios.Modules.Warehouse.Application.Wms.Common;
+using Helios.Modules.Warehouse.Application.Wms.Items;
 using Helios.Modules.Warehouse.Application.Wms.Pricing;
 using Helios.Modules.Warehouse.Application.Wms.Serials;
 using Helios.Modules.Warehouse.Domain.Wms;
@@ -64,10 +65,37 @@ public sealed class ListStepCostsValidator : AbstractValidator<ListStepCosts>
     }
 }
 
+/// <summary>
+/// Bestand und Reservierung je Kundenartikel für «Verfügbar» der Kundenartikel-Zeilen (WR-M42), wie das Original sie
+/// rechnet: <c>usp_ORDE_GetOrderDetail.sql:81</c> nimmt <c>udf_ITEM_GetItemStockQty</c> (XS_WMS_DATA_Welti), nicht die
+/// Gesamtmenge der Maske «Artikel» (<c>usp_ITEM_GetItem.sql:117</c>, <c>udf_ITEM_GetItemStockQtyTotal</c>, alle Orte).
+/// Mengenartikel zählen nur den Bestand unter einem Lagerhaus ohne «Reparatur» (<c>udf_ITEM_GetItemStockQty.sql:37-52</c>:
+/// <c>INNER JOIN tblWarehouse W</c>, <c>W.IsRepair = 0</c>; «Reparatur» trägt nur das Lagerhaus, die oberste Ebene), also
+/// weder unter einem Reparaturlager noch in Containern und Liftvans «nicht im Lager»; anders als die feste Kette des
+/// Originals (<c>:40-46</c>) in jeder Tiefe unter dem Lagerhaus. Artikel mit Seriennummern zählen alle Orte (dort zählt das
+/// Original die Seriennummern im Zustand 1 und 2 ohne Lagerfilter, <c>:54-65</c>; in Helios bucht jede Seriennummer ihren
+/// Bestand mit). Reservierung nach WR-62 wie <see cref="IWmsItemReadStore.StockAsync"/>. Umsetzung in der Infrastruktur
+/// (<c>Wms/Items/WmsStockFigures.cs</c>): Blöcke zu 200 Artikeln, je Block begrenzt und über Indizes.
+/// </summary>
+public interface IWmsAvailableStock
+{
+    /// <summary>Die Zahlen je Kundenartikel; Artikel ohne Bestand und Reservierung fehlen (= 0).</summary>
+    Task<IReadOnlyDictionary<Guid, WmsItemStock>> GetAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// WR-50 mit «Verfügbar» je Zeile (WR-M42, Nachzug W6): Bestand des Kundenartikels nach <see cref="IWmsAvailableStock"/>
+/// (Mengenartikel nur unter Lagerhäusern ohne «Reparatur») minus Reservierung (WR-62, wie
+/// <c>IWmsDeskReader.GetReservedAsync</c>) plus der eigene offene Rest der Zeile. So zählt nur die Reservierung der
+/// anderen Zeilen wie im Original
+/// (<c>usp_ORDE_GetOrderDetail.sql:81</c>, <c>udf_ITEM_GetItemReservedOrder</c> ohne die eigene Zeile). Die Maske
+/// «Artikel» zeigt dagegen den Bestand aller Orte wie ihr Original (<see cref="IWmsItemReadStore.StockAsync"/>).
+/// </summary>
 public sealed class GetWmsTaskHandler(
     IWmsTaskDirectory directory,
     IWmsSerialReader serials,
     IWmsClientDirectory clients,
+    IWmsAvailableStock availableStock,
     ICurrentUser currentUser)
     : IQueryHandler<GetWmsTask, WmsTaskDto>
 {
@@ -93,9 +121,41 @@ public sealed class GetWmsTaskHandler(
         }
 
         var lines = await directory.ListLinesAsync(request.TaskId, null, cancellationToken).ConfigureAwait(false);
+        IReadOnlyDictionary<Guid, WmsItemStock> stock = lines.Count == 0
+            ? new Dictionary<Guid, WmsItemStock>()
+            : await availableStock.GetAsync(lines.Select(line => line.ItemId).Distinct().ToList(), cancellationToken).ConfigureAwait(false);
         var numbers = await WmsLineSerials.ByLineAsync(serials, lines.Select(line => line.LineId).ToList(), cancellationToken).ConfigureAwait(false);
-        return Result.Ok(new WmsTaskDto(task, lines.Select(line => new WmsTaskLineDto(line, numbers.GetValueOrDefault(line.LineId) ?? [])).ToList()));
+        return Result.Ok(new WmsTaskDto(
+            task,
+            lines
+                .Select(line => new WmsTaskLineDto(
+                    line with { Available = WmsLineAvailability.Available(line, stock.GetValueOrDefault(line.ItemId)) },
+                    numbers.GetValueOrDefault(line.LineId) ?? []))
+                .ToList()));
     }
+}
+
+/// <summary>«Verfügbar» einer Kundenartikel-Zeile (WR-M42; Nachzug W6).</summary>
+internal static class WmsLineAvailability
+{
+    /// <summary>
+    /// Eigener offener Rest der Zeile, den die Reservierung des Artikels (WR-62) enthält: max(0, Menge − geliefert) bei
+    /// Auftragsart 1 (Auslagern) im Stand unter 25, sonst 0.
+    /// </summary>
+    public static decimal OwnReserved(WmsTaskLineView line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return line.LineTypeNumber == WmsLineTypes.Issue && line.State < WmsProcessingState.Completed && line.Quantity > line.DeliveredQuantity
+            ? line.Quantity - line.DeliveredQuantity
+            : 0m;
+    }
+
+    /// <summary>
+    /// Bestand − Reservierung + eigener offener Rest = Bestand minus Reservierung der anderen Zeilen (nie unter 0
+    /// reserviert, falls die Reservierung die eigene Zeile nicht enthält).
+    /// </summary>
+    public static decimal Available(WmsTaskLineView line, WmsItemStock stock) =>
+        stock.InStock - Math.Max(0m, stock.Reserved - OwnReserved(line));
 }
 
 public sealed class GetDeliveryNoteDataHandler(

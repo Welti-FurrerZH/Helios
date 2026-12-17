@@ -8,7 +8,10 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
-    "test:ko": "node --import ./src/features/warehouse/customer-storage/tests/register.mjs --test \"src/features/warehouse/customer-storage/tests/*.test.mjs\""
+    "test:ko": "node --import ./src/features/warehouse/customer-storage/tests/register.mjs --test \"src/features/warehouse/customer-storage/tests/*.test.mjs\"",
+    "test:wms": "node --import ./src/features/warehouse/customer-storage/tests/register.mjs --test \"src/features/warehouse/wms/*/tests/*.test.mjs\"",
+    "test:scanner": "node --import ./src/features/warehouse/wms/scanner/app/tests/register.mjs --test \"src/features/warehouse/wms/scanner/app/tests/*.test.mjs\"",
+    "test:scanner-admin": "node --import ./src/features/warehouse/customer-storage/tests/register.mjs --test \"src/features/warehouse/wms/scanner/admin/tests/*.test.mjs\""
   },
   "dependencies": {
     "@tanstack/react-query": "^5.107.1",

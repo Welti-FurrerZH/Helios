@@ -3,6 +3,7 @@ import { type PointerEvent, useId, useState } from 'react'
 import { Badge, Banner, BannerAction, Button, Checkbox, cx, FieldHint, Fieldset, Icon, Label, LinkButton, ListMessage, PaneTitle, Section, Select, SidePane, TextInput } from '../../../components/ui'
 import { formatDate } from '../../../lib/format'
 import { useAuth } from '../../auth/authContext'
+import { formatDossierNumber } from '../../project/dossiers/dossierApi'
 import {
   type BoardCapabilities,
   boardApi,
@@ -541,7 +542,7 @@ export function TaskDetailPanel({
                 />
               ))}
               <InfoLine label="Empfänger" value={view.task.recipientName} />
-              <InfoLine label="Dossier" value={view.task.dossierNumber === null ? '' : String(view.task.dossierNumber)} />
+              <InfoLine label="Dossier" value={formatDossierNumber(view.task.dossierNumber)} />
               <InfoLine label="Referenz" value={view.task.customerReference} />
               <InfoLine label="Kopie von" value={view.task.copiedFromLabel} />
               <InfoLine label="Datum/Zeit" value={view.task.dateTimeText} />

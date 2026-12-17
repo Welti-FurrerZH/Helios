@@ -34,6 +34,33 @@ public sealed class ListWmsDeskClientsHandler(IWmsClientDirectory clients, IWmsD
     }
 }
 
+/// <summary>
+/// Gruppen der Kundenartikel des Lagerkunden für die Auswahl «Artikelgruppe» (Nachzug W6): beide Rechte der Handbuchung,
+/// Lagerkunde im Sichtbereich, nach Reihenfolge und Name, höchstens <see cref="WmsDeskLimits.MaxGroups"/>.
+/// </summary>
+public sealed class ListWmsDeskGroupsHandler(IWmsClientDirectory clients, IWmsDeskReader reader, ICurrentUser currentUser)
+    : IQueryHandler<ListWmsDeskGroups, IReadOnlyList<WmsDeskGroupDto>>
+{
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<WmsDeskGroupDto>>> Handle(ListWmsDeskGroups request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var allowed = WmsDeskAccess.EnsureView(currentUser);
+        if (allowed.IsFailed)
+        {
+            return allowed;
+        }
+
+        var client = await WmsDeskAccess.GetVisibleClientAsync(clients, request.ClientId, cancellationToken).ConfigureAwait(false);
+        if (client.IsFailed)
+        {
+            return client.ToResult();
+        }
+
+        return Result.Ok(await reader.ListGroupsAsync(request.ClientId, WmsDeskLimits.MaxGroups, cancellationToken).ConfigureAwait(false));
+    }
+}
+
 /// <summary>Kundenartikel des Lagerkunden mit Bestand und reservierter Menge (WR-62).</summary>
 public sealed class ListWmsDeskItemsHandler(IWmsClientDirectory clients, IWmsDeskReader reader, ICurrentUser currentUser)
     : IQueryHandler<ListWmsDeskItems, PagedResult<WmsDeskItemDto>>
@@ -413,10 +440,18 @@ internal static class WmsDeskQuerySupport
                 || (searchPath && bin.Path.Contains(text, StringComparison.OrdinalIgnoreCase)));
     }
 
-    /// <summary>Suche in Auftrags-Nr., «‹Nr›-M‹n›», Dossier-Nr. und Auftraggeber.</summary>
+    /// <summary>Suche in Auftrags-Nr., «‹Nr›-M‹n›», Dossier-Nr. (mit oder ohne Punkte) und Auftraggeber.</summary>
     public static bool MatchesTask(WmsDeskTaskDto row, string search) =>
         WmsDeskTexts.TaskLabel(row.OrderNumber, row.TaskNumber).Contains(search, StringComparison.OrdinalIgnoreCase)
         || row.OrderNumber.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(search, StringComparison.Ordinal)
-        || (row.DossierNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(search, StringComparison.Ordinal) ?? false)
+        || MatchesDossier(row.DossierNumber, search)
         || row.CustomerName.Contains(search, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Dossier-Nr. als Ziffernfolge; Punkte im Suchtext zählen nicht («226.11.04» findet 2261104…).</summary>
+    private static bool MatchesDossier(long? number, string search)
+    {
+        var digits = search.Replace(".", string.Empty, StringComparison.Ordinal);
+        return number is { } value && digits.Length > 0
+            && value.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(digits, StringComparison.Ordinal);
+    }
 }

@@ -5,6 +5,7 @@ using Helios.Modules.Warehouse.Application.Wms.Common.Ports;
 using Helios.Modules.Warehouse.Application.Wms.Locations;
 using Helios.Modules.Warehouse.Domain.Wms;
 using Helios.Shared.Domain.Exceptions;
+using Microsoft.Extensions.Logging;
 
 namespace Helios.Modules.Warehouse.Application.Wms.Orders;
 
@@ -20,7 +21,8 @@ public sealed class WmsTaskDirectory(
     IWarehouseOrderGateway warehouseOrders,
     IWarehouseNames names,
     IWmsLocationCodes locationCodes,
-    IWmsItemReader items)
+    IWmsItemReader items,
+    ILogger<WmsTaskDirectory> logger)
     : IWmsTaskDirectory, IWmsOrderLines
 {
     /// <inheritdoc />
@@ -54,6 +56,24 @@ public sealed class WmsTaskDirectory(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// Der Filter (nicht gelöscht, Lagerkunde) gilt vor der Grenze <see cref="WmsOrderLimits.MaxTasksPerPeriod"/>: Die
+    /// Etappen werden je Block von Aufträgen gelesen, gefiltert und erst dann gezählt (Nachzug W6; vorher schnitt das
+    /// Verzeichnis die ungefilterten Ids ab, und gelöschte Etappen verdrängten Treffer).
+    /// </para>
+    /// <para>
+    /// Die Lageraufträge kommen jüngste zuerst (<c>OrderIdsQuery</c>); das Verzeichnis hört auf, sobald es mehr Treffer als
+    /// die Grenze hat. Gibt es mehr Treffer, liefert es also genau die Grenze aus den neuesten Lageraufträgen (nach «Datum
+    /// von» sortiert), nicht die frühesten Etappen insgesamt; die Aufrufer melden «Bitte Filter einschränken» (L12), dazu
+    /// steht eine Warnung im Protokoll. Genau die Grenze und mehr Treffer sind für den Aufrufer nicht zu unterscheiden.
+    /// </para>
+    /// <para>
+    /// Die neuen Ids mehrerer Blöcke werden gesammelt und erst ab <see cref="WmsOrderLimits.MaxPortIds"/> Etappen (bzw. am
+    /// Ende) aufgelöst, damit Lagerkunden mit vielen Aufträgen und wenigen Etappen im Zeitraum nicht je Block drei
+    /// Rundreisen (Leser, Port, Namen) kosten.
+    /// </para>
+    /// </remarks>
     public async Task<IReadOnlyList<WmsTaskView>> ListTasksAsync(
         Guid clientId,
         DateOnly from,
@@ -67,24 +87,76 @@ public sealed class WmsTaskDirectory(
         }
 
         var orderIds = await reader.ListOrderIdsAsync(clientId, WmsOrderLimits.MaxOrdersPerClient, cancellationToken).ConfigureAwait(false);
-        var taskIds = new List<Guid>();
+        if (orderIds.Count >= WmsOrderLimits.MaxOrdersPerClient)
+        {
+            logger.LogWarning(
+                "Etappen im Zeitraum: Der Lagerkunde {ClientId} hat mindestens {Limit} Lageraufträge; ältere bleiben ungeprüft.",
+                clientId,
+                WmsOrderLimits.MaxOrdersPerClient);
+        }
+
+        var seen = new HashSet<Guid>();
+        var pending = new List<Guid>();
+        var found = new List<WmsTaskView>();
         foreach (var chunk in orderIds.Chunk(WmsOrderLimits.MaxPortIds))
         {
-            taskIds.AddRange(await orderGateway.ListTaskIdsAsync(chunk, from, to, shownInSchedulingOnly, cancellationToken).ConfigureAwait(false));
-            if (taskIds.Count >= WmsOrderLimits.MaxTasksPerPeriod)
+            var listed = await orderGateway.ListTaskIdsAsync(chunk, from, to, shownInSchedulingOnly, cancellationToken).ConfigureAwait(false);
+            if (listed.Count >= WmsOrderLimits.MaxTasksPerPeriod)
+            {
+                // Der Auftrag liefert höchstens 2'000 Etappen je Aufruf (OrderWmsRules.MaxTaskIds); weitere fehlen.
+                logger.LogWarning(
+                    "Etappen im Zeitraum: Der Auftrag lieferte für {Orders} Aufträge des Lagerkunden {ClientId} die Höchstzahl von {Count} Etappen; weitere fehlen.",
+                    chunk.Length,
+                    clientId,
+                    listed.Count);
+            }
+
+            pending.AddRange(listed.Where(seen.Add));
+            if (pending.Count < WmsOrderLimits.MaxPortIds)
+            {
+                continue;
+            }
+
+            await ResolveListedAsync(pending, clientId, found, cancellationToken).ConfigureAwait(false);
+            if (found.Count > WmsOrderLimits.MaxTasksPerPeriod)
             {
                 break;
             }
         }
 
-        var views = await GetTasksAsync(taskIds.Take(WmsOrderLimits.MaxTasksPerPeriod).ToList(), cancellationToken).ConfigureAwait(false);
-        return views
-            .Where(view => !view.IsDeleted && view.ClientId == clientId)
+        if (pending.Count > 0)
+        {
+            await ResolveListedAsync(pending, clientId, found, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (found.Count > WmsOrderLimits.MaxTasksPerPeriod)
+        {
+            logger.LogWarning(
+                "Etappen im Zeitraum {From} bis {To}: Der Lagerkunde {ClientId} hat mehr als {Limit} Etappen; geliefert sind nur die aus den neuesten Lageraufträgen.",
+                from,
+                to,
+                clientId,
+                WmsOrderLimits.MaxTasksPerPeriod);
+        }
+
+        return found
             .OrderBy(view => view.DateFrom)
             .ThenBy(view => view.OrderNumber)
             .ThenBy(view => view.TaskNumber)
+            .Take(WmsOrderLimits.MaxTasksPerPeriod)
             .ToList();
     }
+
+    /// <summary>Löst die gesammelten Ids auf, behält die Treffer des Filters und leert die Sammlung.</summary>
+    private async Task ResolveListedAsync(List<Guid> pending, Guid clientId, List<WmsTaskView> found, CancellationToken cancellationToken)
+    {
+        var views = await GetTasksAsync(pending, cancellationToken).ConfigureAwait(false);
+        pending.Clear();
+        found.AddRange(views.Where(view => IsListed(view, clientId)));
+    }
+
+    /// <summary>Filter von <see cref="ListTasksAsync"/>: nicht gelöscht und beim Lagerkunden.</summary>
+    internal static bool IsListed(WmsTaskView view, Guid clientId) => !view.IsDeleted && view.ClientId == clientId;
 
     /// <inheritdoc />
     public Task<WmsOrderPartView?> GetOrderPartAsync(Guid orderId, CancellationToken cancellationToken) =>
@@ -193,7 +265,8 @@ public sealed class WmsTaskDirectory(
                 row.Room,
                 row.State,
                 row.IsAdditional,
-                hints.GetValueOrDefault(row.ItemId) ?? []))
+                hints.GetValueOrDefault(row.ItemId) ?? [],
+                row.Duration))
             .ToList();
     }
 

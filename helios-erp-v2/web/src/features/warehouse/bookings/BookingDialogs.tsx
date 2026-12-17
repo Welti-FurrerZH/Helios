@@ -20,6 +20,8 @@ import {
 } from '../../../components/ui'
 import { formatDate } from '../../../lib/format'
 import { formatOrderNumber } from '../../../lib/orderNumber'
+import { formatDossierNumber } from '../../project/dossiers/dossierApi'
+import { WmsCloseTaskButton } from '../wms/structure/WmsCloseTaskButton'
 import {
   type BookingLineProposal,
   bookingsApi,
@@ -130,7 +132,7 @@ export function IssueTaskDialog({ onClose, onTake }: IssueTaskDialogProps) {
                   void take(task)
                 }}
               >
-                <Td>{task.dossierNumber ?? ''}</Td>
+                <Td>{formatDossierNumber(task.dossierNumber)}</Td>
                 <Td>{formatOrderNumber(task.orderNumber)}</Td>
                 <Td numeric>{task.taskNumber}</Td>
                 <Td>{formatDate(task.dateFrom)}</Td>
@@ -152,6 +154,7 @@ export function IssueTaskDialog({ onClose, onTake }: IssueTaskDialogProps) {
         label={tasks.data ? `${tasks.data.totalCount} Etappen` : undefined}
       />
       <DialogActions>
+        <WmsCloseTaskButton taskId={chosen?.taskId ?? null} onClosed={() => void tasks.refetch()} />
         <Button variant="ghost" disabled={busy} onClick={onClose}>
           Abbrechen
         </Button>

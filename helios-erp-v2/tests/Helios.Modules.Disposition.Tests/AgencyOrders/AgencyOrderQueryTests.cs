@@ -256,6 +256,7 @@ public sealed class AgencyOrderQueryTests
     public void Die_Dossiernummer_steht_wie_in_der_Oberflaeche()
     {
         AgencyOrderFormat.DossierNumber(1232611001).Should().Be("123.26.11.001");
+        AgencyOrderFormat.DossierNumber(2026303).Should().Be("202.63.03");
         AgencyOrderFormat.DossierNumber(4711).Should().Be("4711");
         AgencyOrderFormat.DossierNumber(null).Should().BeEmpty();
     }

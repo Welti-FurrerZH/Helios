@@ -95,9 +95,11 @@ public static class DossierNumber
 
     /// <summary>
     /// Darstellung mit Punkten für Listen und Druck, zum Beispiel <c>226.11.04.003</c> (Altsystem:
-    /// <c>udf_PROJ_FormatProjectNo</c>, Zeile für Zeile nachgebildet). Nummern bis fünf Stellen
-    /// bleiben ohne Punkte, 0 und negative Werte ergeben einen leeren Text. Die Maske zeigt die
-    /// Nummer ohne Punkte.
+    /// <c>udf_PROJ_FormatProjectNo</c>, Zeilen 19 bis 33: bis fünf Stellen unverändert, sonst drei,
+    /// zwei, zwei Ziffern und der Rest, je mit Punkt getrennt). 0 und negative Werte ergeben einen
+    /// leeren Text. Abweichung A-137: Leere Teile fallen weg, eine sechs- oder siebenstellige Nummer
+    /// endet ohne Punkt («202.63.03» statt «202.63.03.»), wie <c>formatDossierNumber</c> der
+    /// Oberfläche und alle übrigen Ausgaben von Helios.
     /// </summary>
     public static string Format(long number)
     {
@@ -112,14 +114,10 @@ public static class DossierNumber
             return digits;
         }
 
-        return string.Concat(
-            Part(digits, 0, 3),
-            ".",
-            Part(digits, 3, 2),
-            ".",
-            Part(digits, 5, 2),
-            ".",
-            Part(digits, 7, digits.Length));
+        return string.Join(
+            '.',
+            new[] { Part(digits, 0, 3), Part(digits, 3, 2), Part(digits, 5, 2), Part(digits, 7, digits.Length) }
+                .Where(part => part.Length > 0));
     }
 
     /// <summary>Format für Ausgaben mit möglicherweise fehlender Nummer (Altdaten): ohne Nummer leer.</summary>

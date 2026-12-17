@@ -1,6 +1,6 @@
 # Entwurf WMS Teil 3 «Scanner-App» (Ablösung `XSLagerApp`) – Bauplan
 
-Stand: 26.11.2026. Teil 3 der Gliederung `docs/geschaeft/wms-gliederung.md` (`GL` 4.4). Grundlage: Gesamtplan Lager
+Stand: 17.12.2026 (gebauter Stand W6 und Nachzug W6b nachgeführt, unten; davor 08.12. und 26.11.2026). Teil 3 der Gliederung `docs/geschaeft/wms-gliederung.md` (`GL` 4.4). Grundlage: Gesamtplan Lager
 (`GP`, geht vor: Aufbau des Moduls, Bereich `Wms` nach `GP` 1.2, Eigentum, Ports, Wellen), `_auftrag-bau.md`
 (harte Regeln, «Muster für Ports»), `geschaeftskern-vertrag.md` (`V`) und das Register
 `docs/abweichungen-vom-original.md` Abschnitt C, verbindlich C-079 (WMS vor der Einführung in Helios, XS:Lager läuft bis
@@ -48,6 +48,15 @@ Nachbesserung 08.12.2026). Eine Etappe, die ein anderer Benutzer am Gerät angen
 `WmsBookingInput.RegisterMissingSerials` und `WmsBookingLineInput.Description` haben Vorgaben; die Aufrufe dieses Teils
 bleiben, wie sie sind (`WK` 8.6). (c) Wellen (`GL` 7.6): Die Lager-Welle W4 läuft ohne WMS-Pakete; S2 baut in W5, S1 und
 S3 bis S6 in W6. Wo dieser Entwurf «W4» bzw. «W5» für seine Pakete nennt, ist W5 bzw. W6 gemeint.
+
+**Nachführung 17.12.2026 (Welle W6 und Nachzug W6b; Register A-153, A-159, A-160, C-097).** Massgeblich für Routen,
+Regelcodes und Felder ist der Code; 3, 4, 5, 6.6, 8 und 9 sind nachgeführt. (a) Nach C-097 (nur, was XS:Lager
+wirklich nutzt) entfallen ohne Fundstelle im Gerät: `GET drafts/mine` (`ListMyScanDrafts`; die offenen Listen liefert
+`GET context`), `PUT drafts/{id}/lines/{lineId}` (`SetScanLineQuantity`; die Menge ändert sich nur über einen
+erneuten Scan, WR-S21) und die Anzeige der eigenen offenen Umlagerungs-Ausgänge mit der Route `GET transfers/open-count`
+(WR-S43) (A-153). (b) «Hinzufügen» wählt auch den Lagerkunden allein (`SelectScannerItem` mit `Guid? ItemId`, WR-S40).
+(c) Neu WR-S29: Fachwahl am Gerät für Mengenartikel in mehreren Fächern (A-159); die Abweisung der Welle W6 «am Gerät
+nur aus genau einem Fach, sonst Handbuchung» ist damit ersetzt. (d) Barcode-Regeln mit Versionsmarke (3.3, 8.6; A-160).
 
 **Kürzel der Fundstellen** (relativ zu `XS Analyzer/`):
 
@@ -370,11 +379,13 @@ Heute zwei Zwischenstand-Tabellen nur für Aufträge (`TBL/xst_trtWMSOrderTask.s
 | `is_foreign` | `bool` | ja | Fremdartikel bestätigt (WR-S34) |
 | `overbooking_confirmed` | `bool` | ja | Überbuchen bestätigt (WR-S33) |
 | `target_location_id`, `target_code`, `batch_number` | `uuid`, `varchar(100)`, `int` | nein | Auftrag Einlagern: Fach und Nummer des Zwischenspeicherns (WR-S37) |
+| `source_location_id`, `source_code` | `uuid`, `varchar(100)` | nein | Quellfach eines Mengenartikels (WR-S29: Auftrag Auslagern, Entsorgen, Umlagern Ausgang); `source_code` leer = ohne Quelle, ein Pfad ohne Platzcode wird vorne gekürzt («…» und Ende, A-159) |
 | `scanned_at` | `timestamptz` | ja | |
 
 Indizes: eindeutig `(draft_id, scan_id)`; eindeutig `(draft_id, code)` für Serienartikel (gefiltert `is_serial`;
-WR-S21); eindeutig `(tenant_id, user_id, function)` gefiltert `task_id IS NULL` (eine offene Liste je Benutzer und
-freie Funktion); eindeutig `(tenant_id, task_id, function)` gefiltert `task_id IS NOT NULL` (eine Liste je Etappe und
+WR-S21); ein Mengen-Code hat je Quellfach eine eigene Zeile (WR-S29, ohne eigenen Index); eindeutig
+`(tenant_id, user_id, function)` gefiltert `task_id IS NULL` (eine offene Liste je Benutzer und freie Funktion);
+eindeutig `(tenant_id, task_id, function)` gefiltert `task_id IS NOT NULL` (eine Liste je Etappe und
 Richtung). Gelöscht wird hart (die Liste ist Arbeitsstand, kein Beleg; der Beleg ist die Buchung von Teil 1).
 
 ### 3.3 Barcode-Regeln `BarcodeRule` (ersetzt die fest codierten Kennungen)
@@ -389,6 +400,7 @@ Richtung). Gelöscht wird hart (die Liste ist Arbeitsstand, kein Beleg; der Bele
 | `transform` | `smallint` | 0 keine, 1 «zweiter Teil + '-' + erste zwei Zeichen des letzten Teils» (bei drei und mehr Teilen) |
 | `is_active` | `bool` | |
 | `note` | `varchar(200)` | Beschreibung, z. B. Etikettentyp |
+| `is_deleted`, Prüfspalten, `xmin` | | Löschen weich; `xmin` ist die Versionsmarke: Ändern und Löschen nennen sie, eine veraltete oder fehlende Marke gibt 409 `wms.scanner.barcode_rule_changed` (A-160, 8.6) |
 
 Die Übernahme legt die vier heutigen Regeln für alle Lagerkunden an, mit Umformung 1 (bildet `AddViewModel.cs:297-328`
 genau ab; 7.2). Die Symbologie-Zuordnung (Code 128 = Platz, QR/DataMatrix = Code, Code 39 = Seriennummer in der
@@ -445,8 +457,9 @@ Gerätegeheimnis und Einmalcode werden nur als Hash gespeichert, wie das Sitzung
 - **Zeile beim Auftrag** (Farbe wie heute): offen (weiss), erfüllt Ist = Soll (grün), überbucht oder Fremdartikel
   (orange), Auftrag Einlagern: zwischengespeichert (grün mit Fach) (`OrderMoveOutViewModel.cs:340-357`,
   `OrderMoveInViewModel.cs:121-127`).
-- **Antwort auf einen Scan** (`ScanVerdict`): aufgenommen, Menge nötig, Rückfrage nötig (Überbuchen, Fremdartikel),
-  Platz gesetzt, Artikel gewählt, schon in der Liste, abgewiesen (mit Regelcode).
+- **Antwort auf einen Scan** (`ScanVerdict`): aufgenommen, Menge nötig, Rückfrage nötig (Überbuchen, Fremdartikel;
+  «Aus welchem Fach?» als Rückfrage ohne Art der Bestätigung mit Regel `wms.scanner.source_choice` und den Fächern,
+  WR-S29), Platz gesetzt, Artikel gewählt, schon in der Liste, abgewiesen (mit Regelcode).
 - **Gerät:** angelegt (Einmalcode offen) → eingerichtet → gesperrt ↔ entsperrt.
 
 ---
@@ -482,7 +495,7 @@ Gerätegeheimnis und Einmalcode werden nur als Hash gespeichert, wie das Sitzung
 | Nr. | Regel | Beleg Original | Art |
 |---|---|---|---|
 | WR-S20 | Jede Funktion arbeitet auf einer Scanliste auf dem Server; jeder Scan, jede Mengenänderung und jedes Löschen wird sofort gespeichert. Eine offene Liste je Benutzer und freier Funktion, je Etappe und Richtung bei Aufträgen; beim Öffnen der Seite wird sie fortgesetzt («Offene Liste vom <Datum>») | `OrderMoveOutViewModel.cs:505-531`; `GetData.cs:339-347`; nach A27 4 | B-S01 |
-| WR-S21 | Dieselbe Seriennummer steht höchstens einmal in einer Liste (zweiter Scan: «bereits erfasst», ohne Fehlerton). Ein Mengen-Code darf mehrfach gescannt werden: dann Mengenabfrage mit der bisherigen Menge als Vorschlag | `MoveInViewModel.cs:249`, `:271-278`; `AddViewModel.cs:343` | [Beobachtet] |
+| WR-S21 | Dieselbe Seriennummer steht höchstens einmal in einer Liste (zweiter Scan: «bereits erfasst», ohne Fehlerton). Ein Mengen-Code darf mehrfach gescannt werden: dann Mengenabfrage mit der bisherigen Menge als Vorschlag; die neue Menge ersetzt die bisherige (mit Quellfach je Fach, WR-S29). Die Menge ändert sich nur über einen erneuten Scan; einen eigenen Befehl dafür gibt es nicht (`PUT drafts/{id}/lines/{lineId}` entfällt, C-097, A-153) | `MoveInViewModel.cs:249`, `:271-278`; `AddViewModel.cs:343`; `ChangeAmountCommand` in keiner Seite gebunden (`OrderMoveOutViewModel.cs:132-141`, `MoveInViewModel.cs:125-135`) | [Beobachtet] |
 | WR-S22 | Menge bei Mengenartikeln: ganze Zahl 1 bis 9'999 (Eingabe höchstens 4 Ziffern), Abbrechen behält die bisherige Menge | `OrderMoveInViewModel.cs:257-267`; `SP/usp_WMS_SD_ORDE_SaveTrtOrderTask.sql:70` (`iCount int`) | [Beobachtet] |
 | WR-S23 | Jeder Scan trägt eine Kennung (`ScanId`, vom Gerät erzeugt); kommt derselbe Scan zweimal an (Wiederholung nach Netzfehler), ändert der zweite nichts und liefert dieselbe Antwort | neu (nach A27 Konsequenz 3) | neu |
 | WR-S24 | Jeder Scan wird sofort geprüft; die Meldung nennt die Ursache einzeln: «Code unbekannt», «bereits an Lager (Fach …)», «bereits ausgelagert», «entsorgt», «in Umlagerung», «nicht in Umlagerung», «gehört einem anderen Lagerkunden», «nicht an Lager». Die Zustandsregeln je Funktion liefert Teil 1 (`IWmsScanLookup`) | `SP/usp_WMS_SD_WARE_GetMoveInInfo.sql:26-56`, `:69-80`; `…GetMoveOutInfo.sql:27-44`; `…CheckSerialNoInfo.sql:46-64` | B-S02 |
@@ -490,6 +503,7 @@ Gerätegeheimnis und Einmalcode werden nur als Hash gespeichert, wie das Sitzung
 | WR-S26 | Löschen: eine Zeile (Seriennummer) oder alle Zeilen eines Artikels; «Löschen» der ganzen Liste mit Rückfrage | `MoveInViewModel.cs:163-178`; `OrderMoveOutViewModel.cs:170-213` (heute nur ganzer Artikel) | B-S09 |
 | WR-S27 | **Abschluss**: Rückfrage wie heute; eine Buchung je Abschluss mit Vorgangsschlüssel (`BookingId`) vom Gerät; Teil 1 bucht alles oder nichts. Wiederholung mit demselben Schlüssel liefert das Ergebnis der ersten Buchung. Abgewiesene Zeilen kommen mit Regel und Text zurück, die Liste bleibt; nach Erfolg wird sie gelöscht | heute: `success` trotz verworfener Zeilen, `SP/usp_WMS_SD_WARE_SaveMoveIn.sql:123-126`, `:418`; nur Umlagern mit Transaktion | B-S03 |
 | WR-S28 | Je Liste höchstens 2'000 Zeilen (Einstellung); ein Scan darüber wird abgewiesen | neu | neu |
+| WR-S29 | **Fachwahl für Mengenartikel** (Auftrag Auslagern, Entsorgen, Umlagern Ausgang). Liegt der Kundenartikel in genau einem Fach mit Bestand, gilt dieses ohne Rückfrage; in mehreren fragt der Scan vor der Mengenabfrage «Aus welchem Fach?» (Regel `wms.scanner.source_choice`, kein Fehler) mit höchstens 200 Fächern und ihrem Bestand, jüngster Bestand zuerst. Gewählt wird durch Tippen oder durch Scannen des Fachetiketts; die App schickt denselben Scan mit `sourceLocationId` (`ScanRequest`/`SubmitScan.SourceLocationId`). Es zählen nur Fächer eines Lagerhauses wie im Buchungsweg; ohne solches Fach «… liegt in keinem Fach mit Bestand; Bestand ausserhalb der Fächer nur über die Handbuchung.» (`wms.source.required`). Der Server prüft beim Scan Lagerkunde, Artikel und Bestand des gewählten Fachs (sonst `wms.scanner.source_without_stock` «… bitte ein Fach aus der Liste wählen.»), und alle Zeilen des Artikels aus einem Fach zusammen höchstens dessen Bestand (`wms.stock.insufficient`). Die Zeile trägt das Quellfach (Anzeige «aus Fach …»), der Abschluss bucht genau daraus (`WmsBookingLineInput.SourceLocationId`, Kern WR-43). Mehr als 200 Fächer: die ältesten nur über die Handbuchung | heute bestimmt die Artikelcode-Zeile den Ort (`intMappingID`, `SP/usp_WMS_SD_WARE_SaveMoveOutOrder.sql:105-115`) | neu (A-159) |
 
 ### 4.4 Aufträge
 
@@ -497,7 +511,7 @@ Gerätegeheimnis und Einmalcode werden nur als Hash gespeichert, wie das Sitzung
 |---|---|---|---|
 | WR-S30 | Auftragsliste je Richtung (Auslagern = Positionen mit Auftragstyp `intOrderTyp` 1, Einlagern = 2; eine Etappe kann in beiden Listen stehen, `SP/usp_WMS_SD_ORDE_GetOrderList.sql:72`): Teil 1 liefert die Etappen nach dem Standort des Benutzers (`wms_user_settings`), Datum heute bis nächster Arbeitstag (ohne Grenze für Standorte in `UnboundedOrderGroups`), noch nicht angenommen, sowie die eigenen angenommenen. Die App sortiert nach Datum, dann Auftrags-Nr. | `SP/usp_WMS_SD_ORDE_GetOrderList.sql:28-116`; `OrderViewModel.cs:170-171` (Sortierung heute wirkungslos) | Regel Teil 1; B-S10 |
 | WR-S31 | Bearbeiten nur nach «Annehmen» (Rückfrage); die Sperre setzt Teil 1, die Scanliste entsteht in derselben Speicherung. Angenommene Etappen anderer Benutzer zeigt die Liste nicht; bei gleichzeitigem Annehmen gewinnt der erste («Dieser Auftrag ist in Bearbeitung von <Name>»). Ohne Annahme nur Ansicht, **auch beim Einlagern** | `OrderViewModel.cs:96-146`; `OrderMoveOutViewModel.cs:470-488`; `SP/usp_WMS_SD_ORDE_SaveOrderStatus.sql:38-82` | B-S08 (VF-S07) |
-| WR-S32 | Auslagern: Ist = Summe der gescannten Mengen je Artikel; Farbe grün bei Ist = Soll, orange bei Ist > Soll oder Fremdartikel, sonst weiss; Hinweis auf die Fächer mit Menge je Artikel (Teil 1) | `OrderMoveOutViewModel.cs:340-357`, `:453-469`; `SP/usp_WMS_SD_ORDE_GetOrderDetailList.sql:116-170` | [Beobachtet] |
+| WR-S32 | Auslagern: Ist = Summe der gescannten Mengen je Artikel; Farbe grün bei Ist = Soll, orange bei Ist > Soll oder Fremdartikel, sonst weiss; Hinweis auf die Fächer mit Menge je Artikel (Teil 1; nur Fächer eines Lagerhauses, höchstens 200, A-159); Mengenartikel mit Fachwahl nach WR-S29 | `OrderMoveOutViewModel.cs:340-357`, `:453-469`; `SP/usp_WMS_SD_ORDE_GetOrderDetailList.sql:116-170` | [Beobachtet] |
 | WR-S33 | **Überbuchen** mit Rückfrage «Möchten Sie den aktuellen Artikel wirklich überbuchen?»: Serienartikel beim ersten Scan über Soll (danach ohne Frage), Mengenartikel bei jeder Menge über Soll. «Nein» nimmt den Scan nicht auf | `OrderMoveOutViewModel.cs:340-348`, `:383-391`, `:412-420` | [Beobachtet] |
 | WR-S34 | **Fremdartikel** (Artikel des Lagerkunden, nicht auf der Etappe) mit Rückfrage «Dieser Artikel ist nicht auf der Bestellung enthalten, möchten Sie ihn dennoch hinzufügen?»; beim Abschluss legt Teil 1 die Position an. Gilt auch beim Einlagern (heute ohne Rückfrage) | `OrderMoveOutViewModel.cs:361-369`; `OrderMoveInViewModel.cs:332-338`; `SP/usp_WMS_SD_ORDE_GetOrderDetailList.sql:98-113` | [Beobachtet]; B-S11 |
 | WR-S35 | Codes eines anderen Lagerkunden als dem des Auftrags werden abgewiesen («gehört einem anderen Lagerkunden»), auch beim Einlagern (heute ohne Prüfung) | `SP/usp_WMS_SD_WARE_CheckSerialNoInfo.sql:37-55`; `OrderMoveInViewModel.cs:310` | B-S08 |
@@ -510,11 +524,11 @@ Gerätegeheimnis und Einmalcode werden nur als Hash gespeichert, wie das Sitzung
 
 | Nr. | Regel | Beleg Original | Art |
 |---|---|---|---|
-| WR-S40 | **Hinzufügen**: Lagerkunde (nur mit Kürzel), Gruppe, Artikel wählen oder Artikelnummer scannen (WR-S12); ein Wechsel leert die Liste; Seriennummern scannen; «Hinzufügen» mit Rückfrage. Schon erfasste Nummern (nicht gelöscht, über alle Lagerkunden) kommen je Zeile als «bereits erfasst» zurück, die übrigen werden angelegt (Teil 1) | `AddViewModel.cs:212-244`, `:351-387`; `SP/usp_WMS_SD_WARE_GetClientGroupItem.sql:28-34`; `SP/usp_WMS_SD_WARE_SaveItemSerialNumber.sql:50-76` | [Beobachtet]; Meldung neu |
+| WR-S40 | **Hinzufügen**: Lagerkunde (nur mit Kürzel), Gruppe, Artikel wählen oder Artikelnummer scannen (WR-S12); die Artikelliste zeigt nur aktive Artikel mit Seriennummern (Filter in der Abfrage vor der Grenze von 500, A-159). Ein Wechsel des Artikels leert die Liste; ein Wechsel von Lagerkunde oder Gruppe wählt nur den Lagerkunden (`SelectScannerItem` ohne Artikel): Artikel und Seriennummern fallen weg, ein Scan der Artikelnummer erkennt danach den Artikel dieses Lagerkunden (wie heute, A-153); Seriennummern scannen; «Hinzufügen» mit Rückfrage. Schon erfasste Nummern (nicht gelöscht, über alle Lagerkunden) kommen je Zeile als «bereits erfasst» zurück, die übrigen werden angelegt (Teil 1) | `AddViewModel.cs:212-244`, `:351-387`, `:383-398`; `SP/usp_WMS_SD_WARE_GetClientGroupItem.sql:28-34`; `SP/usp_WMS_SD_WARE_SaveItemSerialNumber.sql:50-76` | [Beobachtet]; Meldung neu |
 | WR-S41 | **Einlagern**: nur Codes, die nicht an Lager sind (Teil 1); Platz nach WR-S25; Rückfrage «Möchten Sie die aktuellen Artikel wirklich einlagern?» | `MoveInViewModel.cs:180-204`, `:232-243` | [Beobachtet] |
-| WR-S42 | **Entsorgen**: nur Codes an einem Fach; kein Platz; Bild des Artikels beim Aufklappen; Rückfrage «Möchten Sie die Entsorgung wirklich bestätigen?». Die feste Wartezeit von 5 Sekunden entfällt | `MoveOutViewModel.cs:100-199`; `GetData.cs:592-594` | [Beobachtet]; W-S07 |
-| WR-S43 | **Umlagern**: Ausgang wie Entsorgen, Ergebnis Zustand «in Umlagerung»; Eingang nimmt nur Codes in Umlagerung an (heute meldet die Prüfung keinen Zustand, `GetMoveInInfo` Flag 2) und verlangt einen Platz. Die Seite «Eingang» zeigt die Anzahl der eigenen offenen Ausgänge (Teil 1) | `SP/usp_WMS_SD_WARE_SaveRelocateOut.sql:150-157`; `…SaveRelocateIn.sql:130-131`; `…GetMoveInInfo.sql:69-80` | [Beobachtet]; B-S02 |
-| WR-S44 | **Lagerinformation**: Code → Bild, Seriennummer, Artikel-Nr., Artikel, Lagerkunde, B/L/H, Farbe, Material, Lagerort (Platzcode); Platz → Artikel im Fach mit Bild, Anzahl und Seriennummern (Zustand an Lager), Mengenartikel mit Menge; Tipp → Artikeldetail. Unbekannt: «Seriennummer wurde noch nicht erfasst» | `WarehouseInfoViewModel.cs:116-149`; `SP/usp_WMS_SD_WARE_GetItemInfo.sql:27-66`; `…GetBinInfo.sql:39-75` | [Beobachtet] |
+| WR-S42 | **Entsorgen**: nur Codes an einem Fach (Mengenartikel aus dem einzigen bzw. gewählten Fach, WR-S29); kein Platz; Bild des Artikels beim Aufklappen; Rückfrage «Möchten Sie die Entsorgung wirklich bestätigen?». Die feste Wartezeit von 5 Sekunden entfällt | `MoveOutViewModel.cs:100-199`; `GetData.cs:592-594` | [Beobachtet]; W-S07 |
+| WR-S43 | **Umlagern**: Ausgang wie Entsorgen (Fachwahl WR-S29), Ergebnis Zustand «in Umlagerung»; Eingang nimmt nur Codes in Umlagerung an (heute meldet die Prüfung keinen Zustand, `GetMoveInInfo` Flag 2) und verlangt einen Platz. Die Anzeige der eigenen offenen Ausgänge auf der Seite «Eingang» entfällt (C-097, ohne Fundstelle im Gerät; Route `GET transfers/open-count` gestrichen, A-153) | `SP/usp_WMS_SD_WARE_SaveRelocateOut.sql:150-157`; `…SaveRelocateIn.sql:130-131`; `…GetMoveInInfo.sql:69-80` | [Beobachtet]; B-S02 |
+| WR-S44 | **Lagerinformation**: Code → Bild, Seriennummer, Artikel-Nr., Artikel, Lagerkunde, B/L/H, Farbe, Material, Lagerort (Platzcode; bei einem Mengen-Code die Fächer mit Bestand, nur Fächer eines Lagerhauses, höchstens 200, A-159); Platz → Artikel im Fach mit Bild, Anzahl und Seriennummern (Zustand an Lager), Mengenartikel mit Menge; Tipp → Artikeldetail. Unbekannt: «Seriennummer wurde noch nicht erfasst» | `WarehouseInfoViewModel.cs:116-149`; `SP/usp_WMS_SD_WARE_GetItemInfo.sql:27-66`; `…GetBinInfo.sql:39-75` | [Beobachtet] |
 | WR-S45 | Ohne Bild zeigt die App ein Platzhaltersymbol (heute liefert die Prozedur die Zeichenfolge «0xFFD8FFE00010» als Bytes, kein Bild) | `SP/usp_WMS_SD_WARE_GetItemPicture.sql:24` | VF-S20 |
 
 ### 4.6 Betrieb, Fehler, Version, Umgebung
@@ -598,14 +612,20 @@ tragen `X-Helios-Request` (`SA/Api/SystemAdminApi.cs:24-28`).
 
 ### 5.4 Auftrag Auslagern
 
-1. Scan → `POST drafts/{id}/scans {scanId, text, symbology?}`. Der Server erkennt (WR-S11), prüft über Teil 1 Sperre,
-   Lagerkunde, Zustand (WR-S24, WR-S35, WR-S36) und antwortet:
+1. Scan → `POST drafts/{id}/scans {scanId, text, symbology?, quantity?, confirm?, sourceLocationId?}`. Der Server
+   erkennt (WR-S11), prüft über Teil 1 Sperre, Lagerkunde, Zustand (WR-S24, WR-S35, WR-S36) und antwortet:
    - Serienartikel auf der Etappe, Ist < Soll → aufgenommen;
    - Ist würde Soll überschreiten → `ConfirmationRequired(Overbooking)` → App fragt → bei «Ja» derselbe Scan erneut
      mit `confirm = Overbooking`;
    - Artikel nicht auf der Etappe → `ConfirmationRequired(ForeignItem)` → ebenso;
+   - Mengen-Code eines Artikels in mehreren Fächern → Rückfrage «Aus welchem Fach?» (Regel `wms.scanner.source_choice`,
+     Fächer in `sources`) → Fach antippen oder Fachetikett scannen → derselbe Scan erneut mit `sourceLocationId`; bei
+     genau einem Fach ohne Rückfrage (WR-S29);
    - Mengen-Code → `QuantityRequired(Vorschlag)` → Mengenabfrage → erneut mit `quantity`.
-2. Zeile löschen `DELETE drafts/{id}/lines/{lineId}`, Artikel löschen `DELETE drafts/{id}/items/{itemId}`.
+   Fach, Menge und Bestätigung folgen nacheinander, immer mit derselben `scanId`.
+2. Zeile löschen `DELETE drafts/{id}/lines/{lineId}`, Artikel löschen `DELETE drafts/{id}/items/{itemId}`. Die Menge
+   ändert sich nur über einen erneuten Scan des Mengen-Codes (WR-S21, WR-S22); eine eigene Route dafür gibt es nicht
+   (`PUT drafts/{id}/lines/{lineId}` entfällt, C-097, A-153).
 3. «Auslagern» → Rückfrage → `POST drafts/{id}/complete {bookingId}` → S3-Regel baut `WmsBookingRequest(OrderIssue)`
    → Teil 1 bucht (Seriennummern Zustand 3, Tracking 30, gelieferte Menge, Fremdartikel-Position, Sperre frei) → Liste
    gelöscht → «Auftrag wurde erfolgreich ausgelagert», zurück zur Liste.
@@ -620,18 +640,21 @@ Scans wie 5.4 (mit Prüfung, WR-S35); Code 128 setzt den Platz (`ScanVerdict.Tar
 ### 5.6 Hinzufügen
 
 `POST drafts {function: AddSerials}` (öffnet oder setzt fort) → «Lagerkunde» (`GET clients`), «Gruppe»
-(`GET clients/{id}/groups`), «Artikel» (`GET groups/{id}/items?search=`) → `PUT drafts/{id}/item {clientId, itemId}`
-(leert die Liste); oder Artikelnummer scannen (WR-S12, Antwort `ItemSelected`). Seriennummern scannen (Antwort
-aufgenommen bzw. «bereits erfasst» schon beim Scan, wenn Teil 1 die Nummer kennt). «Hinzufügen» → Rückfrage →
-`POST drafts/{id}/complete {bookingId}` → Teil 1 legt an; Antwort mit Anzahl angelegt und Liste «bereits erfasst».
-«Löschen» → `DELETE drafts/{id}`.
+(`GET clients/{id}/groups`), «Artikel» (`GET groups/{id}/items?search=`, nur Artikel mit Seriennummern, höchstens 500)
+→ `PUT drafts/{id}/item {clientId, itemId?}` (ein Wechsel des Artikels leert die Liste; ohne `itemId` gilt nur der
+Lagerkunde, so nach der Wahl von Lagerkunde oder Gruppe, WR-S40); oder Artikelnummer scannen (WR-S12, Antwort
+`ItemSelected`). Seriennummern scannen (Antwort aufgenommen bzw. «bereits erfasst» schon beim Scan, wenn Teil 1 die
+Nummer kennt). «Hinzufügen» → Rückfrage → `POST drafts/{id}/complete {bookingId}` → Teil 1 legt an; Antwort mit Anzahl
+angelegt und Liste «bereits erfasst». «Löschen» → `DELETE drafts/{id}`.
 
 ### 5.7 Einlagern · 5.8 Entsorgen · 5.9 Umlagern
 
 Gleiches Muster: `POST drafts {function}` → Scans (`POST drafts/{id}/scans`) → bei Einlagern und Umlagern-Eingang
 Platz scannen → Abschluss mit Rückfrage `POST drafts/{id}/complete {bookingId}` → Teil 1 bucht → Meldung «Einlagerung
 erfolgreich übermittelt» / «Entsorgung erfolgreich übermittelt» / «Auslagerung erfolgreich übermittelt». Umlagern:
-Reiter «Auslagern» (Funktion 4) und «Einlagern» (Funktion 5), je eigene Liste.
+Reiter «Auslagern» (Funktion 4) und «Einlagern» (Funktion 5), je eigene Liste. Entsorgen und Umlagern-Ausgang: ein
+Mengenartikel in mehreren Fächern mit der Rückfrage «Aus welchem Fach?» wie 5.4 (WR-S29). Die Seite «Eingang» zeigt
+keine Anzahl offener Ausgänge (WR-S43, entfällt nach C-097).
 
 ### 5.10 Lagerinformation
 
@@ -733,7 +756,8 @@ public sealed record WmsBookingIssue(int LineNumber, string Rule, string Message
 
 Weitere Bedarfe an Teil 1: Standort des Lagerkunden als Vergleichswert `SiteKey` (heute Text 5 von
 `tblCompanyDepartment`, `SP/usp_WMS_SD_ORDE_GetOrderList.sql:83`); Arbeitstag mit Feiertagen (VF-S10); Rangfolge
-beim Annehmen (VF-S11); eindeutige Seriennummern (VF-S16); Anzahl offener Umlagerungs-Ausgänge je Benutzer (WR-S43);
+beim Annehmen (VF-S11); eindeutige Seriennummern (VF-S16); Anzahl offener Umlagerungs-Ausgänge je Benutzer (WR-S43;
+entfällt nach C-097, A-153);
 «Sperre aufheben» für die Lagerleitung in der Desktop-Maske (heute nur über die Datenbank möglich [Abgeleitet],
 Teil 1/2). Die Sperre darf nicht in `OrderTask.TransferStatus` liegen: dort steht im ERP die Übertragung an Mobile
 (`H/docs/geschaeft/auftrag-entwurf.md:304`), im WMS dieselbe Spalte als Sperre mit der Personal-Nr.
@@ -751,9 +775,10 @@ Teil 1/2). Die Sperre darf nicht in `OrderTask.TransferStatus` liegen: dort steh
 | `IWmsSerialRegistry.RegisterAsync` | `IWmsBookingEngine.BookAsync(WmsBookingKind.Register, …)` (`WK` WR-47) |
 | `IWmsBookingService.BookAsync`, `FindAsync`; `WmsBookingRequest`, `WmsBookingLine` | `IWmsBookingEngine.BookAsync`, `FindAsync`; `WmsBookingInput`, `WmsBookingLineInput` (`WK` 8.6) |
 | `WmsOrderDirection` | `WmsDirection` (`WK` 8.3) |
-| Feiertage (VF-S10), Rangfolge (VF-S11), eindeutige Seriennummern (VF-S16), offene Umlagerungs-Ausgänge je Benutzer (WR-S43) | `WK` WR-52 (Feiertage weiter nicht beachtet), WR-51 (Stand < 25 immer geprüft), WR-20 (eindeutig je Herkunft), `ListOpenRelocations` (WB; fehlt der Filter nach Benutzer, nennt S4 ihn im Bericht) |
+| Feiertage (VF-S10), Rangfolge (VF-S11), eindeutige Seriennummern (VF-S16), offene Umlagerungs-Ausgänge je Benutzer (WR-S43) | `WK` WR-52 (Feiertage weiter nicht beachtet), WR-51 (Stand < 25 immer geprüft), WR-20 (eindeutig je Herkunft); die Anzahl offener Umlagerungs-Ausgänge am Gerät entfällt nach C-097 (A-153; `ListOpenRelocations` mit Filter `StartedByUserId` bleibt in Teil 1) |
 | Sperre aufheben in der Desktop-Maske | S5 «Offene Scanlisten» → `IWmsDeviceOrders.ReleaseAsync(…, isAdministrator: true)` mit `warehouse.wms.scannersetup.delete` (`WK` 4.9, F-S9) |
 | neu | S3 setzt `IWmsTaskReleaseHook` um: Teil 1 löst die Sperre von aussen (Desktop, `CloseWmsTask`; seit 08.12.2026 auch die Handbuchung «aus Auftrag», `BookWmsDesk`, `WK` WR-93, nur nach gelungener Buchung), S3 verwirft die Scanliste der Etappe und Richtung in derselben Speicherung |
+| neu (W6b, A-159) | `IWmsScanLookup.GetItemLocationsAsync` liefert nur Fächer eines Lagerhauses mit Bestand (höchstens 200, jüngster Bestand zuerst) für Fachhinweise (WR-S32), Lagerinformation (WR-S44) und Fachwahl (WR-S29); die gewählte Quelle geht über `WmsBookingLineInput.SourceLocationId` an Teil 1 (`IWmsBookingEngine`, `IWmsDeviceOrders.CompleteAsync`), der den Bestand je Fach erneut prüft (`WK` WR-43). «Hinzufügen» liest die Artikel über `IWmsItemReadStore` mit `WmsItemQuery.OnlySerialItems` |
 
 ### 6.2 Was Teil 3 anbietet (modulintern und Oberfläche)
 
@@ -779,7 +804,8 @@ public interface IScanFunctionPolicy
 ```
 
 Oberfläche: Seitenregister `WEB/warehouse/wms/scanner/app/pages.ts` (`ScannerPage { key, title, permission,
-component }`), Scanfeld `useScanInput()` und `ScanField`; Teil 5 meldet seine Seite als Zeile (Koordinator).
+component }`), Scanfeld `ScanField` (`WEB/warehouse/wms/scanner/app/ScanField.tsx`; ~~`useScanInput()`~~ entfällt,
+Abgleich T3, A-153); Teil 5 meldet seine Seite als Zeile (Koordinator).
 
 ### 6.3 Zulieferung Stammdaten (Paket S2) – kein Port
 
@@ -829,16 +855,22 @@ Alle Routen angemeldet (Rückfallregel `RequireAuthenticatedUser`, `SA/Api/Syste
 | `POST api/v1/auth/device/pin` | `ChangeDevicePin` | angemeldet | S2 |
 | `GET/POST/PUT api/v1/system/devices…` | Geräteverwaltung (8.4) | `system.devices.*` | S2 |
 | `PUT`/`DELETE api/v1/system/users/{id}/device-pin` | `SetStartDevicePin`, `ClearDevicePin` | Administrator | S2 |
-| `GET context` | `GetScannerContext` (Benutzer, Profil, Rechte, Umgebung) | `wms.scanner.view` | S1 |
-| `POST drafts`, `GET drafts/mine`, `GET drafts/{id}` | `OpenScanDraft`, `ListMyScanDrafts`, `GetScanDraft` | `.view` / Recht der Funktion | S1 |
-| `POST drafts/{id}/scans` | `SubmitScan` | Recht der Funktion | S1 |
-| `PUT drafts/{id}/lines/{lineId}`, `DELETE drafts/{id}/lines/{lineId}`, `DELETE drafts/{id}/items/{itemId}` | `SetScanLineQuantity`, `RemoveScanLine`, `RemoveScanItem` | Recht der Funktion | S1 |
+| `GET context` | `GetScannerContext` (Benutzer, Standort, Rechte, Umgebung, offene Listen) | `wms.scanner.view` | S1 |
+| `POST drafts`, `GET drafts/{id}` | `OpenScanDraft`, `GetScanDraft` | `.view` / Recht der Funktion | S1 |
+| `POST drafts/{id}/scans` | `SubmitScan` (Körper `{scanId, text, symbology, quantity, confirm, sourceLocationId}`, WR-S29) | Recht der Funktion | S1 |
+| `DELETE drafts/{id}/lines/{lineId}`, `DELETE drafts/{id}/items/{itemId}` | `RemoveScanLine`, `RemoveScanItem` | Recht der Funktion | S1 |
 | `POST drafts/{id}/complete`, `DELETE drafts/{id}` | `CompleteScanDraft`, `DiscardScanDraft` | Recht der Funktion | S1 |
 | `GET orders`, `GET orders/{taskId}/lines` | `ListScannerOrders`, `GetScannerOrderLines` | `.view` | S3 |
 | `POST orders/{taskId}/accept`, `POST orders/{taskId}/release`, `POST drafts/{id}/batches` | `AcceptScannerOrder`, `ReleaseScannerOrder`, `CommitReceiptBatch` | `.edit` | S3 |
-| `GET clients`, `GET clients/{id}/groups`, `GET groups/{id}/items`, `PUT drafts/{id}/item` | Listen und Auswahl «Hinzufügen» | `.edit` | S4 |
+| `GET clients`, `GET clients/{id}/groups`, `GET groups/{id}/items`, `PUT drafts/{id}/item` | `ListScannerClients`, `ListScannerGroups`, `ListScannerItems`, `SelectScannerItem` (Körper `{clientId, itemId?}`; `Guid? ItemId`, leer = nur der Lagerkunde, WR-S40) | `.edit` | S4 |
 | `GET info`, `GET items/{itemId}`, `GET items/{itemId}/picture` | `LookupScannerInfo`, `GetScannerItemCard`, `GetScannerItemPicture` | `.view` | S4 |
-| `…/scanner/setup/rules`, `…/setup/profiles`, `…/setup/drafts` | Verwaltung (8.6) | `wms.scannersetup.*` | S5 |
+| `GET`/`POST …/scanner/setup/rules`, `PUT …/setup/rules/{id}` (Körper mit `version`), `DELETE …/setup/rules/{id}?version=`, `POST …/setup/rules/test` | `ListBarcodeRules`, `SaveBarcodeRule`, `DeleteBarcodeRule`, `TestBarcodeRules`; veraltete oder fehlende Marke: 409 `wms.scanner.barcode_rule_changed` (A-160) | `wms.scannersetup.*` | S5 |
+| `GET …/setup/clients`, `GET …/setup/drafts`, `DELETE …/setup/drafts/{id}`, `GET …/setup/locks`, `DELETE …/setup/locks/{taskId}/{direction}` | `ListScannerSetupClients`, `ListOpenScanDrafts`, `DiscardOpenScanDraft`, `ListLockedScanTasks`, `ReleaseScanTaskLock` (8.6) | `wms.scannersetup.*` | S5 |
+
+Entfallen nach C-097, ohne Fundstelle im Gerät (A-153): `GET drafts/mine` (`ListMyScanDrafts`; die offenen Listen
+liefert `GET context`, WR-S20), `PUT drafts/{id}/lines/{lineId}` (`SetScanLineQuantity`; Menge nur über erneuten
+Scan, WR-S21) und `GET transfers/open-count` (WR-S43). `…/setup/profiles` entfällt ebenfalls: den Reiter
+«Scanner-Benutzer» bedient `api/v1/warehouse/wms/users` von Teil 1.
 
 ---
 
@@ -905,7 +937,7 @@ Befehle (`Helios.LegacyImport <befehl> --dir <Export-Ordner> --tenant <Guid> [--
 | 0 | `GP` 5 Schritt 0 | – | `identity` (Benutzer mit `AbacusNumber`) | – |
 | W4 | Teil 1 | Übernahmen von Teil 1 (`wms-clients` …; Standort der Benutzer) | – | Teil 1 |
 | 6.1 | W5 | `wms-scanner-users` | `identity`, `wms-clients` | nichts (Bericht) |
-| 6.2 | W5 | `wms-barcode-rules` | – (Lagerkunden erst bei der Zuordnung) | vier Regeln, wenn noch keine Regel besteht |
+| 6.2 | W5 | `wms-barcode-rules` | – (Lagerkunden erst bei der Zuordnung) | vier Regeln, wenn noch keine Regel besteht (auch keine gelöschte; Abgleich T3) |
 | 6.3 | vor dem Stichtag, wiederholt | `wms-scan-drafts-check` | – | nichts (Bericht) |
 
 **Bericht** (nur alte Schlüssel und Zahlen, `GP` 5): WMS-Benutzer gesamt / mit Personal-Nr. / zugeordnet / ohne
@@ -962,12 +994,16 @@ public sealed class ScanDraft : AggregateRoot<ScanDraftId>, IAuditable, IAuditSt
     public IReadOnlyList<ScanDraftLine> Lines { get; } public uint Version { get; }
     public static ScanDraft OpenFree(ScanDraftId id, Guid userId, ScanFunction function);                         // 1–5
     public static ScanDraft OpenForTask(ScanDraftId id, Guid userId, ScanFunction function, Guid orderId, Guid taskId);   // 6, 7
-    public void SelectItem(Guid clientId, Guid itemId);                                  // nur AddSerials; leert die Liste (WR-S40)
+    public bool SelectItem(Guid clientId, Guid itemId);                                  // nur AddSerials; ein Wechsel leert die Liste (WR-S40)
+    public bool SelectClient(Guid clientId);                                             // nur AddSerials; nur der Lagerkunde, Artikel und Liste fallen weg (WR-S40)
     public bool HasScan(Guid scanId);
     public bool HasSerial(string code);
+    public ScanDraftLine? FindQuantityCode(string code, Guid? sourceLocationId);         // WR-S21 je Quellfach (WR-S29)
     public ScanDraftLine AddLine(Guid scanId, string code, Guid? serialId, Guid itemId, bool isSerial, decimal quantity,
-        bool isForeign, bool overbookingConfirmed, DateTimeOffset at, int maxLines);   // WR-S21, WR-S28
-    public void SetQuantity(Guid lineId, decimal quantity);                              // WR-S22
+        bool isForeign, bool overbookingConfirmed, DateTimeOffset at, int maxLines,
+        Guid? sourceLocationId = null, string? sourceCode = null);                       // WR-S21, WR-S28, WR-S29
+    public void AssignSource(Guid lineId, Guid sourceLocationId, string? sourceCode);    // Zeile ohne Quelle erhält das gewählte Fach (WR-S29)
+    public void SetQuantity(Guid lineId, decimal quantity);                              // WR-S21, WR-S22: nur beim erneuten Scan, keine eigene Route (C-097)
     public void RemoveLine(Guid lineId);
     public void RemoveItem(Guid itemId);                                                 // WR-S26
     public void SetTarget(Guid locationId, string code);                                 // WR-S25
@@ -980,6 +1016,7 @@ public sealed class ScanDraftLine : Entity<Guid>, ITenantScoped, ITenantStamp
     public ScanDraftId DraftId { get; } public int LineNumber { get; } public Guid ScanId { get; } public string Code { get; }
     public Guid? SerialId { get; } public Guid ItemId { get; } public bool IsSerial { get; } public decimal Quantity { get; }
     public bool IsForeign { get; } public bool OverbookingConfirmed { get; } public Guid? TargetLocationId { get; } public string TargetCode { get; }
+    public Guid? SourceLocationId { get; } public string SourceCode { get; }           // Quellfach (WR-S29); SourceCode leer ohne Quelle, langer Pfad vorne gekürzt
     public int? BatchNumber { get; } public DateTimeOffset ScannedAt { get; }
 }
 
@@ -1046,16 +1083,22 @@ public interface IBarcodeRuleRepository { Task<IReadOnlyList<BarcodeRuleData>> L
     void Add(BarcodeRule rule); void Remove(BarcodeRule rule); }
 // IScannerProfileRepository entfällt (IWmsUserSettings von Teil 1, WK 6.6)
 // IScanClassifier, ScanInput, ScanContext, ScanClass, IScanFunctionPolicy: 6.2
-public sealed record ScanRequest(Guid ScanId, string Text, string? Symbology, decimal? Quantity, ScanConfirmation Confirm);
-public sealed record ScanDecision(ScanVerdict Verdict, string? Rule, string Message, ScanConfirmation Confirmation, decimal? SuggestedQuantity);
+public sealed record ScanRequest(Guid ScanId, string Text, string? Symbology, decimal? Quantity, ScanConfirmation Confirm,
+    Guid? SourceLocationId = null);                                                    // gewähltes Quellfach nach «Aus welchem Fach?» (WR-S29)
+public sealed record ScanDecision(ScanVerdict Verdict, string? Rule, string Message, ScanConfirmation Confirmation, decimal? SuggestedQuantity,
+    ScanLinePlan? Line = null, ScanTargetPlan? Target = null, IReadOnlyList<ScanSourceDto>? Sources = null);
+    // NeedsSource(message, sources): ConfirmationRequired ohne Art der Bestätigung, Regel ScanSourceChoice.Rule = "wms.scanner.source_choice" (WR-S29)
+// ScanSourceChoice (Common/): Rule "wms.scanner.source_choice", SourceWithoutStock "wms.scanner.source_without_stock", MaxSources = 200
 
 // W/Application/Wms/Devices/Drafts/  (Routen W/Api/Wms/Devices/Drafts/ScannerDraftsController.cs, [Route("api/v1/warehouse/wms/scanner")])
 public sealed record ScanDraftDto(Guid Id, ScanFunction Function, Guid? TaskId, string Title, Guid? ClientId, string ClientName, Guid? ItemId, string ItemName,
     string TargetCode, IReadOnlyList<ScanDraftItemDto> Items, bool CanComplete, int UncommittedCount, DateTimeOffset UpdatedAt, uint Version);
 public sealed record ScanDraftItemDto(Guid ItemId, string ItemNumber, string ItemName, bool IsSerial, decimal? Ordered, decimal Scanned, OrderLineState State,
     IReadOnlyList<string> LocationHints, string Dimensions, string Color, string Material, IReadOnlyList<ScanDraftLineDto> Lines);
-public sealed record ScanDraftLineDto(Guid Id, string Code, decimal Quantity, string TargetCode, bool IsCommitted);
-public sealed record ScanResultDto(ScanVerdict Verdict, string? Rule, string Message, ScanConfirmation Confirmation, decimal? SuggestedQuantity, ScanDraftDto Draft);
+public sealed record ScanDraftLineDto(Guid Id, string Code, decimal Quantity, string TargetCode, bool IsCommitted) { public string SourceCode { get; init; } }   // «aus Fach …» (WR-S29)
+public sealed record ScanResultDto(ScanVerdict Verdict, string? Rule, string Message, ScanConfirmation Confirmation, decimal? SuggestedQuantity, ScanDraftDto Draft)
+    { public IReadOnlyList<ScanSourceDto> Sources { get; init; } }                     // Fächer der Rückfrage, höchstens 200, sonst leer (WR-S29)
+public sealed record ScanSourceDto(Guid LocationId, string Code, decimal Quantity);    // Fach, Platzcode (sonst Pfad), Bestand
 public sealed record ScanCompletionDto(Guid BookingId, bool Booked, bool AlreadyBooked, int MovementCount, int Created, IReadOnlyList<ScanIssueDto> Issues);
 public sealed record ScanIssueDto(int LineNumber, string Code, string ItemNumber, string Rule, string Message);
 public sealed record ScannerContextDto(string DisplayName, int? PersonnelNumber, string OrderGroup /* Standort, Teil 1 */, IReadOnlyList<string> Permissions,
@@ -1064,10 +1107,10 @@ public sealed record ScanDraftSummaryDto(Guid Id, ScanFunction Function, Guid? T
 
 GetScannerContext : IQuery<ScannerContextDto>                                                              // GET context
 OpenScanDraft(ScanFunction Function) : ICommand<ScanDraftDto>                                              // POST drafts (nur 1–5)
-ListMyScanDrafts : IQuery<IReadOnlyList<ScanDraftSummaryDto>>                                              // GET drafts/mine
 GetScanDraft(Guid DraftId) : IQuery<ScanDraftDto>                                                          // GET drafts/{id} (nur eigene)
-SubmitScan(Guid DraftId, Guid ScanId, string Text, string? Symbology, decimal? Quantity, ScanConfirmation Confirm) : ICommand<ScanResultDto>   // POST drafts/{id}/scans
-SetScanLineQuantity(Guid DraftId, Guid LineId, decimal Quantity) : ICommand<ScanDraftDto>                  // PUT drafts/{id}/lines/{lineId}
+SubmitScan(Guid DraftId, Guid ScanId, string Text, string? Symbology, decimal? Quantity, ScanConfirmation Confirm,
+    Guid? SourceLocationId = null) : ICommand<ScanResultDto>                                               // POST drafts/{id}/scans (WR-S29)
+// entfallen nach C-097 (A-153): ListMyScanDrafts (GET drafts/mine; offene Listen in GET context), SetScanLineQuantity (PUT drafts/{id}/lines/{lineId}; Menge nur über erneuten Scan)
 RemoveScanLine(Guid DraftId, Guid LineId) : ICommand<ScanDraftDto>                                         // DELETE drafts/{id}/lines/{lineId}
 RemoveScanItem(Guid DraftId, Guid ItemId) : ICommand<ScanDraftDto>                                         // DELETE drafts/{id}/items/{itemId}
 CompleteScanDraft(Guid DraftId, Guid BookingId) : ICommand<ScanCompletionDto>                              // POST drafts/{id}/complete
@@ -1090,7 +1133,7 @@ GetScannerOrderLines(Guid TaskId, WmsOrderDirection Direction) : IQuery<ScannerO
 AcceptScannerOrder(Guid TaskId, WmsOrderDirection Direction) : ICommand<ScanDraftDto>                     // POST orders/{taskId}/accept; IWmsDeviceOrders.AcceptAsync + ScanDraft.OpenForTask, eine Speicherung (WR-S31)
 ReleaseScannerOrder(Guid TaskId, WmsOrderDirection Direction) : ICommand                                  // POST orders/{taskId}/release; Liste verwerfen + ReleaseAsync (WR-S38)
 CommitReceiptBatch(Guid DraftId) : ICommand<ScanDraftDto>                                                 // POST drafts/{id}/batches (WR-S37)
-internal sealed class OrderIssuePolicy : IScanFunctionPolicy     // Function = OrderIssue; WR-S32 bis WR-S36; Abschluss → WmsBookingKind.OrderIssue
+internal sealed class OrderIssuePolicy : IScanFunctionPolicy     // Function = OrderIssue; WR-S29, WR-S32 bis WR-S36; Abschluss → WmsBookingKind.OrderIssue
 internal sealed class OrderReceiptPolicy : IScanFunctionPolicy   // Function = OrderReceipt; WR-S34 bis WR-S37; Abschluss → WmsBookingKind.OrderReceipt
 // Registrierung AddWmsScannerOrders()
 
@@ -1102,13 +1145,14 @@ public sealed record ScannerItemCardDto(Guid ItemId, string Number, string Name,
 public sealed record ScannerBinItemDto(ScannerItemCardDto Item, decimal Quantity, IReadOnlyList<string> SerialNumbers);
 ListScannerClients : IQuery<IReadOnlyList<ScannerOptionDto>>                                              // GET clients
 ListScannerGroups(Guid ClientId) : IQuery<IReadOnlyList<ScannerOptionDto>>                                // GET clients/{id}/groups
-ListScannerItems(Guid GroupId, string? Search) : IQuery<IReadOnlyList<ScannerOptionDto>>                  // GET groups/{id}/items?search=
-SelectScannerItem(Guid DraftId, Guid ClientId, Guid ItemId) : ICommand<ScanDraftDto>                      // PUT drafts/{id}/item (WR-S40)
+ListScannerItems(Guid GroupId, string? Search) : IQuery<IReadOnlyList<ScannerOptionDto>>                  // GET groups/{id}/items?search=; nur mit Seriennummern, höchstens 500 (A-159)
+SelectScannerItem(Guid DraftId, Guid ClientId, Guid? ItemId) : ICommand<ScanDraftDto>                     // PUT drafts/{id}/item (WR-S40); ItemId leer = nur der Lagerkunde (SelectClient), Guid.Empty abgelehnt
 LookupScannerInfo(string Code, string? Symbology) : IQuery<ScannerInfoDto>                                // GET info?code=&symbology= (WR-S44)
 GetScannerItemCard(Guid ItemId) : IQuery<ScannerItemCardDto>                                              // GET items/{itemId}
 GetScannerItemPicture(Guid ItemId) : IQuery<ScannerPictureResult>                                         // GET items/{itemId}/picture (Datei, 404 ohne Bild)
 internal sealed class AddSerialsPolicy : IScanFunctionPolicy      // WR-S12 bis WR-S15, WR-S40; Abschluss → IWmsSerialRegistry.RegisterAsync
-internal sealed class StoreInPolicy, DisposePolicy, TransferOutPolicy, TransferInPolicy : IScanFunctionPolicy   // WR-S41 bis WR-S43; Abschluss → IWmsBookingService
+internal sealed class StoreInPolicy, DisposePolicy, TransferOutPolicy, TransferInPolicy : IScanFunctionPolicy   // WR-S41 bis WR-S43, WR-S29 (Entsorgen, Umlagern Ausgang); Abschluss → IWmsBookingService
+// entfällt nach C-097 (A-153): Anzahl der eigenen offenen Umlagerungs-Ausgänge (GET transfers/open-count, WR-S43)
 // Registrierung AddWmsScannerFunctions()
 ```
 
@@ -1174,7 +1218,7 @@ BlockSignInDevice(Guid Id) : ICommand · UnblockSignInDevice(Guid Id) : ICommand
   Einlagern, Entsorgen, Umlagern, Lagerinformation, PIN ändern, Abmelden); nur Einträge mit Recht. Untere Leiste mit
   den Knöpfen der Seite in der heutigen Reihenfolge (z. B. «Auslagern» | «Löschen»). Touch-Ziele mindestens 48 px,
   einspaltig, schmale Geräte (360 px).
-- **Scanfeld** `ScanField` / `useScanInput()`: immer fokussiert, `inputmode="none"` (keine Bildschirmtastatur),
+- **Scanfeld** `ScanField` (gemeinsam für alle Seiten; `useScanInput()` entfällt, Abgleich T3): immer fokussiert, `inputmode="none"` (keine Bildschirmtastatur),
   Abschluss mit Enter oder Tab, erzeugt je Scan eine `scanId`; Symbol «Tastatur» für Eingabe von Hand, Symbol
   «Kamera»; während einer Rückfrage wird ein Scan abgewiesen («Bitte zuerst die Frage beantworten», wie heute
   `IsBusy`, `OrderMoveOutViewModel.cs:302-306`).
@@ -1190,15 +1234,23 @@ BlockSignInDevice(Guid Id) : ICommand · UnblockSignInDevice(Guid Id) : ICommand
 
 ```csharp
 public sealed record BarcodeRuleDto(Guid Id, Guid? ClientId, string ClientName, int SortOrder, BarcodeMatchKind MatchKind, string Pattern,
-    BarcodeTransform Transform, bool IsActive, string Note);
+    BarcodeTransform Transform, bool IsActive, string Note, uint Version);           // Version = xmin des gelesenen Stands (A-160)
 // ScannerProfileDto entfällt; Reiter «Scanner-Benutzer» über ListWmsUserSettings und SetWmsUserOrderGroup von Teil 1 (WK 8.4)
-public sealed record OpenScanDraftDto(Guid Id, ScanFunction Function, string UserName, string? OrderNumber, int LineCount, DateTimeOffset UpdatedAt);
+public sealed record OpenScanDraftDto(Guid Id, ScanFunction Function, string UserName, string? OrderNumber, int LineCount, DateTimeOffset UpdatedAt, bool IsStale);
 ListBarcodeRules : IQuery<IReadOnlyList<BarcodeRuleDto>> · SaveBarcodeRule(Guid? Id, Guid? ClientId, int SortOrder, BarcodeMatchKind MatchKind, string Pattern,
-    BarcodeTransform Transform, bool IsActive, string Note) : ICommand<Guid> · DeleteBarcodeRule(Guid Id) : ICommand
+    BarcodeTransform Transform, bool IsActive, string Note, uint ExpectedVersion = ScannerSetupLimits.NoVersion) : ICommand<Guid>
+    · DeleteBarcodeRule(Guid Id, uint ExpectedVersion) : ICommand    // Löschen weich
+// Versionsmarke (A-160): beim Ändern und Löschen Pflicht (Validator, NoVersion = 0 heisst «keine Marke»), der Handler vergleicht streng;
+//   abweichend oder fehlend → 409 ScannerSetupRuleNames.RuleChanged = "wms.scanner.barcode_rule_changed", Text «Die Regel wurde inzwischen
+//   geändert. Bitte neu laden.»; beim Anlegen ohne Bedeutung. PUT rules/{id} mit «version» im Körper (BarcodeRuleRequest.Version), DELETE rules/{id}?version=
 TestBarcodeRules(string Code, Guid? ClientId) : IQuery<string?>          // zeigt das Ergebnis von ItemNumberRules.Match für einen Beispielcode
 ListOpenScanDrafts(ScanFunction? Function, int Page, int PageSize) : IQuery<PagedResult<OpenScanDraftDto>> · DiscardOpenScanDraft(Guid Id) : ICommand   // Aufträge: Sperre frei über Teil 1
-// Routen api/v1/warehouse/wms/scanner/setup/{rules|profiles|drafts}; Rechte warehouse.wms.scannersetup.view/.edit/.delete
-// Maske «Handscanner»: Reiter «Barcode-Regeln», «Scanner-Benutzer» (Benutzerauswahl der Stammdaten, Standort über Teil 1), «Offene Scanlisten»
+ListScannerSetupClients : IQuery<IReadOnlyList<WmsClientOption>> · ListLockedScanTasks(int Page, int PageSize) : IQuery<PagedResult<LockedScanTaskDto>>
+    · ReleaseScanTaskLock(Guid TaskId, WmsDirection Direction) : ICommand   // gesperrte Etappen ohne Scanliste freigeben (F-S9)
+// Routen api/v1/warehouse/wms/scanner/setup/: rules (GET, POST), rules/{id} (PUT, DELETE ?version=), rules/test (POST), clients (GET), drafts (GET),
+//   drafts/{id} (DELETE), locks (GET), locks/{taskId}/{direction} (DELETE); …/setup/profiles entfällt; Rechte warehouse.wms.scannersetup.view/.edit/.delete
+// Maske «Handscanner»: Reiter «Barcode-Regeln», «Scanner-Benutzer» (Benutzerauswahl der Stammdaten, Standort über Teil 1), «Offene Scanlisten»;
+//   Barcode-Regeln: bei 409 (oder 404) schliesst der Dialog, die Maske meldet es, lädt neu und sperrt Ändern und Löschen bis zur frischen Liste (A-160)
 // Übernahme: IMP/WmsScannerUserCheck.cs (wms-scanner-users, nur Bericht), IMP/WmsBarcodeRuleImport.cs (wms-barcode-rules), IMP/WmsScanDraftCheck.cs (wms-scan-drafts-check)
 ```
 
@@ -1247,6 +1299,7 @@ Einlagern ohne Fach. S4: Zustände je Funktion (über Teil-1-Ersatz), Artikelnum
 | W-S11 | `usp_WMS_SD_ORDE_DeleteOrderStatus` | kein Aufrufer | `COV` (`uncoveredNames`) |
 | W-S12 | Anlage-Nr. (`@strAssetNo`) am Scanner | in der Datenbank vorbereitet, von der App nie übergeben; das Feld hält Teil 1 | `SP/usp_WMS_SD_ORDE_SaveTrtOrderTask.sql:27-28`; `GetData.cs:412-446` |
 | W-S13 | doppelter Anmeldeaufruf bei Misserfolg | ohne Wirkung | `LoginViewModel.cs:84-92` |
+| W-S14 | Befehl «Menge ändern» (`ChangeAmountCommand`) | in keiner Seite gebunden; die Menge ändert sich nur über einen erneuten Scan (WR-S21); Route `PUT drafts/{id}/lines/{lineId}` entfällt (C-097, A-153) | `OrderMoveOutViewModel.cs:132-141`; `MoveInViewModel.cs:125-135` |
 
 ### 9.2 Abweichungen und Berichtigungen (Stil Register Abschnitt A)
 
@@ -1257,7 +1310,7 @@ Einlagern ohne Fach. S4: Zustände je Funktion (über Teil-1-Ersatz), Artikelnum
 | B-S03 | ungültige Zeilen still verworfen, `success` | alles oder nichts, Fehler je Zeile, Vorgangsschlüssel | WR-S27 |
 | B-S04 | Platzcode ohne Prüfung, Absturz bei kurzem Code | Fach muss auflösen | WR-S15 |
 | B-S05 | Umformung trifft auch Seriennummern | nur Artikelnummern | WR-S14 |
-| B-S06 | `ima`/`uzh` fest im Code, auf Buchungsseiten still verworfen | Regeln als Daten je Lagerkunde; bekannte Codes gehen vor | WR-S12, WR-S13 |
+| B-S06 | `ima`/`uzh` fest im Code, auf Buchungsseiten still verworfen | Regeln als Daten je Lagerkunde, Ändern und Löschen mit Versionsmarke (A-160); bekannte Codes gehen vor | WR-S12, WR-S13 |
 | B-S07 | Kamera erkennt QR/DataMatrix nicht | alle vier Formate mit Symbologie | WR-S16 |
 | B-S08 | Einlagern auf Auftrag ohne Annehmen und ohne Prüfung | wie Auslagern | WR-S31, WR-S35 |
 | B-S09 | «SN Löschen» nur ganzer Artikel | Zeile oder Artikel | WR-S26 |
@@ -1270,6 +1323,7 @@ Einlagern ohne Fach. S4: Zustände je Funktion (über Teil-1-Ersatz), Artikelnum
 | B-S16 | Test/Produktiv per Schalter | getrennte Installationen | WR-S53 |
 | B-S17 | Anmeldung mit Personal-Nr. ohne Passwort, Sitzung ohne Ende | Personal-Nr. + PIN auf registriertem Gerät, Sitzung mit Ende | WR-S01 bis WR-S05 |
 | B-S18 | keine Rechte | drei Rechte am Gerät | WR-S06 |
+| B-S19 | Ort eines Mengenartikels aus der Artikelcode-Zeile (`intMappingID`) | Fach am Gerät gewählt («Aus welchem Fach?»), Menge je Fach geprüft, der Abschluss bucht genau daraus (A-159) | WR-S29 |
 
 Vorschlag für das Register: B-S17/B-S18 als A-Eintrag «Anmeldung am Handscanner», W-S01 bis W-S13 als D-Einträge,
 F-S1 bis F-S9 als C-Einträge (nach dem Entscheid).

@@ -20,6 +20,7 @@ public sealed class DispositionListFactoryTests
 
     [Theory]
     [InlineData(1232611001L, "123.26.11.001")]
+    [InlineData(2026303L, "202.63.03")]
     [InlineData(12345L, "12345")]
     [InlineData(0L, "")]
     public void Dossiernummer_wie_in_der_Oberflaeche(long number, string expected) =>

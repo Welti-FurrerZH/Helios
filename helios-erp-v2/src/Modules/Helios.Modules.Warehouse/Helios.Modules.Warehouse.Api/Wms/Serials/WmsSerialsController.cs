@@ -15,8 +15,8 @@ public sealed record ReserveSerialLabelsRequest(Guid ClientId, int Count);
 /// <summary>Eine Liste von Ids (Etiketten, «gedruckt»).</summary>
 public sealed record WmsIdListRequest(IReadOnlyList<Guid> Ids);
 
-/// <summary>Bestand an die Seriennummern angleichen (WR-97).</summary>
-public sealed record AlignSerialStockRequest(Guid? ClientId, Guid BookingId);
+/// <summary>Seriennummern an den Bestand angleichen (WR-97, C-097): die bestätigte Auswahl der Vorschau.</summary>
+public sealed record AlignSerialStockRequest(Guid? ClientId, Guid BookingId, IReadOnlyList<SerialAlignCellInput> Cells);
 
 /// <summary>
 /// Seriennummern des WMS (Entwurf «WMS-Kern» 8.5, Paket WL): Suche, Einzelansicht mit Journal, «Wo ist…»,
@@ -93,15 +93,7 @@ public sealed class WmsSerialsController(ISender sender) : ApiController(sender)
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
 
-    /// <summary>Daten der Artikelnummer-Etiketten.</summary>
-    [HttpPost("item-labels/data", Name = "WmsSerials.ItemLabelData")]
-    [ProducesResponseType<IReadOnlyList<WmsItemLabelDto>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> ItemLabelData([FromBody] WmsIdListRequest request, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var result = await Sender.Send(new ListItemNumberLabelData(request.Ids ?? []), cancellationToken);
-        return result.IsSuccess ? Ok(result.Value) : Failure(result);
-    }
+    // Die Route «item-labels/data» (Artikelnummer-Etikett, WR-M61) entfällt mit dem Etikett (OD, C-097; Nachzug W6).
 
     /// <summary>Daten des Infoblatts eines Kundenartikels.</summary>
     [HttpGet("items/{itemId:guid}/info-sheet", Name = "WmsSerials.InfoSheet")]
@@ -121,13 +113,25 @@ public sealed class WmsSerialsController(ISender sender) : ApiController(sender)
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
 
-    /// <summary>Bestand an die Seriennummern angleichen (Administrator, WR-97).</summary>
+    /// <summary>
+    /// Vorschau der Angleichung an den Bestand (Administrator, WR-97, C-097): bucht nichts, schlägt je Fach vor.
+    /// Vorlage: usp_ITEM_SyncItemQtyWithSerialNo (Werkzeug ohne Aufrufer), umgekehrte Richtung.
+    /// </summary>
+    [HttpGet("align/preview", Name = "WmsSerials.AlignPreview")]
+    [ProducesResponseType<SerialAlignPreviewDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> AlignPreview([FromQuery] Guid? clientId, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new PreviewSerialStockAlignment(clientId), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result);
+    }
+
+    /// <summary>Seriennummern an den Bestand angleichen (Administrator, WR-97, C-097), mit genau der Auswahl der Vorschau.</summary>
     [HttpPost("align", Name = "WmsSerials.Align")]
-    [ProducesResponseType<WmsBookingResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType<SerialAlignResult>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Align([FromBody] AlignSerialStockRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var result = await Sender.Send(new AlignSerialStock(request.ClientId, request.BookingId), cancellationToken);
+        var result = await Sender.Send(new AlignSerialStock(request.ClientId, request.BookingId, request.Cells ?? []), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
 }

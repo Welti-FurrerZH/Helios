@@ -1,4 +1,5 @@
 using System.Globalization;
+using Helios.Modules.Warehouse.Application.Rental.Transfers;
 using Helios.Modules.Warehouse.Domain.CustomerStorage.Rules;
 using Helios.Modules.Warehouse.Domain.Rental;
 using Helios.Shared.Application.Printing;
@@ -141,7 +142,7 @@ public static class StoragePrintComposer
         var withLocation = input.Kind != CustomerStorageListKind.InventoryWithoutLocation;
         var info = new List<PrintInfoLine>
         {
-            new("Dossier", input.Header.DossierNumber?.ToString(CultureInfo.InvariantCulture) ?? string.Empty),
+            new("Dossier", RentTransferRules.DossierNumber(input.Header.DossierNumber)),
             new("Auftrag", OrderNumber(input.Header.Number)),
             new("Kunde", input.Header.CustomerName),
             new("Adresse", input.Header.Address),
@@ -188,7 +189,7 @@ public static class StoragePrintComposer
             var rows = group.Rows
                 .Select(row => new PrintTableRow(
                 [
-                    row.DossierNumber?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                    RentTransferRules.DossierNumber(row.DossierNumber),
                     OrderNumber(row.OrderNumber),
                     row.CustomerName,
                     row.ItemName,

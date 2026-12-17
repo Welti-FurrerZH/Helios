@@ -4,6 +4,16 @@ using Helios.Shared.Application.Business;
 namespace Helios.Modules.Warehouse.Application.Wms.Common.Ports;
 
 /// <summary>Auftrag für die Schnellerfassung bzw. das Portal (wiederholbar über <see cref="RequestId"/>).</summary>
+/// <param name="Notes">Interne Notiz; <c>null</c> lässt sie beim Ändern unverändert (Portal bei Aufträgen aus den Masken).</param>
+/// <param name="ContactPerson">Kontaktperson des Kopfs (alt <c>strContacPerson1</c>); <c>null</c> = unverändert.</param>
+/// <param name="ContactPhone">Telefon des Kontakts (alt <c>strContacTel1</c>); <c>null</c> = unverändert.</param>
+/// <param name="ContactMobile">Mobile des Kontakts (alt <c>strContactMobile</c>); <c>null</c> = unverändert.</param>
+/// <param name="ContactEmail">E-Mail des Kontakts (alt <c>strContactEMail</c>); <c>null</c> = unverändert.</param>
+/// <param name="CostCenter">Kostenstelle (alt <c>strContactFax</c>); <c>null</c> = unverändert.</param>
+/// <param name="KeepCustomerContact">
+/// Beim Ändern bleibt der Kontakt (<c>CustomerContactId</c>) des Auftrags, wie das Portal im Original <c>intAddrDID</c>
+/// stehen lässt; <see cref="CustomerContactId"/> wird dann nicht gelesen.
+/// </param>
 public sealed record WmsOrderDraft(
     Guid RequestId,
     Guid DossierId,
@@ -12,10 +22,16 @@ public sealed record WmsOrderDraft(
     string CustomerReference,
     Guid? CustomerAddressId,
     Guid? CustomerContactId,
-    string Notes,
+    string? Notes,
     WmsTaskDraft Task,
     IReadOnlyList<WmsAddressDraft> Addresses,
-    IReadOnlyList<WmsServicePositionDraft> ServicePositions);
+    IReadOnlyList<WmsServicePositionDraft> ServicePositions,
+    string? ContactPerson = null,
+    string? ContactPhone = null,
+    string? ContactMobile = null,
+    string? ContactEmail = null,
+    string? CostCenter = null,
+    bool KeepCustomerContact = false);
 
 /// <summary>Etappe des Auftrags.</summary>
 public sealed record WmsTaskDraft(

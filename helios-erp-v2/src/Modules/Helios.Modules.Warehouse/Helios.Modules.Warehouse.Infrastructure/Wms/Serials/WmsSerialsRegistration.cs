@@ -31,6 +31,8 @@ public static class WmsSerialsRegistration
         services.TryAddScoped<IWmsSerialReader, WmsSerialReader>();
         services.TryAddScoped<IWmsSerialQueries, WmsSerialQueries>();
         services.TryAddScoped<IWmsSerialDeviationReader, WmsSerialDeviationReader>();
+        services.TryAddScoped<IWmsSerialAlignReader, WmsSerialAlignReader>();
+        services.TryAddScoped<IWmsSerialAlignGuard, WmsSerialAlignGuard>();
         services.Replace(ServiceDescriptor.Scoped<IRentSerialNumbers, WmsRentSerialNumbers>());
 
         // Historie und Hintergrunddienst.

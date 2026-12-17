@@ -1,6 +1,9 @@
 using Helios.Modules.Warehouse.Application.Inventory;
 using Helios.Modules.Warehouse.Application.Rental.Accounts;
 using Helios.Modules.Warehouse.Application.Rental.Ledger;
+using Helios.Modules.Warehouse.Application.Wms.Devices.Functions;
+using Helios.Modules.Warehouse.Application.Wms.Devices.Orders;
+using Helios.Modules.Warehouse.Application.Wms.Printing;
 using Helios.Modules.Warehouse.Infrastructure.Bookings;
 using Helios.Modules.Warehouse.Infrastructure.CustomerStorage.Goods;
 using Helios.Modules.Warehouse.Infrastructure.CustomerStorage.Storage;
@@ -9,6 +12,8 @@ using Helios.Modules.Warehouse.Infrastructure.Persistence.CustomerStorage;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Rental;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Stock;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Wms;
+using Helios.Modules.Warehouse.Infrastructure.Persistence.Wms.Devices;
+using Helios.Modules.Warehouse.Infrastructure.Persistence.Wms.Portal;
 using Helios.Modules.Warehouse.Infrastructure.Persistence.Wms.Tracking;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Accounts;
 using Helios.Modules.Warehouse.Infrastructure.Rental.Integration;
@@ -18,7 +23,12 @@ using Helios.Modules.Warehouse.Infrastructure.Rental.Transfers;
 using Helios.Modules.Warehouse.Infrastructure.Wms.Bookings;
 using Helios.Modules.Warehouse.Infrastructure.Wms.Clients;
 using Helios.Modules.Warehouse.Infrastructure.Wms.DeskBookings;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Devices.Setup;
 using Helios.Modules.Warehouse.Infrastructure.Wms.Orders;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Portal.Accounts;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Portal.Catalog;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Portal.Notifications;
+using Helios.Modules.Warehouse.Infrastructure.Wms.Reports;
 using Helios.Modules.Warehouse.Infrastructure.Wms.Serials;
 using Helios.Shared.Domain.Abstractions;
 using Helios.Shared.Infrastructure.Persistence;
@@ -76,6 +86,22 @@ public static class DependencyInjection
         services.AddWmsBookings();
         services.AddWmsOrders();
         services.AddWmsDeskBookings();
+
+        // WMS-Welle W6: Druck (OD; liefert IWmsOrderConfirmationDocument für WP4) und Listen (OL) der Masken.
+        services.AddWmsDeskPrinting();
+        services.AddWmsDeskReports();
+
+        // Scanner (Teil 3): Kern mit Listen und Strichcode-Regeln (S1), Aufträge (S3), freie Funktionen (S4), Verwaltung (S5).
+        services.AddWmsScannerFoundation();
+        services.AddWmsScannerOrders();
+        services.AddWmsScannerFunctions();
+        services.AddWmsScannerSetup();
+
+        // Kundenportal (Teil 4): Kern (WP1), Konten (WP2), Stammdaten (WP3), Aufträge und Benachrichtigungen (WP4).
+        services.AddWmsPortalFoundation();
+        services.AddWmsPortalAccounts();
+        services.AddWmsPortalCatalog();
+        services.AddWmsPortalOrders();
         return services;
     }
 }

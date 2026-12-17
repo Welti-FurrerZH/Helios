@@ -12,6 +12,12 @@ public sealed record DossierSearchCriteria
 
     public Guid? BranchId { get; init; }
 
+    /// <summary>
+    /// Mit <see cref="BranchId"/>: auch Dossiers ohne Sparte (Auswahl der Schnellerfassung des WMS, WR-M31: ein Dossier
+    /// ohne Sparte bleibt wählbar). Ohne <see cref="BranchId"/> ohne Wirkung.
+    /// </summary>
+    public bool IncludeWithoutBranch { get; init; }
+
     /// <summary>Dossiernummer von (einschliesslich).</summary>
     public long? NumberFrom { get; init; }
 

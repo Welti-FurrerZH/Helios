@@ -2,6 +2,7 @@ using FluentResults;
 using FluentValidation;
 using Helios.Modules.Order.Application.Common;
 using Helios.Modules.Order.Application.Common.Ports;
+using Helios.Modules.Order.Application.Integration.Wms;
 using Helios.Modules.Order.Domain.Orders;
 using Helios.Shared.Application.Errors;
 using Helios.Shared.Application.Messaging;
@@ -48,7 +49,8 @@ public sealed class UpdateOrderHandler(
     ICustomerDirectory customers,
     ICurrencyRates currencyRates,
     IOrderRecalculator recalculator,
-    IOrderRentGoods? rentGoods = null)
+    IOrderRentGoods? rentGoods = null,
+    IOrderWmsHeadSync? wmsHeads = null)
     : ICommandHandler<UpdateOrder>
 {
     public async Task<Result> Handle(UpdateOrder command, CancellationToken cancellationToken)
@@ -105,6 +107,7 @@ public sealed class UpdateOrderHandler(
         }
 
         var before = PricingState.Of(order);
+        var headBefore = OrderWmsHeadChange.Of(order);
 
         // Kurs am Auftragsdatum (R-15): neu gelesen, wenn Währung oder Datum wechseln; sonst bleibt der gespeicherte.
         var rate = 1m;
@@ -146,6 +149,18 @@ public sealed class UpdateOrderHandler(
             if (result.IsFailed)
             {
                 return result;
+            }
+        }
+
+        // Zuletzt: Portaldaten eines Lagerauftrags nachführen (Paket WAK). Im Original schrieb XS:Lager den Kopf in die
+        // WMS-Datenbank, die das Portal las; ohne Lagerauftrag geschieht im WMS nichts.
+        var headAfter = OrderWmsHeadChange.Of(order);
+        if (wmsHeads is { IsAvailable: true } && headAfter != headBefore)
+        {
+            var synced = await wmsHeads.HeadChangedAsync(headBefore, headAfter, cancellationToken);
+            if (synced.IsFailed)
+            {
+                return synced;
             }
         }
 

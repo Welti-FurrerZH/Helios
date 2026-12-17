@@ -3,6 +3,7 @@ using FluentResults;
 using Helios.Modules.Warehouse.Application.Common.Ports;
 using Helios.Modules.Warehouse.Application.Wms.Common;
 using Helios.Modules.Warehouse.Application.Wms.Common.Ports;
+using Helios.Modules.Warehouse.Application.Wms.Items;
 using Helios.Modules.Warehouse.Application.Wms.Orders;
 using Helios.Modules.Warehouse.Application.Wms.Pricing;
 using Helios.Modules.Warehouse.Application.Wms.Serials;
@@ -339,7 +340,9 @@ public sealed class WmsOrderHandlerTests
         var order = kit.AddOrder((WmsOrderTestKit.ItemId, 2m, WmsLineTypes.Issue));
         kit.TaskInfoIs(WmsOrderTestKit.TaskId, Day);
         kit.Serials.ListByLinesAsync(default!, default).ReturnsForAnyArgs(new List<WmsSerialRowDto> { Serial("S-7", order.Lines[0].Id.Value) });
-        var handler = new GetWmsTaskHandler(kit.Directory, kit.Serials, kit.ClientDirectory, User(WmsPermissions.OrdersView));
+        var stock = Substitute.For<IWmsAvailableStock>();
+        stock.GetAsync(default!, default).ReturnsForAnyArgs(new Dictionary<Guid, WmsItemStock>());
+        var handler = new GetWmsTaskHandler(kit.Directory, kit.Serials, kit.ClientDirectory, stock, User(WmsPermissions.OrdersView));
 
         var result = await handler.Handle(new GetWmsTask(WmsOrderTestKit.TaskId), CancellationToken.None);
 

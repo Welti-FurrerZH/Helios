@@ -67,6 +67,8 @@ export interface ItemStorageTabProps {
   droppedNode: WarehouseNodeRef | WarehouseDrop | null
   /** Nach einer gelungenen Buchung (Baum und Inhaltsliste neu lesen). */
   onBooked: () => void
+  /** Zeile zwischen Leiste und Erfassung (WMS: «Lagerkunde», WMS-Welle W6, OA). */
+  filterRow?: ReactNode
 }
 
 type ModeKey = 'store' | 'remove' | 'move'
@@ -190,7 +192,7 @@ function StackedField({ label, htmlFor, required, className, children }: { label
   )
 }
 
-export function ItemStorageTab({ selectedNode, droppedNode, onBooked }: ItemStorageTabProps) {
+export function ItemStorageTab({ selectedNode, droppedNode, onBooked, filterRow }: ItemStorageTabProps) {
   const queryClient = useQueryClient()
   const { hasPermission, session } = useAuth()
   const canEdit = hasPermission(bookingPermissions.edit)
@@ -533,6 +535,8 @@ export function ItemStorageTab({ selectedNode, droppedNode, onBooked }: ItemStor
           )}
         </Banner>
       )}
+
+      {filterRow}
 
       {/* Erfassung in drei Zeilen (8.5), Beschriftung über dem Feld. */}
       <fieldset className="flex shrink-0 flex-col gap-1.5 border-b border-line bg-surface px-4 py-2" disabled={locked}>

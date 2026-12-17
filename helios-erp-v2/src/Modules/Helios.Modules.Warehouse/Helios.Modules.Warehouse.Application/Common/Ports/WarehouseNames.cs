@@ -15,7 +15,10 @@ public sealed record WarehouseCustomer(Guid Id, int Number, string Name, Guid? A
 /// <param name="Language">Sprache der Adresse.</param>
 public sealed record WarehouseAddress(Guid Id, string Line, string Language);
 
-/// <summary>Dossier zur Anzeige und Prüfung (Modul Projekt).</summary>
+/// <summary>
+/// Dossier zur Anzeige und Prüfung (Modul Projekt). <c>ClosingDate</c>: Abschlussdatum des Dossiers (Portal: Status 99
+/// «erledigt», wenn es vor heute liegt); <c>null</c> ohne Abschlussdatum.
+/// </summary>
 public sealed record WarehouseDossier(
     Guid Id,
     long? Number,
@@ -27,7 +30,8 @@ public sealed record WarehouseDossier(
     bool IsActive,
     bool IsOpen,
     bool IsLocked,
-    bool IsDeleted);
+    bool IsDeleted,
+    DateOnly? ClosingDate = null);
 
 /// <summary>Benutzer zur Anzeige (Systemverwaltung).</summary>
 /// <param name="Id">Der Benutzer.</param>

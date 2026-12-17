@@ -24,6 +24,180 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Helios.Modules.Warehouse.Application.Wms.Orders.Portal.WmsOrderPortalData", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AddressesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("addresses");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_id");
+
+                    b.Property<string>("ContactEmail")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("contact_email");
+
+                    b.Property<string>("ContactMobile")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("contact_mobile");
+
+                    b.Property<string>("ContactPerson")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("contact_person");
+
+                    b.Property<string>("ContactPhone")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("contact_phone");
+
+                    b.Property<string>("CostCenter")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("cost_center");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CustomerReference")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("customer_reference");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<DateOnly?>("ExecutionDate")
+                        .HasColumnType("date")
+                        .HasColumnName("execution_date");
+
+                    b.Property<TimeOnly?>("ExecutionTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("execution_time");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<string>("Names1")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("names1");
+
+                    b.Property<string>("Names2")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("names2");
+
+                    b.Property<DateOnly?>("OrderDate")
+                        .HasColumnType("date")
+                        .HasColumnName("order_date");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<int>("OrderNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("order_number");
+
+                    b.Property<string>("Remarks")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("remarks");
+
+                    b.Property<int>("RequestedStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("requested_status");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<int>("TaskNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("task_number");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("title");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_order_portal_data");
+
+                    b.HasIndex("TenantId", "OrderId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_order_portal_data_tenant_id_order_id");
+
+                    b.HasIndex("TenantId", "ClientId", "CostCenter")
+                        .HasDatabaseName("ix_wms_order_portal_data_tenant_id_client_id_cost_center");
+
+                    b.HasIndex("TenantId", "ClientId", "ExecutionDate")
+                        .HasDatabaseName("ix_wms_order_portal_data_tenant_id_client_id_execution_date");
+
+                    b.HasIndex("TenantId", "ClientId", "OrderNumber")
+                        .HasDatabaseName("ix_wms_order_portal_data_tenant_id_client_id_order_number");
+
+                    b.HasIndex("TenantId", "ClientId", "Title")
+                        .HasDatabaseName("ix_wms_order_portal_data_tenant_id_client_id_title");
+
+                    b.ToTable("wms_order_portal_data", "warehouse");
+                });
+
             modelBuilder.Entity("Helios.Modules.Warehouse.Domain.CustomerStorage.CustomerGood", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2184,6 +2358,1276 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Devices.BarcodeRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<short>("MatchKind")
+                        .HasColumnType("smallint")
+                        .HasColumnName("match_kind");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Pattern")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("pattern");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<short>("Transform")
+                        .HasColumnType("smallint")
+                        .HasColumnName("transform");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_barcode_rules");
+
+                    b.HasIndex("TenantId", "ClientId", "SortOrder")
+                        .HasDatabaseName("ix_wms_barcode_rules_tenant_id_client_id_sort_order")
+                        .HasFilter("is_deleted = false");
+
+                    b.ToTable("wms_barcode_rules", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Devices.ScanDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<short>("Function")
+                        .HasColumnType("smallint")
+                        .HasColumnName("function");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("LineCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_count");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("TargetCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("target_code");
+
+                    b.Property<Guid?>("TargetLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_location_id");
+
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_scan_drafts");
+
+                    b.HasIndex("TenantId", "TaskId", "Function")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_scan_drafts_tenant_id_task_id_function")
+                        .HasFilter("task_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "UserId", "Function")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_scan_drafts_tenant_id_user_id_function")
+                        .HasFilter("task_id IS NULL");
+
+                    b.ToTable("wms_scan_drafts", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Devices.ScanDraftLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("BatchNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("batch_number");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_id");
+
+                    b.Property<bool>("IsForeign")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_foreign");
+
+                    b.Property<bool>("IsSerial")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_serial");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_number");
+
+                    b.Property<bool>("OverbookingConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("overbooking_confirmed");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("ScanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scan_id");
+
+                    b.Property<DateTimeOffset>("ScannedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scanned_at");
+
+                    b.Property<Guid?>("SerialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("serial_id");
+
+                    b.Property<string>("SourceCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("source_code");
+
+                    b.Property<Guid?>("SourceLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_location_id");
+
+                    b.Property<string>("TargetCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("target_code");
+
+                    b.Property<Guid?>("TargetLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_location_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_scan_draft_lines");
+
+                    b.HasIndex("DraftId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_scan_draft_lines_draft_id_code")
+                        .HasFilter("is_serial");
+
+                    b.HasIndex("DraftId", "ScanId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_scan_draft_lines_draft_id_scan_id");
+
+                    b.ToTable("wms_scan_draft_lines", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalAccessProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("WmsClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wms_client_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_access");
+
+                    b.HasIndex(new[] { "WmsClientId" }, "ix_wms_portal_access_client")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_access_client")
+                        .HasFilter("is_deleted = false");
+
+                    b.ToTable("wms_portal_access", "warehouse", t =>
+                        {
+                            t.HasCheckConstraint("ck_wms_portal_access_revision", "revision >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("City")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("city");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("email");
+
+                    b.Property<int>("FailedSignIns")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_sign_ins");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("first_name");
+
+                    b.Property<DateTimeOffset?>("InvitedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("invited_at");
+
+                    b.Property<string>("InvitedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("invited_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<bool>("IsMainAccount")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_main_account");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("language");
+
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("last_name");
+
+                    b.Property<DateTimeOffset?>("LastSignInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_sign_in_at");
+
+                    b.Property<string>("LegacyIdentityId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("legacy_identity_id");
+
+                    b.Property<int?>("LegacyUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("legacy_user_id");
+
+                    b.Property<DateTimeOffset?>("LockedOutUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_out_until");
+
+                    b.Property<string>("Mobile")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("mobile");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<string>("NormalizedEmail")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("normalized_email");
+
+                    b.Property<DateTimeOffset?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_changed_at");
+
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("password_hash");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("phone");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("state");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Street")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("street");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("WmsClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wms_client_id");
+
+                    b.Property<string>("Zip")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("zip");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_accounts");
+
+                    b.HasIndex(new[] { "WmsClientId", "Status" }, "ix_wms_portal_accounts_client_status")
+                        .HasDatabaseName("ix_wms_portal_accounts_client_status");
+
+                    b.HasIndex(new[] { "LegacyIdentityId" }, "ix_wms_portal_accounts_legacy_identity")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_accounts_legacy_identity")
+                        .HasFilter("legacy_identity_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "NormalizedEmail" }, "ix_wms_portal_accounts_normalized_email")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_accounts_normalized_email")
+                        .HasFilter("is_deleted = false");
+
+                    b.HasIndex(new[] { "RoleId" }, "ix_wms_portal_accounts_role")
+                        .HasDatabaseName("ix_wms_portal_accounts_role");
+
+                    b.HasIndex(new[] { "TenantId", "LegacyUserId" }, "ix_wms_portal_accounts_tenant_legacy_user")
+                        .HasDatabaseName("ix_wms_portal_accounts_tenant_legacy_user")
+                        .HasFilter("legacy_user_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "TenantId", "Status" }, "ix_wms_portal_accounts_tenant_status")
+                        .HasDatabaseName("ix_wms_portal_accounts_tenant_status");
+
+                    b.ToTable("wms_portal_accounts", "warehouse", t =>
+                        {
+                            t.HasCheckConstraint("ck_wms_portal_accounts_failed_sign_ins", "failed_sign_ins >= 0");
+
+                            t.HasCheckConstraint("ck_wms_portal_accounts_status", "status BETWEEN 1 AND 4");
+                        });
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalAddress", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AddressLine1")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("address_line1");
+
+                    b.Property<string>("AddressLine2")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("address_line2");
+
+                    b.Property<string>("AddressLine3")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("address_line3");
+
+                    b.Property<string>("BuildingCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("building_code");
+
+                    b.Property<int?>("BuildingNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("building_number");
+
+                    b.Property<string>("City")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("city");
+
+                    b.Property<Guid?>("CountryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("country_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("email");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("first_name");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("integer")
+                        .HasColumnName("legacy_id");
+
+                    b.Property<string>("Mobile")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("mobile");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("ShortName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("short_name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Web")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("web");
+
+                    b.Property<Guid>("WmsClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wms_client_id");
+
+                    b.Property<string>("Zip")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("zip");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_addresses");
+
+                    b.HasIndex(new[] { "WmsClientId", "Name" }, "ix_wms_portal_addresses_client_name")
+                        .HasDatabaseName("ix_wms_portal_addresses_client_name");
+
+                    b.HasIndex(new[] { "WmsClientId", "Number" }, "ix_wms_portal_addresses_client_number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_addresses_client_number")
+                        .HasFilter("is_deleted = false");
+
+                    b.HasIndex(new[] { "WmsClientId", "Zip" }, "ix_wms_portal_addresses_client_zip")
+                        .HasDatabaseName("ix_wms_portal_addresses_client_zip");
+
+                    b.HasIndex(new[] { "TenantId", "LegacyId" }, "ix_wms_portal_addresses_tenant_legacy")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_addresses_tenant_legacy")
+                        .HasFilter("legacy_id IS NOT NULL");
+
+                    b.ToTable("wms_portal_addresses", "warehouse", t =>
+                        {
+                            t.HasCheckConstraint("ck_wms_portal_addresses_building_number", "building_number IS NULL OR building_number >= 0");
+
+                            t.HasCheckConstraint("ck_wms_portal_addresses_number", "number >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalClientSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ConfirmationRecipients")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("confirmation_recipients");
+
+                    b.Property<string>("ConfirmationText")
+                        .HasColumnType("text")
+                        .HasColumnName("confirmation_text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_enabled");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("integer")
+                        .HasColumnName("legacy_id");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<bool>("ShowItemPrices")
+                        .HasColumnType("boolean")
+                        .HasColumnName("show_item_prices");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("WmsClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wms_client_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_client_settings");
+
+                    b.HasIndex(new[] { "WmsClientId" }, "ix_wms_portal_client_settings_client")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_client_settings_client")
+                        .HasFilter("is_deleted = false");
+
+                    b.HasIndex(new[] { "TenantId", "LegacyId" }, "ix_wms_portal_client_settings_tenant_legacy")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_client_settings_tenant_legacy")
+                        .HasFilter("legacy_id IS NOT NULL");
+
+                    b.ToTable("wms_portal_client_settings", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalCredentialToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<short>("Purpose")
+                        .HasColumnType("smallint")
+                        .HasColumnName("purpose");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("token_hash")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_tokens");
+
+                    b.HasIndex(new[] { "AccountId", "Purpose" }, "ix_wms_portal_tokens_account_purpose_open")
+                        .HasDatabaseName("ix_wms_portal_tokens_account_purpose_open")
+                        .HasFilter("used_at IS NULL AND revoked_at IS NULL");
+
+                    b.HasIndex(new[] { "ExpiresAt" }, "ix_wms_portal_tokens_expires_at")
+                        .HasDatabaseName("ix_wms_portal_tokens_expires_at");
+
+                    b.HasIndex(new[] { "TokenHash" }, "ix_wms_portal_tokens_token_hash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_tokens_token_hash");
+
+                    b.ToTable("wms_portal_tokens", "warehouse", t =>
+                        {
+                            t.HasCheckConstraint("ck_wms_portal_tokens_purpose", "purpose IN (1, 2)");
+                        });
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("actor");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("detail");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("WmsClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wms_client_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_events");
+
+                    b.HasIndex(new[] { "AccountId", "At" }, "ix_wms_portal_events_account_at")
+                        .HasDatabaseName("ix_wms_portal_events_account_at");
+
+                    b.HasIndex(new[] { "At" }, "ix_wms_portal_events_at")
+                        .HasDatabaseName("ix_wms_portal_events_at");
+
+                    b.HasIndex(new[] { "AccountId", "Kind", "Detail" }, "ix_wms_portal_events_order_operation")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_events_order_operation")
+                        .HasFilter("kind IN ('order_created', 'order_changed', 'order_deleted')");
+
+                    b.ToTable("wms_portal_events", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsUrgent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_urgent");
+
+                    b.Property<short>("Kind")
+                        .HasColumnType("smallint")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<string>("Snapshot")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("snapshot");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<short?>("Variant")
+                        .HasColumnType("smallint")
+                        .HasColumnName("variant");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("WmsClientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wms_client_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_notifications");
+
+                    b.HasIndex(new[] { "WmsClientId", "CreatedAt" }, "ix_wms_portal_notifications_client_created")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_wms_portal_notifications_client_created");
+
+                    b.HasIndex(new[] { "WmsClientId", "Status" }, "ix_wms_portal_notifications_client_status")
+                        .HasDatabaseName("ix_wms_portal_notifications_client_status");
+
+                    b.HasIndex(new[] { "Status", "NextAttemptAt" }, "ix_wms_portal_notifications_due")
+                        .HasDatabaseName("ix_wms_portal_notifications_due")
+                        .HasFilter("status = 1");
+
+                    b.HasIndex(new[] { "OrderId" }, "ix_wms_portal_notifications_order")
+                        .HasDatabaseName("ix_wms_portal_notifications_order")
+                        .HasFilter("order_id IS NOT NULL");
+
+                    b.ToTable("wms_portal_notifications", "warehouse", t =>
+                        {
+                            t.HasCheckConstraint("ck_wms_portal_notifications_attempts", "attempts >= 0");
+
+                            t.HasCheckConstraint("ck_wms_portal_notifications_kind", "kind BETWEEN 1 AND 6");
+
+                            t.HasCheckConstraint("ck_wms_portal_notifications_snapshot", "kind > 3 OR snapshot IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_wms_portal_notifications_status", "status BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("ck_wms_portal_notifications_variant", "(kind <= 3) = (variant IS NOT NULL) AND (variant IS NULL OR variant BETWEEN 1 AND 4)");
+                        });
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalPermission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("access_id");
+
+                    b.Property<string>("Function")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("function");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_enabled");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("integer")
+                        .HasColumnName("legacy_id");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_permissions");
+
+                    b.HasIndex(new[] { "AccessId", "RoleId", "Function" }, "ix_wms_portal_permissions_access_role_function")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_permissions_access_role_function");
+
+                    b.HasIndex(new[] { "TenantId", "LegacyId" }, "ix_wms_portal_permissions_tenant_legacy")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_permissions_tenant_legacy")
+                        .HasFilter("legacy_id IS NOT NULL");
+
+                    b.ToTable("wms_portal_permissions", "warehouse");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalRole", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("integer")
+                        .HasColumnName("legacy_id");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_at");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_roles");
+
+                    b.HasIndex(new[] { "TenantId", "LegacyId" }, "ix_wms_portal_roles_tenant_legacy")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_roles_tenant_legacy")
+                        .HasFilter("legacy_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "TenantId", "Number" }, "ix_wms_portal_roles_tenant_number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_roles_tenant_number")
+                        .HasFilter("is_deleted = false");
+
+                    b.ToTable("wms_portal_roles", "warehouse", t =>
+                        {
+                            t.HasCheckConstraint("ck_wms_portal_roles_number", "number >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("ClientAddress")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("client_address");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("end_reason");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTimeOffset>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("token_hash")
+                        .IsFixedLength();
+
+                    b.Property<string>("UserAgent")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("user_agent");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wms_portal_sessions");
+
+                    b.HasIndex(new[] { "AccountId", "EndedAt" }, "ix_wms_portal_sessions_account_ended")
+                        .HasDatabaseName("ix_wms_portal_sessions_account_ended");
+
+                    b.HasIndex(new[] { "ExpiresAt" }, "ix_wms_portal_sessions_expires_at")
+                        .HasDatabaseName("ix_wms_portal_sessions_expires_at");
+
+                    b.HasIndex(new[] { "TokenHash" }, "ix_wms_portal_sessions_token_hash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_wms_portal_sessions_token_hash");
+
+                    b.ToTable("wms_portal_sessions", "warehouse");
+                });
+
             modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.SerialJournalEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2304,6 +3748,10 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SerialNumberId", "CreatedAt")
                         .HasDatabaseName("ix_serial_number_journal_serial_number_id_created_at");
+
+                    b.HasIndex("TenantId", "OrderLineId")
+                        .HasDatabaseName("ix_serial_number_journal_tenant_id_order_line_id")
+                        .HasFilter("order_line_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "Origin", "LegacyId")
                         .IsUnique()
@@ -5052,6 +6500,26 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_rent_transfer_steps_rent_transfers_transfer_id");
                 });
 
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Devices.ScanDraftLine", b =>
+                {
+                    b.HasOne("Helios.Modules.Warehouse.Domain.Wms.Devices.ScanDraft", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_wms_scan_draft_lines_wms_scan_drafts_draft_id");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalPermission", b =>
+                {
+                    b.HasOne("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalAccessProfile", null)
+                        .WithMany("Permissions")
+                        .HasForeignKey("AccessId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_wms_portal_permissions_wms_portal_access_access_id");
+                });
+
             modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.SerialJournalEntry", b =>
                 {
                     b.HasOne("Helios.Modules.Warehouse.Domain.Wms.SerialNumber", null)
@@ -5157,6 +6625,16 @@ namespace Helios.Modules.Warehouse.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Rental.RentTransfer", b =>
                 {
                     b.Navigation("Steps");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Devices.ScanDraft", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.Portal.PortalAccessProfile", b =>
+                {
+                    b.Navigation("Permissions");
                 });
 
             modelBuilder.Entity("Helios.Modules.Warehouse.Domain.Wms.SerialNumber", b =>

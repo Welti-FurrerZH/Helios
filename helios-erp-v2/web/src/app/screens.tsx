@@ -58,6 +58,14 @@ import { MaterialSlipMaintainPage } from '../features/order/papers/MaterialSlipM
 import { DeliveryNotePrintPage } from '../features/order/papers/DeliveryNotePrintPage'
 import { EmptyMaterialSlipPage } from '../features/order/papers/EmptyMaterialSlipPage'
 import { OrderSlipPrintPage } from '../features/order/papers/OrderSlipPrintPage'
+import { WmsClientPage } from '../features/warehouse/wms/clients/WmsClientPage'
+import { WmsItemPage } from '../features/warehouse/wms/items/WmsItemPage'
+import { WmsItemGroupPage } from '../features/warehouse/wms/catalog/WmsItemGroupPage'
+import { WmsItemCategoryPage } from '../features/warehouse/wms/catalog/WmsItemCategoryPage'
+import { ItemPriceModelPage } from '../features/warehouse/wms/pricing/ItemPriceModelPage'
+import { OrderAddPage } from '../features/warehouse/wms/orders/OrderAddPage'
+import { WmsReportsPage } from '../features/warehouse/wms/reports/WmsReportsPage'
+import { ScannerSetupPage } from '../features/warehouse/wms/scanner/admin/ScannerSetupPage'
 import type { ScreenProps } from './screenProps'
 
 // Verzeichnis der Masken, die bereits gebaut sind: Schlüssel der Maske (`screenKey` aus dem
@@ -118,6 +126,15 @@ const screens = new Map<string, ScreenDefinition>([
   ['UserCompany', { component: MembershipsPage }],
   ['ContextAccess', { component: AccessPage }],
   ['Warehouse', { component: WarehousePage }],
+  // WMS-Welle W6: Menüpunkt «WMS» (F-WM-7, C-097); «Zugriffsberechtigung Web» folgt mit WP5 (W7).
+  ['WmsClient', { component: WmsClientPage }],
+  ['WmsItem', { component: WmsItemPage }],
+  ['WmsItemGroup', { component: WmsItemGroupPage }],
+  ['WmsItemCategory', { component: WmsItemCategoryPage }],
+  ['ItemPriceModel', { component: ItemPriceModelPage }],
+  ['OrderAdd', { component: OrderAddPage }],
+  ['WmsReports', { component: WmsReportsPage }],
+  ['WmsScannerSetup', { component: ScannerSetupPage }],
   ['RentAccount', { component: RentAccountPage }],
   ['ProjectTransferRentItem', { component: RentTransferPage }],
   ['WarehouseInventory', { component: WarehouseInventoryPage }],

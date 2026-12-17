@@ -80,7 +80,8 @@ internal sealed class WarehouseNamesAdapter(ISender sender) : IWarehouseNames
                 dossier.IsActive,
                 dossier.IsOpen,
                 dossier.IsLocked,
-                dossier.IsDeleted)));
+                dossier.IsDeleted,
+                dossier.ClosingDate)));
         }
 
         return result;

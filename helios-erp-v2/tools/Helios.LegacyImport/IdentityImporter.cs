@@ -1447,8 +1447,9 @@ public sealed class IdentityImporter(SystemAdminDbContext context)
 
             // Fehlende Einträge: im Altsystem voller Zugriff, hier kein Zugriff. Damit die heute
             // wirksamen Rechte erhalten bleiben, werden sie ausdrücklich als Vollzugriff angelegt.
+            // Masken, die das ERP nicht kannte (WMS, Handgeräte), bleiben ohne Eintrag (F-WM-6, F-13).
             var added = catalog.Screens
-                .Where(screen => !sourceRows.ContainsKey(screen.Key))
+                .Where(screen => !sourceRows.ContainsKey(screen.Key) && !XsLagerDeskRightsScreens.IsUnknownToErp(screen))
                 .Select(screen => screen.Key)
                 .ToList();
             foreach (var screenKey in added)

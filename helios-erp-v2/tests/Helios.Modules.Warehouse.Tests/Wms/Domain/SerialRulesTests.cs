@@ -37,6 +37,11 @@ public sealed class SerialRulesTests
         [(S0, WmsBookingKind.ReceiveForOrder)] = (S2, false),
         [(S3, WmsBookingKind.ReceiveForOrder)] = (S2, false),
         [(S4, WmsBookingKind.ReceiveForOrder)] = (S2, true),
+
+        // WR-97, C-097: Angleichung an den Bestand – neu erfasst an Lager, überzählige ausgebucht.
+        [(S0, WmsBookingKind.AlignStock)] = (S1, false),
+        [(S1, WmsBookingKind.AlignStock)] = (S4, false),
+        [(S2, WmsBookingKind.AlignStock)] = (S4, false),
     };
 
     private static (SerialState? Next, string? Rule, bool Warn) Expect(SerialState? next, string? rule, bool warn) => (next, rule, warn);
@@ -92,8 +97,42 @@ public sealed class SerialRulesTests
 
     [Theory]
     [MemberData(nameof(AllStates))]
-    public void Angleichung_aendert_keine_Seriennummer_WR97(SerialState state) =>
-        SerialStateRules.Next(state, WmsBookingKind.AlignStock).Should().Be(Expect(null, WmsRuleNames.SerialState, false));
+    public void Angleichung_an_Bestand_kennt_nur_0_nach_1_und_1_2_nach_4_WR97_C097(SerialState state)
+    {
+        var expected = state switch
+        {
+            S0 => Expect(S1, null, false),
+            S1 or S2 => Expect(S4, null, false),
+            _ => Expect(null, WmsRuleNames.SerialState, false),
+        };
+
+        SerialStateRules.Next(state, WmsBookingKind.AlignStock).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Angleichung_schreibt_Eingang_beim_Anlegen_und_Ausgang_beim_Ausbuchen_WR97()
+    {
+        var bin = Helios.Modules.Warehouse.Domain.Locations.StorageLocationId.New();
+        var serial = SerialNumber.Register(SerialNumberId.New(), DataOrigin.Wms, SerialKind.Serial, "00000007-00000001", Guid.NewGuid(), WmsClientId.From(Guid.NewGuid()));
+        var at = new DateTimeOffset(2026, 12, 16, 8, 0, 0, TimeSpan.Zero);
+
+        var inbound = serial.Apply(Align(SerialState.InStock, bin), at, "Admin");
+        serial.State.Should().Be(SerialState.InStock);
+        serial.LocationId.Should().Be(bin);
+        var outbound = serial.Apply(Align(SerialState.Disposed, bin), at.AddMinutes(1), "Admin");
+
+        inbound.Move.Should().Be(SerialMove.Inbound);
+        outbound.Move.Should().Be(SerialMove.Outbound);
+        outbound.LocationId.Should().Be(bin, "das Journal nennt das Fach, aus dem ausgebucht wurde");
+        outbound.Remarks.Should().Be("Angleichung an Bestand");
+        serial.State.Should().Be(SerialState.Disposed);
+        serial.LocationId.Should().BeNull();
+        var again = () => serial.Apply(Align(SerialState.InStock, bin), at.AddMinutes(2), "Admin");
+        again.Should().Throw<BusinessRuleViolationException>().Which.Rule.Should().Be(WmsRuleNames.SerialState);
+    }
+
+    private static SerialTransition Align(SerialState next, Helios.Modules.Warehouse.Domain.Locations.StorageLocationId bin) =>
+        new(WmsBookingKind.AlignStock, next, bin, 1m, Guid.NewGuid(), null, null, null, null, string.Empty, "Angleichung an Bestand");
 
     public static TheoryData<SerialState> AllStates()
     {

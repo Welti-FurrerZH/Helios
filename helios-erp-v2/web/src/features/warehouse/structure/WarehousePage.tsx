@@ -16,7 +16,8 @@ import type { ScreenProps } from '../../../app/screenProps'
 import { useAuth } from '../../auth/authContext'
 import { ContainerList } from './ContainerList'
 import { ContentList } from './ContentList'
-import { ItemStorageTab } from '../bookings/ItemStorageTab'
+import { WmsItemStorageSwitch } from '../wms/desk/WmsItemStorageSwitch'
+import { WmsWarehouseMenu } from '../wms/structure/WmsWarehouseMenu'
 import { WarehousePrintDialog } from '../print/WarehousePrintDialog'
 import { LocationDialog } from './LocationDialog'
 import { type StructureSelection, LocationTreePane } from './LocationTreePane'
@@ -304,6 +305,7 @@ export function WarehousePage({ active, onDirtyChange }: ScreenProps) {
         <ToolbarButton icon="print" onClick={() => setPrintOpen(true)}>
           Drucken
         </ToolbarButton>
+        <WmsWarehouseMenu selectedNode={selectedRef} onChanged={() => void refresh()} />
         <ToolbarButton icon="refresh" onClick={() => void refresh()}>
           Aktualisieren
         </ToolbarButton>
@@ -398,7 +400,7 @@ export function WarehousePage({ active, onDirtyChange }: ScreenProps) {
           )}
           {tab === 'items' && (
             <div className="flex min-h-0 flex-1 flex-col" data-warehouse-booking="">
-              <ItemStorageTab selectedNode={selectedRef} droppedNode={droppedNode} onBooked={() => void refresh()} />
+              <WmsItemStorageSwitch selectedNode={selectedRef} droppedNode={droppedNode} onBooked={() => void refresh()} />
             </div>
           )}
         </MainPane>

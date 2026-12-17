@@ -33,6 +33,9 @@ public static class WmsDeskLimits
     /// <summary>Höchstens so viele Lagerkunden in der Auswahl.</summary>
     public const int MaxClients = 1_000;
 
+    /// <summary>Höchstens so viele Gruppen in der Auswahl «Artikelgruppe» (wie die Stammdaten, <c>WmsItemLimits.MaxMasterDataRows</c>).</summary>
+    public const int MaxGroups = 2_000;
+
     /// <summary>Höchstens so viele Etappen mit offenen Zeilen liest die Etappenliste je Lagerkunde und Richtung.</summary>
     public const int MaxOpenTasks = 2_000;
 

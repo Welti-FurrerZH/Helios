@@ -55,9 +55,6 @@ public sealed record WmsSerialJournalDto(
     string Remarks,
     string ByName);
 
-/// <summary>Daten eines Artikelnummer-Etiketts (Teil 2 WR-M61; OD <c>WmsItemLabel</c>).</summary>
-public sealed record WmsItemLabelDto(Guid ItemId, string ItemNumber, string ItemName, string Color, string Material);
-
 /// <summary>Daten eines Infoblatts (Teil 2 WR-M63; OD <c>WmsInfoSheet</c>); das Bild liest der Druck über den Katalog.</summary>
 public sealed record WmsItemInfoSheetDto(
     Guid ItemId,
@@ -371,43 +368,8 @@ public sealed class ListSerialLabelDataHandler(
     }
 }
 
-/// <summary>Daten der Artikelnummer-Etiketten (Teil 2 WR-M61) in der Reihenfolge der Ids; verborgene fallen weg.</summary>
-public sealed record ListItemNumberLabelData(IReadOnlyList<Guid> ItemIds) : IQuery<IReadOnlyList<WmsItemLabelDto>>;
-
-/// <summary>Prüft die Form.</summary>
-public sealed class ListItemNumberLabelDataValidator : AbstractValidator<ListItemNumberLabelData>
-{
-    /// <summary>Regeln.</summary>
-    public ListItemNumberLabelDataValidator() => WmsSerialAccess.ValidIds(RuleFor(query => query.ItemIds));
-}
-
-/// <summary>Liest die Kundenartikel.</summary>
-public sealed class ListItemNumberLabelDataHandler(IWmsSerialQueries queries, IWmsClientDirectory clients, ICurrentUser currentUser)
-    : IQueryHandler<ListItemNumberLabelData, IReadOnlyList<WmsItemLabelDto>>
-{
-    /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<WmsItemLabelDto>>> Handle(ListItemNumberLabelData request, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var permission = WmsSerialAccess.EnsureView(currentUser);
-        if (permission.IsFailed)
-        {
-            return permission;
-        }
-
-        var ids = request.ItemIds.Distinct().ToList();
-        var visible = await clients.GetVisibleClientIdsAsync(cancellationToken).ConfigureAwait(false);
-        var sheets = (await queries.ListItemSheetsAsync(ids, WmsValues.DefaultLanguage, cancellationToken).ConfigureAwait(false))
-            .Where(sheet => WmsSerialAccess.CanSee(visible, sheet.ClientId))
-            .ToDictionary(sheet => sheet.ItemId);
-        IReadOnlyList<WmsItemLabelDto> labels = ids
-            .Where(sheets.ContainsKey)
-            .Select(id => sheets[id])
-            .Select(sheet => new WmsItemLabelDto(sheet.ItemId, sheet.ItemNumber, sheet.ItemName, sheet.Color, sheet.Material))
-            .ToList();
-        return Result.Ok(labels);
-    }
-}
+// Die Daten der Artikelnummer-Etiketten (Teil 2 WR-M61, ListItemNumberLabelData) entfallen mit dem Etikett (OD, C-097;
+// Nachzug W6): kein Aufrufer mehr in Oberfläche, Druck und Gerät.
 
 /// <summary>Daten des Infoblatts eines Kundenartikels (Teil 2 WR-M63).</summary>
 public sealed record GetWmsItemInfoSheet(Guid ItemId) : IQuery<WmsItemInfoSheetDto>;

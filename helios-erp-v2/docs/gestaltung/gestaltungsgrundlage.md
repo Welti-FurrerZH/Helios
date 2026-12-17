@@ -665,6 +665,9 @@ Für die Werkzeugleiste des Texteditors (`components/richtext/RichTextEditor.tsx
 `underline` `bulletList` `numberedList` `clearFormat`. Dort stehen sie ohne Text; Name und Hinweis
 gibt der `title` der Schaltfläche (auch als `aria-label`).
 
+Für die Scanner-App des WMS (`features/warehouse/wms/scanner/`): `menu` `keyboard` `camera` `image`
+`barcode`.
+
 Ein neues Sinnbild kommt in `components/ui/icons.tsx` dazu (Raster 24 × 24, Strich 1.75, runde
 Enden, keine Füllung) – nie als eigenes SVG in einer Maske, nie aus dem Netz.
 

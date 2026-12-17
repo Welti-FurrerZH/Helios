@@ -157,7 +157,9 @@ internal sealed class DossierRepository(
 
         if (criteria.BranchId is { } branchId)
         {
-            query = query.Where(dossier => dossier.BranchId == branchId);
+            query = criteria.IncludeWithoutBranch
+                ? query.Where(dossier => dossier.BranchId == branchId || dossier.BranchId == null)
+                : query.Where(dossier => dossier.BranchId == branchId);
         }
 
         if (criteria.NumberFrom is { } numberFrom)

@@ -13,7 +13,8 @@ namespace Helios.Modules.Warehouse.Api.Wms.DeskBookings;
 /// <summary>
 /// Handbuchung der Kundenartikel im Reiter «Artikel-Lagerung» der Maske «Lager» (Entwurf «WMS-Kern» 4.12, 8.9): Buchen,
 /// Lagerkunden, Kundenartikel, Quellen, Ziele, Seriennummern, Vorprüfung, Etappen und Vorschlag «aus Auftrag
-/// übernehmen». Zehn Routen; jede prüft im Befehl bzw. in der Abfrage beide Rechte ihrer Zeile (WR-99).
+/// übernehmen». Elf Routen (mit den Gruppen, Nachzug W6); jede prüft im Befehl bzw. in der Abfrage beide Rechte ihrer
+/// Zeile (WR-99).
 /// </summary>
 [Route("api/v1/warehouse/wms/desk-bookings")]
 public sealed class WmsDeskBookingsController(ISender sender) : ApiController(sender)
@@ -36,6 +37,15 @@ public sealed class WmsDeskBookingsController(ISender sender) : ApiController(se
     public async Task<IActionResult> Clients(CancellationToken cancellationToken)
     {
         var result = await Sender.Send(new ListWmsDeskClients(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result);
+    }
+
+    /// <summary>Gruppen der Kundenartikel des Lagerkunden (Auswahl «Artikelgruppe»), nach Reihenfolge und Name.</summary>
+    [HttpGet("groups", Name = "WmsDeskBookings.Groups")]
+    [ProducesResponseType<IReadOnlyList<WmsDeskGroupDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Groups([FromQuery] Guid clientId, CancellationToken cancellationToken)
+    {
+        var result = await Sender.Send(new ListWmsDeskGroups(clientId), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : Failure(result);
     }
 

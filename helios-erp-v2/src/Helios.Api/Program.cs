@@ -19,6 +19,7 @@ using Helios.Modules.Finance.Infrastructure;
 using Helios.Modules.Item.Infrastructure;
 using Helios.Modules.SystemAdmin.Api;
 using Helios.Modules.SystemAdmin.Infrastructure;
+using Helios.Modules.Warehouse.Api.Wms.Portal.Accounts;
 using Helios.Shared.Api;
 using Helios.Shared.Application.Extensions;
 using Helios.Shared.Infrastructure;
@@ -90,6 +91,9 @@ builder.Services.AddHeliosPrinting(builder.Configuration["Helios:Printing:FontDi
 // erlaubt den anonymen Zugriff ausdrücklich (Anmeldung, Firmenliste).
 builder.Services.AddSystemAdminApi(builder.Configuration);
 
+// Kundenportal des WMS (V-P3): eigenes Anmeldeschema und Begrenzungen; nach AddSystemAdminApi (dort OnRejected 429).
+builder.Services.AddWmsPortalApi(builder.Configuration);
+
 // Hintergrunddienste je Mandant mit Systembenutzer (V-09); muss nach AddSystemAdminApi stehen.
 builder.Services.AddHeliosBackground();
 // Rechnung: Abgleich der Verweise auf Auftrag und Dossier nach Teilfehlern (Welle 7, R2).
@@ -109,6 +113,8 @@ var app = builder.Build();
 
 // Zuerst: Adresse und Protokoll des Aufrufers, wie sie ein vertrauter vorgeschalteter Server meldet.
 app.UseForwardedHeaders();
+// Portal-Host (V-P4): Anfragen über den Portal-Host erreichen nur /api/portal/** und /portal/**.
+app.UseWmsPortalZone();
 app.UseExceptionHandler();
 app.UseSecurityHeaders();
 
